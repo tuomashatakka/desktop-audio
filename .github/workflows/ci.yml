@@ -22,7 +22,7 @@ jobs:
   installers:
     name: Linux installers
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # as in release.yml, for its rpm
 
     steps:
       - uses: actions/checkout@v7

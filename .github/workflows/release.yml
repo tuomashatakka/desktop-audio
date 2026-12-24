@@ -29,7 +29,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Not `latest`: rpm 4.20 moved its build folder, and Forge's rpm maker
+          # does not know that yet.
+          - os: ubuntu-24.04
             slug: linux-x64
           - os: macos-latest
             slug: darwin-arm64
