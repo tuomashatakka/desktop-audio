@@ -49,8 +49,34 @@ describe('useCoverScene', () => {
     expect(result.current).toMatchObject({ palette: { vibrant: 'rgb(1 2 3)' }, backdrop: 'blob:backdrop' })
 
     rerender({ current: WITHOUT_COVER })
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:backdrop')
+    vi.useRealTimers()
+  })
+
+  it('keeps the one on screen for as long as skipping puts off the next', async () => {
+    vi.useFakeTimers()
+    vi.mocked(readCover).mockResolvedValueOnce({ palette: null, backdrop: 'blob:shown' })
+
+    const { result, rerender } = render(WITH_COVER)
+    await act(async () => {})
+
+    let finish: (scene: CoverScene) => void = () => {}
+    vi.mocked(readCover).mockImplementation(async () =>
+      await new Promise(resolve => {
+        finish = resolve
+      }))
+    rerender({ current: makeTrack({ id: 'c', artId: 'other' }) })
+
+    const overtaken = finish
+    rerender({ current: makeTrack({ id: 'd', artId: 'third' }) })
+    await act(async () => {
+      overtaken({ palette: null, backdrop: 'blob:overtaken' })
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    expect(result.current.backdrop).toBe('blob:shown')
+    expect(vi.mocked(URL.revokeObjectURL).mock.calls).toEqual([[ 'blob:overtaken' ]])
     vi.useRealTimers()
   })
 

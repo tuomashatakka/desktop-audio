@@ -1,8 +1,10 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { SettingsView } from '../../src/app/views/SettingsView'
 import { describe, it, expect } from 'vitest'
+import { chooseFiles, textFile } from '../helpers/fileDialog'
 import { renderWithProviders } from '../helpers/renderWithProviders'
 import { keybindingStore } from '../../src/app/services/keybindings'
+import { noticeStore } from '../../src/app/services/notices'
 import { flushStorage } from '../../src/app/utils/storage'
 
 
@@ -44,6 +46,24 @@ describe('SettingsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset shortcuts' }))
     expect(nextTrack).toHaveValue('N')
+  })
+
+  it('takes a theme from a file, and says so when it is not one', async () => {
+    renderWithProviders(
+      <SettingsView />
+    )
+    fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'custom' }})
+
+    const editor    = within(screen.getByRole('region', { name: 'Custom theme' }))
+    const importing = () =>
+      fireEvent.click(editor.getByRole('button', { name: 'Import' }))
+
+    await chooseFiles(importing, textFile('mine.json', JSON.stringify({ name: 'Mine', background: '#102030', foreground: '#ffffff', accent: '#ff8800' })))
+    expect(editor.getAllByDisplayValue('#ff8800')[0]).toBeInTheDocument()
+
+    await chooseFiles(importing, textFile('notes.json', 'not a theme'))
+    expect(noticeStore.getSnapshot().at(-1)).toMatchObject({ tone: 'error', message: 'notes.json is not a theme file' })
+    expect(editor.getAllByDisplayValue('#ff8800')[0]).toBeInTheDocument()
   })
 
   it('offers the theme editor while the custom theme is the one in use', () => {

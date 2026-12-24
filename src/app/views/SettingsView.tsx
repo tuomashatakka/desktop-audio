@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
+import { useEffect, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { useLibrary, useSettings, useUI } from '../contexts'
 import type { RepeatMode } from '../contexts'
 import { useData, useHost } from '../data'
 import { useKeybindings } from '../hooks'
 import { notify } from '../services/notices'
+import { pickFiles, saveText } from '../utils/files'
 import { basename } from '../utils/paths'
 import {
   ACCENT_SOURCE_LABELS, AMBIENT_BOUNDS, CORNER_STYLE_LABELS, CROSSFADE_BOUNDS, FONT_SCALE_BOUNDS,
@@ -297,25 +298,16 @@ function LibrarySettings () {
 /** Three colours and three intensities; everything else is derived from them. */
 function ThemeEditor () {
   const { customTheme, setCustomTheme, exportTheme, importTheme } = useSettings()
-  const fileRef                                                   = useRef<HTMLInputElement>(null)
   const current                                                   = customTheme ?? exportTheme()
 
   const edit = (change: Partial<CustomTheme>) =>
     setCustomTheme({ ...current, ...change })
 
-  const saveFile = () => {
-    const url     = URL.createObjectURL(new Blob([ JSON.stringify(current, null, 2) ], { type: 'application/json' }))
-    const link    = document.createElement('a')
-    link.href     = url
-    link.download = `${current.name || 'custom-theme'}.json`
-    link.click()
-    URL.revokeObjectURL(url)
-  }
+  const saveFile = () =>
+    saveText(`${current.name || 'custom-theme'}.json`, JSON.stringify(current, null, 2), 'application/json')
 
-  const loadFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.currentTarget
-    const file  = input.files?.[0]
-    input.value = ''
+  const loadFile = async () => {
+    const [ file ] = await pickFiles('application/json,.json')
     if (!file)
       return
 
@@ -372,24 +364,9 @@ function ThemeEditor () {
       </li>
 
       <li>
-        <Button
-          type='button'
-          variant='secondary'
-          size='sm'
-          onClick={ () =>
-            fileRef.current?.click() }>
-          Import
-        </Button>
+        <Button type='button' variant='secondary' size='sm' onClick={ loadFile }>Import</Button>
       </li>
     </menu>
-
-    <input
-      ref={ fileRef }
-      aria-label='Import custom theme'
-      type='file'
-      accept='.json,application/json'
-      hidden
-      onChange={ loadFile } />
   </section>
 }
 

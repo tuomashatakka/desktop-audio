@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Track } from '../contexts'
 import { readCover } from '../services/coverScene'
+import { releaseLater } from '../utils/files'
 import { flatPalette } from '../utils/palette'
 import type { ArtPalette } from '../utils/palette'
 import { useArtwork } from './useArtwork'
 
-
-/** The last backdrop is still fading out when the next one takes over. */
-const RELEASE_AFTER_MS = 2000
 
 const EMPTY: Scene = { palette: null, backdrop: null }
 
@@ -41,13 +39,14 @@ export function useCoverScene (track: Track | null): Scene {
       return
     }
 
-    let live    = true
-    const cover = readCover(art)
+    let live = true
 
-    cover
+    readCover(art)
       .then(({ palette, backdrop }) => {
         if (live)
           setScene({ palette: palette ?? flat.palette, backdrop })
+        else
+          URL.revokeObjectURL(backdrop)
       })
       .catch(() => {
         if (live)
@@ -56,14 +55,19 @@ export function useCoverScene (track: Track | null): Scene {
 
     return () => {
       live = false
-      cover
-        .then(({ backdrop }) =>
-          setTimeout(URL.revokeObjectURL, RELEASE_AFTER_MS, backdrop))
-        .catch(() => {
-          // There was nothing to let go of.
-        })
     }
   }, [ art, hasArt, fallback ])
+
+  // Let go of once it has been replaced, which skipping through a list can put
+  // off for as long as it goes on: until then it is what is on screen.
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Owns an object URL, which nothing else would ever release.
+  useEffect(() => {
+    const { backdrop } = scene
+    return () => {
+      if (backdrop)
+        releaseLater(backdrop)
+    }
+  }, [ scene ])
 
   return scene
 }

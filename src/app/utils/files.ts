@@ -1,7 +1,12 @@
 /** Files going in and out of the page, by way of the browser's own dialogs. */
 
-/** Long enough for the download to have opened the URL it was handed. */
+/** Long enough for a fade to end, a download to begin, or the system to fetch a cover. */
 const RELEASE_AFTER_MS = 10_000
+
+/** Let go of an object URL that something may only just have been handed. */
+export function releaseLater (url: string): void {
+  setTimeout(URL.revokeObjectURL, RELEASE_AFTER_MS, url)
+}
 
 /** Ask for files; nothing chosen is an empty list. Has to be in answer to a gesture. */
 export async function pickFiles (accept: string): Promise<readonly File[]> {
@@ -21,5 +26,5 @@ export function saveText (name: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([ text ], { type }))
 
   Object.assign(document.createElement('a'), { href: url, download: name }).click()
-  setTimeout(URL.revokeObjectURL, RELEASE_AFTER_MS, url)
+  releaseLater(url)
 }

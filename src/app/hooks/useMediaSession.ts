@@ -12,6 +12,7 @@ import { useData } from '../data'
 import type { DataSource } from '../data'
 import type { PlaybackEngine, PlaybackState } from '../services/playback/engine'
 import type { Track } from '../services/types'
+import { releaseLater } from '../utils/files'
 import { noop } from '../utils/noop'
 
 
@@ -97,7 +98,7 @@ export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlayi
       live = false
       cover
         .then(url =>
-          url && URL.revokeObjectURL(url))
+          url && releaseLater(url))
         .catch(noop)
     }
   }, [ data, currentTrack ])
