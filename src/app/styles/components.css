@@ -1154,17 +1154,22 @@
     display: grid;
   }
 
+  /* However many playlists there are, the browser skips laying out the ones out of
+     view. Folders come by the thousand, and are not in the page at all until they
+     are near it: see `useWindowedRows`. */
   .playlist-row {
-    display:               grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items:           center;
-    gap:                   var(--sp-2);
-    inline-size:           100%;
-    padding:               var(--sp-2) var(--sp-3);
-    padding-inline-start:  calc(var(--sp-3) + var(--level, 0) * var(--sp-3));
-    color:                 var(--text-dim);
-    font-size:             var(--text-sm);
-    text-align:            start;
+    content-visibility:     auto;
+    contain-intrinsic-size: auto var(--tree-row-h);
+    display:                grid;
+    grid-template-columns:  auto minmax(0, 1fr) auto;
+    align-items:            center;
+    gap:                    var(--sp-2);
+    inline-size:            100%;
+    padding:                var(--sp-2) var(--sp-3);
+    padding-inline-start:   calc(var(--sp-3) + var(--level, 0) * var(--sp-3));
+    color:                  var(--text-dim);
+    font-size:              var(--text-sm);
+    text-align:             start;
     transition:
       color var(--duration-fast) var(--ease),
       background-color var(--duration-fast) var(--ease);
@@ -1221,22 +1226,6 @@
   }
 
   /* The row itself is the treeitem, so it is what focuses and what hovers. */
-  /*
-   * The sidebar tree is not virtualized — `useTreeNavigation` walks the visible
-   * rows by index and focuses them by `data-tree-path`, both of which need
-   * every one of them in the DOM — so expanding a deep branch in a large
-   * library renders thousands of rows at once.
-   *
-   * `content-visibility` is the fix that does not fight that: the rows stay in
-   * the DOM and in the accessibility tree, and the browser skips *layout and
-   * paint* for the ones scrolled out of view. `contain-intrinsic-size` gives it
-   * a height to reserve so the scrollbar does not jump as they come into range.
-   */
-  :is(.folder-row, .playlist-row) {
-    content-visibility:     auto;
-    contain-intrinsic-size: auto var(--tree-row-h);
-  }
-
   .folder-row {
     display:               grid;
     grid-template-columns: var(--sp-4) minmax(0, 1fr);

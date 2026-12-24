@@ -1,3 +1,7 @@
+/* eslint-disable react-strict/no-style-prop -- Room for the rows that are not there is geometry computed at run time. */
+import { useRef } from 'react'
+import type { RefObject } from 'react'
+import { useWindowedRows } from '../../hooks/useWindowedRows'
 import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
 import { Icon } from '../atomic/Icon'
@@ -9,8 +13,11 @@ interface FolderRowsProps {
 
   /** They span the whole table, and say so. */
   readonly columnCount: number
-  readonly onSelect:    (path: string) => void
-  readonly onOpen:      (path: string) => void
+
+  /** What the rows scroll in. */
+  readonly scroller: RefObject<HTMLElement | null>
+  readonly onSelect: (path: string) => void
+  readonly onOpen:   (path: string) => void
 }
 
 /**
@@ -21,12 +28,15 @@ interface FolderRowsProps {
  * playlist without first being browsed into. A folder row spans the table's full
  * width, because none of the track columns describe a folder.
  */
-export function FolderRows ({ folders, selectedPath, columnCount, onSelect, onOpen }: FolderRowsProps) {
+export function FolderRows ({ folders, selectedPath, columnCount, scroller, onSelect, onOpen }: FolderRowsProps) {
+  const listRef               = useRef<HTMLElement>(null)
+  const { start, end, style } = useWindowedRows(scroller, listRef, folders?.length ?? 0)
+
   if (!folders || folders.length === 0)
     return null
 
-  return <section className='folder-rows' aria-label='Folders' role='rowgroup'>
-    {folders.map(folder =>
+  return <section ref={ listRef } className='folder-rows' style={ style } aria-label='Folders' role='rowgroup'>
+    {folders.slice(start, end).map(folder =>
       <article key={ folder.path } role='row'>
         <div aria-colspan={ columnCount } role='gridcell'>
           <button

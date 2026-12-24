@@ -8,6 +8,7 @@
  */
 import { useCallback, useMemo, useState } from 'react'
 import type { FolderNode } from '../contexts'
+import { focusSoon } from '../utils/events'
 
 
 /** One visible node, plus where it sits in the tree. */
@@ -15,46 +16,53 @@ export interface FlatNode {
   readonly node:       FolderNode
   readonly level:      number
   readonly parentPath: string | null
+
+  /** One-based, among this many siblings — not all of which need be in the page. */
+  readonly place:    number
+  readonly siblings: number
 }
 
 interface TreeNavigation {
-  readonly visible:     readonly FlatNode[]
   readonly focusedPath: string | null
   readonly setFocused:  (path: string) => void
   readonly onKeyDown:   (event: React.KeyboardEvent) => void
 }
 
 interface TreeNavigationOptions {
-  readonly folders:  readonly FolderNode[]
+  readonly visible:  readonly FlatNode[]
   readonly onSelect: (path: string) => void
   readonly onToggle: (path: string) => void
+
+  /** Scroll to a node, by its place among the visible ones. */
+  readonly reveal: (index: number) => void
 }
 
 /** A key handler; reports whether it consumed the event. */
 type KeyHandler = (entry: FlatNode, index: number) => boolean
 
 /** Depth-first walk of the nodes a user can currently see. */
-function flattenVisible (
-  folders: readonly FolderNode[],
-  level = 0,
-  parentPath: string | null = null
-): FlatNode[] {
-  const out: FlatNode[] = []
+function flattenVisible (folders: readonly FolderNode[]): readonly FlatNode[] {
+  const visible: FlatNode[] = []
 
-  for (const node of folders) {
-    out.push({ node, level, parentPath })
-    if (node.expanded && node.children.length > 0)
-      out.push(...flattenVisible(node.children, level + 1, node.path))
+  const visit = (siblings: readonly FolderNode[], level: number, parentPath: string | null) => {
+    for (const [ i, node ] of siblings.entries()) {
+      visible.push({ node, level, parentPath, place: i + 1, siblings: siblings.length })
+      if (node.expanded)
+        visit(node.children, level + 1, node.path)
+    }
   }
 
-  return out
+  visit(folders, 0, null)
+  return visible
 }
 
 /** See module docstring. */
-export function useTreeNavigation ({ folders, onSelect, onToggle }: TreeNavigationOptions): TreeNavigation {
-  const visible = useMemo(() =>
+/** The nodes to show, in order. Apart from the navigation, which has to know where they are. */
+export const useVisibleNodes = (folders: readonly FolderNode[]): readonly FlatNode[] =>
+  useMemo(() =>
     flattenVisible(folders), [ folders ])
 
+export function useTreeNavigation ({ visible, onSelect, onToggle, reveal }: TreeNavigationOptions): TreeNavigation {
   const [ focusedPath, setFocusedPath ] = useState<string | null>(null)
 
   const current = focusedPath ?? visible[0]?.node.path ?? null
@@ -65,15 +73,12 @@ export function useTreeNavigation ({ folders, onSelect, onToggle }: TreeNavigati
       return false
 
     setFocusedPath(path)
-
-    // The row may not exist yet when a move follows an expand, so defer.
-    requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(path)}"]`)
-        ?.focus()
-    })
+    reveal(visible.findIndex(({ node }) =>
+      node.path === path))
+    focusSoon(() =>
+      document.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(path)}"]`))
     return true
-  }, [])
+  }, [ visible, reveal ])
 
   // Right opens a closed node and descends into an open one. A leaf has
   // nothing to do, which is the pattern's behaviour and not an oversight.
@@ -143,5 +148,5 @@ export function useTreeNavigation ({ folders, onSelect, onToggle }: TreeNavigati
     event.stopPropagation()
   }, [ current, visible, handlers ])
 
-  return { visible, focusedPath: current, setFocused: setFocusedPath, onKeyDown }
+  return { focusedPath: current, setFocused: setFocusedPath, onKeyDown }
 }

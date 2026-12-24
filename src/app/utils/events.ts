@@ -1,3 +1,6 @@
+/** More than it takes a windowed list to scroll somewhere and render what is there. */
+const FOCUS_ATTEMPTS = 20
+
 /**
  * Subscriptions that end the same way they began: in one place.
  *
@@ -72,4 +75,15 @@ export function afterPointerRelease (buttons: number, show: () => void): void {
 
   window.addEventListener('pointerup', () =>
     show(), { once: true })
+}
+
+/** Focus something that is about to exist: a row that has just been scrolled to. */
+export function focusSoon (find: () => HTMLElement | null | undefined, attempts = FOCUS_ATTEMPTS): void {
+  requestAnimationFrame(() => {
+    const element = find()
+    if (element)
+      element.focus({ preventScroll: true })
+    else if (attempts > 1)
+      focusSoon(find, attempts - 1)
+  })
 }

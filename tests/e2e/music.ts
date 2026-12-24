@@ -64,9 +64,9 @@ export async function fillWithExtremes (music: string): Promise<void> {
 }
 
 /** Many small files, for finding out what a library of them does to the app. */
-export async function fillWithTracks (music: string, count: number): Promise<void> {
+export async function fillWithTracks (music: string, count: number, artists = 40): Promise<void> {
   const mp3 = silentMp3()
 
   for (let i = 0; i < count; i++)
-    await put(path.join(music, `Artist ${i % 40}`, `Album ${i % 200}`, `${i} Song ${i}.mp3`), mp3)
+    await put(path.join(music, `Artist ${i % artists}`, `Album ${i % 200}`, `${i} Song ${i}.mp3`), mp3)
 }

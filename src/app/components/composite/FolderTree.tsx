@@ -1,12 +1,15 @@
-import type { CSSProperties } from 'react'
-import { useState } from 'react'
+import type { CSSProperties, RefObject } from 'react'
+import { useRef, useState } from 'react'
 import type { FolderNode } from '../../contexts'
-import { useTreeNavigation } from '../../hooks/useTreeNavigation'
+import { useTreeNavigation, useVisibleNodes } from '../../hooks/useTreeNavigation'
 import type { FlatNode } from '../../hooks/useTreeNavigation'
+import { useWindowedRows } from '../../hooks/useWindowedRows'
 import { hasDragPayload, readDragPayload, setDragPayload } from '../../utils/dnd'
 import type { DragPayload } from '../../utils/dnd'
 import { Icon } from '../atomic'
 
+
+const NO_SCROLLER: RefObject<HTMLElement | null> = { current: null }
 
 /**
  * The sidebar folder tree, as the WAI-ARIA tree pattern.
@@ -20,6 +23,7 @@ import { Icon } from '../atomic'
  * visible nodes to do index arithmetic on them, and reusing that list keeps
  * the DOM order identical to the traversal order — which is the whole
  * contract Up/Down depends on. Depth is expressed by `--level`, not nesting.
+ * Only the rows near the viewport exist; see `useWindowedRows`.
  *
  * The disclosure chevron is no longer a nested `<button>`: `aria-expanded`
  * belongs on the treeitem, and a button inside a treeitem would put a second
@@ -36,6 +40,9 @@ interface FolderTreeProps {
   readonly onSelect:     (path: string) => void
   readonly onToggle:     (path: string) => void
   readonly onDrop?:      (payload: DragPayload) => void
+
+  /** What the tree scrolls in. Without one, only its beginning is shown. */
+  readonly scroller?: RefObject<HTMLElement | null>
 }
 
 interface FolderTreeItemProps {
@@ -49,14 +56,16 @@ interface FolderTreeItemProps {
 
 /** One row: a treeitem carrying its own expanded/selected state. */
 function FolderTreeItem ({ entry, selected, focused, onSelect, onToggle, onFocus }: FolderTreeItemProps) {
-  const { node, level } = entry
-  const hasChildren     = node.children.length > 0
+  const { node, level, place, siblings } = entry
+  const hasChildren                      = node.children.length > 0
 
   return <li
     className={ `folder-row ${selected ? 'active' : ''}` }
     style={{ '--level': level } as CSSProperties}
     data-tree-path={ node.path }
     aria-level={ level + 1 }
+    aria-posinset={ place }
+    aria-setsize={ siblings }
     aria-selected={ selected }
     aria-expanded={ hasChildren ? node.expanded : undefined }
     role='treeitem'
@@ -99,9 +108,12 @@ function FolderTreeItem ({ entry, selected, focused, onSelect, onToggle, onFocus
 }
 
 /** See module docstring. */
-export function FolderTree ({ folders, selectedPath, onSelect, onToggle, onDrop }: FolderTreeProps) {
-  const { visible, focusedPath, setFocused, onKeyDown } = useTreeNavigation({ folders, onSelect, onToggle })
-  const [ dropActive, setDropActive ]                   = useState(false)
+export function FolderTree ({ folders, selectedPath, onSelect, onToggle, onDrop, scroller }: FolderTreeProps) {
+  const listRef                                = useRef<HTMLUListElement>(null)
+  const visible                                = useVisibleNodes(folders)
+  const { start, end, reveal, style }          = useWindowedRows(scroller ?? NO_SCROLLER, listRef, visible.length)
+  const { focusedPath, setFocused, onKeyDown } = useTreeNavigation({ visible, onSelect, onToggle, reveal })
+  const [ dropActive, setDropActive ]          = useState(false)
 
   const handleDragOver = (event: React.DragEvent) => {
     if (!onDrop || !hasDragPayload(event.dataTransfer))
@@ -121,7 +133,9 @@ export function FolderTree ({ folders, selectedPath, onSelect, onToggle, onDrop 
   }
 
   return <ul
+    ref={ listRef }
     className='folder-tree'
+    style={ style }
     aria-label='Folders'
     data-drop-target={ dropActive || undefined }
     role='tree'
@@ -130,7 +144,7 @@ export function FolderTree ({ folders, selectedPath, onSelect, onToggle, onDrop 
     onDragLeave={ () =>
       setDropActive(false) }
     onDrop={ handleDrop }>
-    {visible.map(entry =>
+    {visible.slice(start, end).map(entry =>
       <FolderTreeItem
         key={ entry.node.id }
         entry={ entry }

@@ -29,7 +29,7 @@ import type { PlaylistMenuSubject } from '../components/composite/PlaylistMenu'
 import { Icon, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
 import type { IconName } from '../services/types'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { PLAYLIST_FILES, usePlaylistFiles } from '../hooks/usePlaylistFiles'
 import { listenAll } from '../utils/events'
@@ -120,6 +120,7 @@ export function LibrarySidebar () {
       revealFolder(selectedFolderPath)
   }, [ selectedFolderPath, revealFolder ])
 
+  const scrollRef             = useRef<HTMLDivElement>(null)
   const [ menu, setMenu ]     = useState<{ target: PlaylistTarget; point: PopoverPoint } | null>(null)
   const [ prompt, setPrompt ] = useState<Prompt | null>(null)
 
@@ -337,7 +338,7 @@ export function LibrarySidebar () {
         0` on this box is the load-bearing half — a flex item defaults to
         `min-height: auto` and refuses to shrink below its content, which is
         why a deep tree used to be clipped with no way to reach the rest. */}
-    <div className='sidebar-scroll'>
+    <div ref={ scrollRef } className='sidebar-scroll'>
       {/* The two lists playback itself produces. They sit above the folder tree
           because they answer "what am I listening to", which is a question one
           asks far more often than "where is this file". */}
@@ -372,6 +373,7 @@ export function LibrarySidebar () {
         </summary>
 
         <FolderTree
+          scroller={ scrollRef }
           folders={ folders }
           selectedPath={ selectedFolderPath }
           onSelect={ selectFolder }

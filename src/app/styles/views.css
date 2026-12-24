@@ -560,16 +560,8 @@
  * how much is inside it.
  */
 .folder-rows {
-  padding-block:    var(--sp-1);
-  border-block-end: 1px solid var(--border);
-
-  /* A library can have hundreds of artists at its root, and only the few on
-     screen are worth laying out. Their height is given rather than estimated:
-     where the tracks start depends on it. */
-  > * {
-    block-size:         var(--tree-row-h);
-    content-visibility: auto;
-  }
+  margin-block-start: var(--sp-1);
+  border-block-end:   1px solid var(--border);
 
   .folder-entry {
     display:               grid;

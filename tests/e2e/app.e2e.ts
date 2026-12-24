@@ -547,6 +547,34 @@ test('keeps group headings in view, and one\'s place when regrouping', async ({ 
     (await top()).title).toBe(title)
 })
 
+// What is far away is not in the page until it has been scrolled to.
+test('goes to the ends of long lists from the keyboard', async ({ running: { page }, sandbox }) => {
+  const crowded = path.join(sandbox.root, 'folders')
+  await fillWithTracks(crowded, 900, 300)
+  await configure(page, crowded)
+  await expect(page.locator('.library-status')).toContainText('900 tracks')
+
+  const focused = page.locator(':focus')
+  await page.locator('.track-row').first()
+    .click()
+  await page.keyboard.press('End')
+  await expect(focused).toHaveAttribute('data-track-id', /Song 899/)
+  await expect(focused).toBeInViewport()
+  await page.keyboard.press('Home')
+  await expect(focused).toHaveAttribute('data-track-id', /Song 0/)
+  await expect(focused).toBeInViewport()
+
+  if (!await page.locator('.app-shell[data-sidebar-open]').count())
+    await page.locator('.menu-toggle').click()
+  await page.getByRole('treeitem', { name: 'folders' }).focus()
+  await page.keyboard.press('End')
+  await expect(focused).toHaveAttribute('data-tree-path', /Artist 299/)
+  await expect(focused).toBeInViewport()
+  expect(await page.getByRole('treeitem').count()).toBeLessThan(100)
+  await page.keyboard.press('Home')
+  await expect(focused).toHaveAttribute('data-tree-path', /folders$/)
+})
+
 test('stays responsive while thousands of files are scanned', async ({ running: { app, page }, sandbox }) => {
   test.slow()
 

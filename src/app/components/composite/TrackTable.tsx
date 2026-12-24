@@ -28,7 +28,7 @@ import { useTableLayout } from '../../hooks/useTableLayout'
 import { useTableScroll } from '../../hooks/useTableScroll'
 import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
-import { afterPointerRelease } from '../../utils/events'
+import { afterPointerRelease, focusSoon } from '../../utils/events'
 import type { PopoverPoint } from '../atomic/Popover'
 import { FolderRows } from './FolderRows'
 import { SkeletonRow } from './TrackRow'
@@ -87,6 +87,12 @@ interface TrackTableProps {
   readonly naturalOrder?: string | null
 }
 
+/** The one row Tab reaches: the focused one, else the playing one, else the first. */
+function tabStopOf (visible: readonly Track[], places: ReadonlyMap<string, unknown>, ...wanted: readonly (string | null | undefined)[]): string | undefined {
+  return wanted.find(id =>
+    id && places.has(id)) ?? visible[0]?.id
+}
+
 function Table ({
   tracks,
   query,
@@ -108,8 +114,8 @@ function Table ({
 
   const table = useTableLayout(tracks, naturalOrder)
 
-  const { grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout } = table
-  const { scrollRef, headRef, bodyRef, from, to, reveal }                                                             = useTableScroll(table, JSON.stringify([ query, sort ]))
+  const { isReady, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout } = table
+  const { scrollRef, headRef, bodyRef, from, to, reveal }                                                                      = useTableScroll(table, JSON.stringify([ query, sort ]))
 
   const selection                             = useRowSelection()
   const [ menu, setMenu ]                     = useState<ColumnMenuTarget | null>(null)
@@ -120,12 +126,10 @@ function Table ({
     visible.map(track =>
       track.id), [ visible ])
 
-  /** The Tab stop: the focused row, else the playing one, else the first. */
-  const tabStopId = [ focusedId, currentTrack?.id ].find(id =>
-    id && places.has(id)) ?? visible[0]?.id
+  const tabStopId = tabStopOf(visible, places, focusedId, currentTrack?.id)
 
-  /** Rows skeletons stand in for — an empty list only, never over cached ones. */
-  const showSkeleton = isLoading && tracks.length === 0
+  /** Rows skeletons stand in for: ones on their way, never ones there are. */
+  const showSkeleton = !isReady || isLoading && tracks.length === 0
 
   /** Move focus to the row at `index` of what is showing, mounting it if need be. */
   const focusRow = (index: number, event: KeyboardEvent) => {
@@ -138,10 +142,8 @@ function Table ({
     if (event.shiftKey)
       selection.select(track.id, visibleIds, { range: true, toggle: false })
 
-    requestAnimationFrame(() =>
-      scrollRef.current
-        ?.querySelector<HTMLElement>(`[data-track-id="${CSS.escape(track.id)}"]`)
-        ?.focus({ preventScroll: true }))
+    focusSoon(() =>
+      scrollRef.current?.querySelector<HTMLElement>(`[data-track-id="${CSS.escape(track.id)}"]`))
   }
 
   /** The selection, if `track` is part of it; otherwise just `track`. */
@@ -165,10 +167,8 @@ function Table ({
       return
 
     toggleGroup(group.key, false)
-    requestAnimationFrame(() =>
-      scrollRef.current
-        ?.querySelector<HTMLElement>(`[data-group-key="${CSS.escape(group.key)}"] .group-toggle`)
-        ?.focus())
+    focusSoon(() =>
+      scrollRef.current?.querySelector<HTMLElement>(`[data-group-key="${CSS.escape(group.key)}"] .group-toggle`))
   }
 
   const handleRowKey = (track: Track, event: KeyboardEvent) => {
@@ -255,9 +255,9 @@ function Table ({
   revealCurrent.current = reveal
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Scrolls to the row that started playing; an imperative scroll no render can express.
   useEffect(() => {
-    if (currentTrack)
+    if (currentTrack && isReady)
       revealCurrent.current(currentTrack.id, 'centre')
-  }, [ currentTrack?.id ])
+  }, [ currentTrack?.id, isReady ])
 
   const { dropIndex, dropHandlers } = useRowDrop({
     body:      bodyRef,
@@ -323,6 +323,7 @@ function Table ({
       <FolderRows
         folders={ folders }
         columnCount={ visibleColumns.length }
+        scroller={ scrollRef }
         selectedPath={ selectedFolder }
         onSelect={ setSelectedFolder }
         onOpen={ navigate } />

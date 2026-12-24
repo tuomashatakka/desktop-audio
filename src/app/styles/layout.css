@@ -304,6 +304,8 @@
      `min-height: auto` refuses to shrink below its content, so the region grew
      past the sidebar and the overflow was clipped rather than reached. */
   > .sidebar-scroll {
+    /* Positioned, as what the folder tree measures its place from. */
+    position:            relative;
     flex:                1 1 auto;
     min-block-size:      0;
     overflow:            hidden auto;

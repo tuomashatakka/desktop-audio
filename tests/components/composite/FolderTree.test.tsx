@@ -27,7 +27,7 @@ function node (
   children: FolderNode[] = [],
   expanded = false
 ): FolderNode {
-  return { id: path, name, path, children, expanded }
+  return { id: path, name, path, children, expanded, trackCount: 1 }
 }
 
 function toggleIn (folders: FolderNode[], path: string): FolderNode[] {

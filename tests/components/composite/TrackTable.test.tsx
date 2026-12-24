@@ -1,6 +1,6 @@
 import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { TrackTable } from '../../../src/app/components/composite/TrackTable'
 import type { Grouping, Track } from '../../../src/app/contexts'
 import { DND_MIME } from '../../../src/app/utils/dnd'
@@ -49,8 +49,12 @@ const press = (name: string, key: string, modifiers = {}) =>
 
 beforeEach(() => {
   // Focus moves a frame later, once the row it moves to exists.
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
-    setTimeout(callback, 0, 0))
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    const frame = setTimeout(callback, 0, 0)
+    onTestFinished(() =>
+      clearTimeout(frame))
+    return frame
+  })
 })
 
 describe('the list', () => {
