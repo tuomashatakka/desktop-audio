@@ -12,6 +12,10 @@ import { noop } from '../utils/noop'
 import type { DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform } from './DataSource'
 
 
+/** Files to know about before the first can be played, and then at a time. */
+const FIRST_FILES = 8
+const MORE_FILES  = 200
+
 export class IpcDataSource implements DataSource {
   private readonly ipc: ElectronAPI
 
@@ -55,8 +59,11 @@ export class IpcDataSource implements DataSource {
     return `media://artwork/${encodeURIComponent(artId)}`
   }
 
-  async openPaths (paths: readonly string[]): Promise<readonly TrackDTO[]> {
-    return await this.ipc.openPaths(paths)
+  async* openPaths (paths: readonly string[]): AsyncIterable<readonly TrackDTO[]> {
+    const files = await this.ipc.findFiles(paths)
+
+    for (let start = 0, count = FIRST_FILES; start < files.length; start += count, count = MORE_FILES)
+      yield await this.ipc.describeFiles(files.slice(start, start + count))
   }
 
   async readTrack (trackId: string): Promise<TrackDTO | null> {

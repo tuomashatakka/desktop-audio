@@ -125,8 +125,10 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     scanner.call('scan', roots).catch(report)
   })
 
-  ipcMain.handle('library:open', (_event, paths: readonly string[]) =>
-    scanner.call('open', paths))
+  ipcMain.handle('library:find-files', (_event, paths: readonly string[]) =>
+    scanner.call('find', paths))
+  ipcMain.handle('library:describe-files', (_event, files: readonly string[]) =>
+    scanner.call('describe', files))
   ipcMain.handle('library:track', (_event, trackId: string) =>
     reader.call('track', trackId))
   ipcMain.handle('library:waveform', (_event, trackId: string) =>

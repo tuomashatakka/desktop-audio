@@ -90,7 +90,8 @@ describe('opening files', () => {
     await writePicture(path.join(elsewhere, '9.mp3'), { mime: 'image/png', data: COVER })
     await writeFile(path.join(elsewhere, 'notes.txt'), 'x')
 
-    const tracks = await worker.call<Track[]>('open', [ filed, path.join(folder, 'missing.mp3'), elsewhere ])
+    const files  = await worker.call<string[]>('find', [ filed, path.join(folder, 'missing.mp3'), elsewhere ])
+    const tracks = await worker.call<Track[]>('describe', files)
 
     expect(tracks.map(({ id }) =>
       path.basename(id))).toEqual([ 'filed.mp3', '9.mp3', '10.mp3' ])

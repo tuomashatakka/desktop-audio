@@ -99,10 +99,11 @@ export interface DataSource {
   readonly artworkUrl: (artId: string) => string | Promise<string | null>
 
   /**
-   * The tracks behind files, or folders of them, for a source that can get at any
-   * path. One that is not in the library does not join it, and has no row to read.
+   * The tracks behind files, or folders of them, a few at a time — for a source that
+   * can get at any path. One that is not in the library does not join it, and has no
+   * row to read.
    */
-  readonly openPaths?: (paths: readonly string[]) => Promise<readonly TrackDTO[]>
+  readonly openPaths?: (paths: readonly string[]) => AsyncIterable<readonly TrackDTO[]>
 
   /** One whole row, including what list rows leave out — lyrics above all. */
   readonly readTrack: (trackId: string) => Promise<TrackDTO | null>

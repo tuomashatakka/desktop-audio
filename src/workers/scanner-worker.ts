@@ -362,9 +362,8 @@ async function describeLoose (file: string): Promise<Record<string, unknown>> {
   return { ...tags, id: file, path: file, size, artId: picture ? LOOSE_ART + file : undefined }
 }
 
-/** The tracks behind some paths, as the library has them or as the files say. */
-async function openPaths (paths: readonly string[]): Promise<readonly Record<string, unknown>[]> {
-  const files = (await Promise.all(paths.map(audioFilesAt))).flat()
+/** Some files as tracks, the way the library has them or the way they say themselves. */
+async function describeFiles (files: readonly string[]): Promise<readonly Record<string, unknown>[]> {
   const rows  = library()
     .prepare(`SELECT ${LIST_COLUMN_NAMES.join(', ')} FROM tracks WHERE path IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(files))
@@ -388,7 +387,10 @@ serve({
     watchFolders(roots)
   },
 
-  open: openPaths,
+  // In two steps, because the first is quick and the second takes a while for a big folder.
+  find: async (paths: readonly string[]) =>
+    (await Promise.all(paths.map(audioFilesAt))).flat(),
+  describe: describeFiles,
 
   cover: async (file: string) =>
     (await readFileTags(file)).picture,

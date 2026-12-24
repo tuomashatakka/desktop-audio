@@ -4,17 +4,34 @@ import { useData, useHost } from '../data'
 import { notify } from '../services/notices'
 
 
-/** Plays files by their path, whether or not they are in the library. They do not join it by that. */
+/**
+ * Plays files by their path, whether or not they are in the library. They do not join
+ * it by that.
+ *
+ * The first of them starts at once, and a folder's others are added as they are read —
+ * for as long as it is still what is being played.
+ */
 export function useOpenFiles (): (paths: readonly string[]) => void {
   const data   = useData()
   const engine = usePlaybackEngine()
 
   return useCallback(paths => {
     const open = async () => {
-      const tracks = await data.openPaths?.(paths) ?? []
-      if (tracks.length === 0)
+      let firstId: string | null = null
+
+      for await (const tracks of data.openPaths?.(paths) ?? [])
+        if (firstId === null) {
+          firstId = tracks[0]?.id ?? null
+          engine.playQueue(tracks)
+        }
+        else if (engine.getState().queue.some(({ id }) =>
+          id === firstId))
+          engine.enqueue(tracks)
+        else
+          return
+
+      if (firstId === null)
         throw new Error('There is nothing in there to play')
-      engine.playQueue(tracks)
     }
 
     open().catch((error: unknown) =>

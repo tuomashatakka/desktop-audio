@@ -15,8 +15,11 @@ interface ElectronAPI {
   readonly scanLibrary:    (roots: readonly string[]) => void
   readonly onLibraryEvent: (listener: (event: DataEvent) => void) => () => void
 
-  /** The tracks behind files, or folders of them, in the library or not. */
-  readonly openPaths: (paths: readonly string[]) => Promise<readonly TrackDTO[]>
+  /** The audio files among some paths, and in them where they are folders. */
+  readonly findFiles: (paths: readonly string[]) => Promise<readonly string[]>
+
+  /** Files as tracks, whether or not they are in the library. */
+  readonly describeFiles: (files: readonly string[]) => Promise<readonly TrackDTO[]>
 
   /** One whole row, lyrics included; list rows leave the heavy columns out. */
   readonly readTrack: (trackId: string) => Promise<TrackDTO | null>

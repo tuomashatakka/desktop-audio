@@ -25,8 +25,10 @@ const api: ElectronAPI = {
     }
   },
 
-  openPaths: paths =>
-    ipcRenderer.invoke('library:open', paths),
+  findFiles: paths =>
+    ipcRenderer.invoke('library:find-files', paths),
+  describeFiles: files =>
+    ipcRenderer.invoke('library:describe-files', files),
   readTrack: trackId =>
     ipcRenderer.invoke('library:track', trackId),
   updateTracks: (trackIds, patch, toFile) =>
