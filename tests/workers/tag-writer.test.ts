@@ -112,6 +112,7 @@ describe('writing tags into a file', () => {
     await writeTags(misnamed, { title: 'Bachelorette' })
 
     expect((await readFileTags(misnamed)).tags).toMatchObject({ title: 'Bachelorette' })
+
     // All of the audio, but not the room it left for tags.
     const audio = (await readFile(fixturePath('flac.flac'))).subarray(-16_000)
     expect((await readFile(misnamed)).subarray(-16_000)).toEqual(audio)
