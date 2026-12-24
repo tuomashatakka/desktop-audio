@@ -81,6 +81,9 @@ each does something the others must not wait for:
 | `db-writer` | tag edits (and writing them into files), forgetting |
 | `analysis-worker` | the optional external analyzer, and stored results |
 
+Quitting closes the windows at once and then waits, unseen, for `db-writer` to finish
+(`src/main/quit.ts`): an edit saved a moment before must not be lost.
+
 Bytes never cross the bridge. Audio and covers are `media://track/<path>` and
 `media://artwork/<hash>` (`src/main/media-protocol.ts`), so `<audio>` and `<img>`
 stream them, and Chromium decodes images off-thread.

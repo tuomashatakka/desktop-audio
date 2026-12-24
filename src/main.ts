@@ -14,7 +14,9 @@ import started from 'electron-squirrel-startup'
 import { openLibrary } from './main/library'
 import { log } from './main/log'
 import { handleMediaRequests, registerMediaScheme } from './main/media-protocol'
+import { finishBeforeQuit } from './main/quit'
 import { createMainWindow, handleWindowControls, surfaceWindow } from './main/window'
+import { windowStateSaved } from './main/window-state'
 
 
 /** The name the OS shows. The data folder keeps the package name it was born with. */
@@ -72,7 +74,8 @@ async function start (): Promise<void> {
       win.webContents.send(channel, event)
   })
 
-  app.on('before-quit', library.close)
+  finishBeforeQuit(() =>
+    Promise.all([ library.close(), windowStateSaved() ]))
 
   handleMediaRequests(library.readArtwork)
   handleFileRequests()

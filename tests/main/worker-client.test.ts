@@ -1,0 +1,102 @@
+import { EventEmitter } from 'node:events'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWorkerClient } from '../../src/main/worker-client'
+import type { WorkerRequest } from '../../src/workers/rpc'
+
+
+const threads = vi.hoisted(() =>
+  ({ spawned: [] as FakeWorker[] }))
+
+/** A worker that answers when it is told to. */
+interface FakeWorker extends EventEmitter {
+  readonly requests:  WorkerRequest[]
+  readonly terminate: () => Promise<number>
+}
+
+vi.mock('node:worker_threads', async () => {
+  const { EventEmitter: Emitter } = await import('node:events')
+
+  class Worker extends Emitter {
+    readonly requests: WorkerRequest[] = []
+    readonly terminate = vi.fn(async () => {
+      this.emit('exit', 1)
+      return 1
+    })
+
+    constructor () {
+      super()
+      threads.spawned.push(this)
+    }
+
+    postMessage (request: WorkerRequest) {
+      this.requests.push(request)
+    }
+  }
+  return { Worker }
+})
+
+const newest = () =>
+  threads.spawned.at(-1) as FakeWorker
+
+const reply = (index: number, message: object) =>
+  newest().emit('message', { id: newest().requests[index]?.id, ...message })
+
+beforeEach(() => {
+  threads.spawned.length = 0
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+describe('createWorkerClient', () => {
+  it('starts the worker when first asked, and routes answers by request', async () => {
+    const onEvent = vi.fn()
+    const client  = createWorkerClient('db-reader', { workerData: () =>
+      ({}) })
+    expect(threads.spawned).toHaveLength(0)
+
+    const first  = client.call('load', null, onEvent)
+    const second = client.call('track', 'a')
+    expect(threads.spawned).toHaveLength(1)
+
+    reply(1, { type: 'result', value: 2 })
+    reply(0, { type: 'event', event: 'batch' })
+    reply(0, { type: 'result', value: 1 })
+    expect(await Promise.all([ first, second ])).toEqual([ 1, 2 ])
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith('batch')
+  })
+
+  it('passes on what nobody asked for', () => {
+    const onPush = vi.fn()
+    const client = createWorkerClient('scanner-worker', { onPush,
+      workerData: () =>
+        ({}) })
+    void client.call('scan')
+    newest().emit('message', { type: 'push', event: 'changed' })
+    expect(onPush).toHaveBeenCalledWith('changed')
+  })
+
+  it('lets nobody wait on a worker that died, and starts another', async () => {
+    const client = createWorkerClient('db-writer', { workerData: () =>
+      ({}) })
+    const lost = client.call('update-track')
+    newest().emit('error', new Error('boom'))
+    await expect(lost).rejects.toThrow('boom')
+
+    void client.call('update-track')
+    expect(threads.spawned).toHaveLength(2)
+  })
+
+  it('finishes what it was asked before stopping', async () => {
+    const client = createWorkerClient('db-writer', { workerData: () =>
+      ({}) })
+    const writes   = [ client.call('update-track', 1), client.call('update-track', 2) ]
+    const finished = client.finish()
+
+    reply(0, { type: 'result' })
+    await writes[0]
+    expect(newest().terminate).not.toHaveBeenCalled()
+
+    reply(1, { type: 'result' })
+    await finished
+    expect(newest().terminate).toHaveBeenCalledOnce()
+  })
+})

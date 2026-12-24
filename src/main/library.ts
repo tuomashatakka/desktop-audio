@@ -25,7 +25,9 @@ const DATABASE_SUFFIXES = [ '-wal', '-shm', '' ] as const
 
 export interface Library {
   readonly readArtwork: (artId: string) => Promise<Artwork | null>
-  readonly close:       () => void
+
+  /** Stops the workers, once nothing is being written any more. */
+  readonly close: () => Promise<void>
 }
 
 /**
@@ -140,9 +142,9 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
   return {
     readArtwork: artId =>
       reader.call<Artwork | null>('artwork', artId),
-    close: () => {
-      for (const worker of [ scanner, reader, writer, analysis ])
-        worker.terminate()
+    close: async () => {
+      // Reading can be dropped; what is being written cannot.
+      await Promise.all([ scanner.terminate(), reader.terminate(), analysis.terminate(), writer.finish() ])
     },
   }
 }

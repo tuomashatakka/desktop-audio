@@ -2,7 +2,7 @@
  * What only a real window can prove: sound that plays, menus that stay open,
  * layouts that have a way out, and an app that still answers while it works.
  */
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
@@ -209,6 +209,34 @@ test.describe('tags', () => {
     await rename('Renamed', 'Written')
     await expect.poll(async () =>
       (await parseBuffer(await readFile(file))).common.title).toBe('Written')
+  })
+
+  test('are all written when quitting right after saving them', async ({ running, sandbox }) => {
+    const { page } = running
+    const many     = path.join(sandbox.root, 'many')
+    await fillWithTracks(many, 200)
+    await configure(page, many)
+    await expect(page.locator('.library-status')).toContainText('200 tracks')
+
+    await page.keyboard.press('Control+,')
+    await page.getByRole('checkbox', { name: /write tag edits/i }).check()
+    await page.keyboard.press('Escape')
+
+    await page.locator('.track-row').first()
+      .click()
+    await page.keyboard.press('Control+a')
+    await rightClick(page, 'Song 0')
+    await menuItem(page, 'Edit tags').click()
+    await page.getByRole('textbox', { name: 'Genre' }).fill('Everything')
+    await page.getByRole('button', { name: 'Save Changes' }).click()
+    await running.app.close().catch(() => {})
+
+    const files  = (await readdir(many, { recursive: true })).filter(name =>
+      name.endsWith('.mp3'))
+    const genres = await Promise.all(files.map(async name =>
+      (await parseBuffer(await readFile(path.join(many, name)))).common.genres?.[0]))
+    expect(genres).toEqual(Array.from({ length: 200 }, () =>
+      'Everything'))
   })
 })
 

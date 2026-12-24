@@ -26,8 +26,13 @@ interface PendingRequest {
 export interface WorkerClient {
 
   /** Ask for something; `onEvent` receives whatever is streamed before the reply. */
-  readonly call:      <T = void>(type: string, payload?: unknown, onEvent?: EventHandler) => Promise<T>
-  readonly terminate: () => void
+  readonly call: <T = void>(type: string, payload?: unknown, onEvent?: EventHandler) => Promise<T>
+
+  /** Stop at once; whoever is still waiting is told so. */
+  readonly terminate: () => Promise<void>
+
+  /** Stop, once everything asked for so far is done. */
+  readonly finish: () => Promise<void>
 }
 
 interface WorkerClientOptions {
@@ -45,6 +50,7 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
 
   let worker: Worker | null = null
   let nextId                = 0
+  let onIdle: () => void    = () => {}
 
   const settleAll = (error: Error) => {
     worker        = null
@@ -53,6 +59,7 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
     pending.clear()
     for (const request of waiting)
       request.reject(error)
+    onIdle()
   }
 
   const receive = (reply: WorkerReply) => {
@@ -74,6 +81,9 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
       request?.reject(reply.permanent
         ? new PermanentWorkerError(reply.message)
         : new Error(reply.message))
+
+    if (pending.size === 0)
+      onIdle()
   }
 
   const spawn = () => {
@@ -89,7 +99,12 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
     return spawned
   }
 
+  const terminate = async () => {
+    await worker?.terminate()
+  }
+
   return {
+    terminate,
     call: <T>(type: string, payload: unknown = null, onEvent?: EventHandler) =>
       new Promise<T>((resolve, reject) => {
         const request: WorkerRequest = { id: nextId++, type, payload }
@@ -99,8 +114,12 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
         worker.postMessage(request)
       }),
 
-    terminate: () => {
-      void worker?.terminate()
+    finish: async () => {
+      if (pending.size > 0)
+        await new Promise<void>(resolve => {
+          onIdle = resolve
+        })
+      await terminate()
     },
   }
 }

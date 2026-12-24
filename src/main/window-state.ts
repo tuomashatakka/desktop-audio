@@ -14,6 +14,9 @@ import type { BrowserWindow, Rectangle } from 'electron'
 /** Resizing fires continuously; only where it comes to rest is worth a write. */
 const SAVE_DELAY_MS = 500
 
+/** The write under way, if there is one. */
+let saving = Promise.resolve()
+
 export interface WindowState {
   readonly bounds?:    Rectangle
   readonly maximized?: boolean
@@ -40,15 +43,20 @@ export async function loadWindowState (): Promise<WindowState> {
   }
 }
 
+/** Resolves once what was last remembered is on disk. */
+export const windowStateSaved = (): Promise<void> =>
+  saving
+
 export function trackWindowState (win: BrowserWindow): void {
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const save = () => {
+    timer = undefined
     if (win.isDestroyed() || win.isMinimized() || win.isFullScreen())
       return
 
     const state: WindowState = { bounds: win.getNormalBounds(), maximized: win.isMaximized() }
-    writeFile(statePath(), JSON.stringify(state)).catch(() => {
+    saving = writeFile(statePath(), JSON.stringify(state)).catch(() => {
       // Opening somewhere else next time is not worth telling anyone about.
     })
   }
@@ -62,6 +70,12 @@ export function trackWindowState (win: BrowserWindow): void {
   win.on('move', saveSoon)
   win.on('maximize', saveSoon)
   win.on('unmaximize', saveSoon)
-  win.on('closed', () =>
-    clearTimeout(timer))
+
+  // Resized and closed in one go: there is no later to put it off to.
+  win.on('close', () => {
+    if (timer === undefined)
+      return
+    clearTimeout(timer)
+    save()
+  })
 }
