@@ -114,10 +114,11 @@ describe('the list', () => {
   })
 
   /* Six thousand rows used to be six thousand elements once they were grouped. */
-  it.each([ 'none', 'album' ] as const)('mounts only what is near the viewport, grouped by %s', grouping => {
+  it.each([ 'none', 'album' ] as const)('mounts only what is near the viewport, grouped by %s', async grouping => {
     renderTable({ tracks: makeAlbum(5000), grouping })
 
-    expect(showing().length).toBeGreaterThan(5)
+    await waitFor(() =>
+      expect(showing().length).toBeGreaterThan(5))
     expect(showing().length).toBeLessThan(60)
   })
 

@@ -151,8 +151,11 @@ function Table ({
 
   const tabStopId = tabStopOf(table, { from, to, top }, focusedId, currentTrack?.id)
 
-  /** Rows skeletons stand in for: ones on their way, never ones there are. */
-  const showSkeleton = !isReady || isLoading && tracks.length === 0
+  /**
+   * Rows skeletons stand in for: ones on their way, never ones there are. Those of a long
+   * list that only has to be put in order are there before a skeleton would be any use.
+   */
+  const showSkeleton = isLoading && (!isReady || tracks.length === 0)
 
   /** Move focus to the row at `index` of what is showing, mounting it if need be. */
   const focusRow = (index: number, event: KeyboardEvent) => {

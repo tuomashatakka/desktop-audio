@@ -103,6 +103,8 @@ stream them, and Chromium decodes images off-thread.
   and card *would* be; `useScrollWindow` says which are near the viewport, and only
   those exist. That holds for grouped lists too, and for folders, whose rows are all
   one height (`useWindowedRows`). To focus a row that may not exist yet: `focusSoon`.
+  After a jump only what can be seen is put on the page, and the margin around it a moment
+  later. How a list was arranged is remembered for as long as there is that very list.
   The one row with `tabIndex={0}` has to be one that exists, or Tab goes past the list.
   Do not read a size or an offset in every render: that has the page laid out twice.
   `ResizeObserver` says the same for nothing.

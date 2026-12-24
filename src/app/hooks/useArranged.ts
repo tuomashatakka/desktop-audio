@@ -9,6 +9,15 @@ import type { Steps } from '../utils/schedule'
 import { useSteps } from './useSteps'
 
 
+/** Ways to arrange one list that are remembered. */
+const REMEMBERED = 3
+
+/**
+ * What each list was arranged to, for as long as there is that list. Going to the queue
+ * and back is no reason to put the whole library in order again.
+ */
+const arrangements = new WeakMap<readonly Track[], Map<string, Arrangement>>()
+
 interface Wanted {
   readonly tracks:   readonly Track[]
   readonly order:    SortOrder | null
@@ -30,9 +39,28 @@ export interface Arrangement {
   readonly indexOf: ReadonlyMap<string, number>
 }
 
-function* arrangeSteps ({ tracks, order, grouping }: Wanted): Steps<Arrangement> {
-  const sorted = order ? yield* sortSteps(tracks, comparatorFor(order.key, order.dir)) : tracks
-  const groups = grouping === 'none'
+const nameOf = ({ order, grouping }: Omit<Wanted, 'tracks'>): string =>
+  JSON.stringify([ order, grouping ])
+
+const recall = (wanted: Wanted): Arrangement | undefined =>
+  arrangements.get(wanted.tracks)?.get(nameOf(wanted))
+
+/** Of one list, only the last few ways: each is as long as the list. */
+function remember (wanted: Wanted, arrangement: Arrangement): Arrangement {
+  const known = arrangements.get(wanted.tracks) ?? new Map<string, Arrangement>()
+  known.set(nameOf(wanted), arrangement)
+  arrangements.set(wanted.tracks, new Map([ ...known ].slice(-REMEMBERED)))
+  return arrangement
+}
+
+function* arrangeSteps (wanted: Wanted): Steps<Arrangement> {
+  const known = recall(wanted)
+  if (known)
+    return known
+
+  const { tracks, order, grouping } = wanted
+  const sorted                      = order ? yield* sortSteps(tracks, comparatorFor(order.key, order.dir)) : tracks
+  const groups                      = grouping === 'none'
     ? [{ key: '', label: '', subtitle: '', tracks: sorted }]
     : yield* groupSteps(sorted, grouping, order !== null)
 
@@ -50,7 +78,7 @@ function* arrangeSteps ({ tracks, order, grouping }: Wanted): Steps<Arrangement>
     }
   }
 
-  return { grouping, groups, tracks: listed, starts, indexOf }
+  return remember(wanted, { grouping, groups, tracks: listed, starts, indexOf })
 }
 
 /** `null` while a big list is being arranged for the first time. */
@@ -58,5 +86,6 @@ export function useArranged (tracks: readonly Track[], order: SortOrder | null, 
   const input = useMemo(() =>
     ({ tracks, order, grouping }), [ tracks, order, grouping ])
 
-  return useSteps(arrangeSteps, { input, size: tracks.length, kind: JSON.stringify([ order, grouping ]) })
+  // There is nothing to wait for when it is known already.
+  return useSteps(arrangeSteps, { input, size: recall(input) ? 0 : tracks.length, kind: nameOf(input) })
 }

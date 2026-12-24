@@ -56,4 +56,16 @@ describe('useArranged', () => {
       expect(result.current?.groups[0]?.tracks).toHaveLength(3000))
     expect(firstTitles(result.current)).toEqual([ '5000', '4999', '4998' ])
   })
+
+  it('has a big one at once the next time it is looked at, but not once it is another', async () => {
+    const wanted = { tracks: library(5000), order: TITLE, grouping: 'album' } as const
+    const first  = render(wanted)
+    await waitFor(() =>
+      expect(first.result.current).not.toBeNull())
+    first.unmount()
+
+    expect(render(wanted).result.current).toBe(first.result.current)
+    expect(render({ ...wanted, order: null }).result.current).toBeNull()
+    expect(render({ ...wanted, tracks: [ ...wanted.tracks ]}).result.current).toBeNull()
+  })
 })
