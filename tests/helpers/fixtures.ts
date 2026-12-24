@@ -1,4 +1,4 @@
-import type { Playlist, StoredPlaylist, Track } from '../../src/app/services/types'
+import type { Track } from '../../src/app/services/types'
 
 
 export function makeTrack (overrides: Partial<Track> = {}): Track {
@@ -22,21 +22,6 @@ export function makeTrack (overrides: Partial<Track> = {}): Track {
 export const makeAlbum = (count: number, overrides: Partial<Track> = {}): readonly Track[] =>
   Array.from({ length: count }, (_, i) =>
     makeTrack({ id: `/music/${i + 1}.mp3`, title: `Track ${i + 1}`, trackNumber: i + 1, ...overrides }))
-
-export function makePlaylist (overrides: Partial<StoredPlaylist> & Pick<Partial<Playlist>, 'tracks'> = {}): Playlist {
-  const { tracks = [], ...stored } = overrides
-
-  return {
-    id:       'playlist',
-    name:     'Playlist',
-    icon:     'music',
-    folderId: null,
-    trackIds: tracks.map(track =>
-      track.id),
-    ...stored,
-    tracks,
-  }
-}
 
 /** Ids in order, which is what most list assertions are really about. */
 export const idsOf = (items: readonly { readonly id: string }[]): readonly string[] =>

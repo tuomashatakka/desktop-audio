@@ -14,7 +14,7 @@ export { AlbumArt } from './AlbumArt'
 
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl'
 
-export { Rating, MAX_RATING } from './Rating'
+export { Rating } from './Rating'
 
 export { Knob, Fader } from './ParamControl'
 

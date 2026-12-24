@@ -19,7 +19,7 @@ export type TrackTags = Pick<TrackFields, 'title' | 'artist' | 'album' | 'durati
 type NameTags = Pick<TrackFields, 'title' | 'artist' | 'year' | 'trackNumber'>
 
 /** A stable colour for a track with no cover, derived from its title. */
-export function coverColor (title: string): string {
+function coverColor (title: string): string {
   const hash = Array.from(title).reduce((h, ch) =>
     Math.imul(h, 31) + ch.charCodeAt(0) | 0, 0)
   return `hsl(${280 + Math.abs(hash) % 80}, 65%, 38%)`
@@ -30,7 +30,7 @@ export function coverColor (title: string): string {
  * number, a bare four-digit year is a year, and one ` - ` splits the artist
  * from the title.
  */
-export function tagsFromName (name: string): NameTags {
+function tagsFromName (name: string): NameTags {
   const year        = (/\b(?:19|20)\d{2}\b/).exec(name)?.[0]
   const trackNumber = (/^(\d{1,3})[\s.-]/).exec(name)?.[1]
   const bare        = name.replace(/^\d{1,3}(?:\.\s*|\s+-\s+|\s+)/, '') || name

@@ -38,7 +38,7 @@ interface WorkerClientOptions {
 }
 
 /** The failure is about the request itself, so asking again cannot help. */
-export class PermanentWorkerError extends Error {}
+class PermanentWorkerError extends Error {}
 
 export function createWorkerClient (name: WorkerName, { workerData, onPush }: WorkerClientOptions): WorkerClient {
   const pending = new Map<number, PendingRequest>()

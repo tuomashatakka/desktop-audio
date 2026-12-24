@@ -34,7 +34,7 @@ interface TreeNavigationOptions {
 type KeyHandler = (entry: FlatNode, index: number) => boolean
 
 /** Depth-first walk of the nodes a user can currently see. */
-export function flattenVisible (
+function flattenVisible (
   folders: readonly FolderNode[],
   level = 0,
   parentPath: string | null = null

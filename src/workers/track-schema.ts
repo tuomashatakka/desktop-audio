@@ -21,7 +21,7 @@ import { createAnalysisTableSql } from './analysis-schema'
 
 
 /** Column name → SQLite type, in declaration order. Excludes `mtime_ms`. */
-export const TRACK_COLUMNS = {
+const TRACK_COLUMNS = {
   id:           'TEXT PRIMARY KEY',
   path:         'TEXT NOT NULL',
   title:        'TEXT NOT NULL',
@@ -69,7 +69,7 @@ export const TRACK_COLUMN_NAMES = Object.keys(TRACK_COLUMNS)
  * is playing, so they are fetched with the full row instead of riding along
  * with every row in the library.
  */
-export const LAZY_COLUMNS: readonly string[] = [ 'lyrics' ]
+const LAZY_COLUMNS: readonly string[] = [ 'lyrics' ]
 
 /** Columns streamed to the renderer's track list. See {@link LAZY_COLUMNS}. */
 export const LIST_COLUMN_NAMES = TRACK_COLUMN_NAMES.filter(name =>
@@ -98,7 +98,7 @@ interface SqliteLike {
 type SqlValue = string | number | null
 
 /** `cover_color` → `coverColor`. */
-export function toCamel (column: string): string {
+function toCamel (column: string): string {
   return column.replace(/_([a-z])/g, (_, c: string) =>
     c.toUpperCase())
 }

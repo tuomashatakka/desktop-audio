@@ -21,7 +21,7 @@ const PUBLISH_INTERVAL_MS = 250
  */
 const FORGET_AFTER_MS = 12_000
 
-export const EMPTY_LIBRARY: LibrarySnapshot = {
+const EMPTY_LIBRARY: LibrarySnapshot = {
   tracks:    [],
   trackById: new Map(),
   folders:   [],

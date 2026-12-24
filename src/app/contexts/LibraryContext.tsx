@@ -25,8 +25,7 @@ import { searchTracks } from '../utils/search'
 import { useSettings } from './SettingsContext'
 
 
-export type { FolderNode, Playlist, PlaylistFolder, PlaylistIcon, StoredPlaylist, Track } from '../services/types'
-export type { NewPlaylistOptions } from '../services/playlists'
+export type { FolderNode, Playlist, PlaylistFolder, PlaylistIcon, Track } from '../services/types'
 
 const PLAYLIST_KEY = 'desktop-audio-playlists'
 

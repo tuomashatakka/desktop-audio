@@ -148,7 +148,7 @@ export class FakeAudioContext {
 }
 
 /** Fresh every time: sixteen filters sharing one `gain` would hide a mix-up. */
-export function fakeParam (value = 0) {
+function fakeParam (value = 0) {
   return {
     value,
     setTargetAtTime:         vi.fn(),

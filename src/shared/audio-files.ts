@@ -4,7 +4,7 @@
  */
 
 /** Files this app lists. What a tag parser accepts is a much longer list. */
-export const AUDIO_EXTENSIONS: ReadonlySet<string> = new Set([
+const AUDIO_EXTENSIONS: ReadonlySet<string> = new Set([
   '.mp3', '.m4a', '.flac', '.wav', '.ogg', '.oga',
   '.aac', '.opus', '.webm', '.wma', '.aiff', '.aif',
 ])

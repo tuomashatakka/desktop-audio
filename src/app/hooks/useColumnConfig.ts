@@ -77,7 +77,7 @@ function usableWidth (width: unknown): width is string {
  * The stored order, widths and visibility, reconciled with what exists: a
  * column added since the layout was saved still appears, at the end.
  */
-export function normalizeColumns (stored: unknown): readonly ColumnConfig[] {
+function normalizeColumns (stored: unknown): readonly ColumnConfig[] {
   const saved = (Array.isArray(stored) ? stored : []) as Partial<ColumnConfig>[]
 
   const restored = saved.flatMap(column => {

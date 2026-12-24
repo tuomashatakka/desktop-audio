@@ -12,7 +12,7 @@ import { generateId } from '../utils/generateId'
 const LIFETIME_MS = 5000
 
 /** Longer when there is a decision to make. */
-export const ACTION_LIFETIME_MS = 10_000
+const ACTION_LIFETIME_MS = 10_000
 
 /** Beyond this the oldest go: a folder of broken files is one problem, not forty. */
 const MAX_NOTICES = 3

@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { Icon } from './Icon'
 
 
-export const MAX_RATING = 5
+const MAX_RATING = 5
 
 /** `0` clears the rating; the schema stores it as an INTEGER 0–5. */
 const STARS = Array.from({ length: MAX_RATING }, (_, i) =>

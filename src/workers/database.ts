@@ -17,7 +17,7 @@ const BUSY_TIMEOUT_MS = 10_000
 
 export type LibraryDatabase = DatabaseSync
 
-export function openLibrary (dbPath: string): LibraryDatabase {
+function openLibrary (dbPath: string): LibraryDatabase {
   const db = new DatabaseSync(dbPath, { timeout: BUSY_TIMEOUT_MS })
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA synchronous = NORMAL')

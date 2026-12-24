@@ -39,7 +39,8 @@ const GROUPINGS: readonly Grouping[] = [ 'none', 'album', 'artist', 'path' ]
 
 export const MIN_SIDEBAR_WIDTH     = 180
 export const MAX_SIDEBAR_WIDTH     = 400
-export const DEFAULT_SIDEBAR_WIDTH = 220
+
+const DEFAULT_SIDEBAR_WIDTH = 220
 
 /** Clears every scope — see the module docstring. */
 const NO_SCOPE = {

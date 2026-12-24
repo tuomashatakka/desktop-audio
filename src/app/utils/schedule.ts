@@ -27,7 +27,7 @@ export interface Throttle {
 }
 
 /** Let the page do whatever is waiting, then carry on ahead of new work. */
-export async function yieldToPage (): Promise<void> {
+async function yieldToPage (): Promise<void> {
   const { scheduler } = globalThis as { scheduler?: PrioritizedScheduler }
 
   await (scheduler?.yield?.() ?? new Promise<void>(resolve =>
@@ -35,7 +35,7 @@ export async function yieldToPage (): Promise<void> {
 }
 
 /** Call between steps; resolves at once until the current slice is used up. */
-export function createPacer (budgetMs: number = SLICE_MS): () => Promise<void> | undefined {
+function createPacer (budgetMs: number = SLICE_MS): () => Promise<void> | undefined {
   let sliceEnd = performance.now() + budgetMs
 
   return () =>

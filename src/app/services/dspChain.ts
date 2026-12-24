@@ -45,7 +45,7 @@ export const EQ_BANDS: readonly EqBand[] = [
 export const BAND_Q = 1.4
 
 /** Faders travel ±this many dB. */
-export const EQ_GAIN_LIMIT = 12
+const EQ_GAIN_LIMIT = 12
 
 /**
  * How close to Nyquist a band centre may sit.

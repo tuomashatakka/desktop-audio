@@ -4,8 +4,6 @@
 const MP3_FRAME_SIZE = 417
 const MP3_HEADER     = [ 0xff, 0xfb, 0x90, 0x00 ]
 
-export const SECONDS_PER_MP3_FRAME = 1152 / 44_100
-
 /** A 1×1 PNG, as the bytes of some cover. */
 export const COVER = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',

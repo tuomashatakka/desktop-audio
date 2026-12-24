@@ -15,7 +15,7 @@ const haystacks = new WeakMap<Track, string>()
 /** Combining marks, left behind when an accented letter is decomposed. */
 const MARKS = /\p{M}+/gu
 
-export function fold (text: string): string {
+function fold (text: string): string {
   return text.normalize('NFD').replace(MARKS, '')
     .toLowerCase()
 }

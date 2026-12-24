@@ -8,7 +8,7 @@ import type { WaveformRequest } from '../workers/waveform.worker'
 
 
 /** Enough that a bar is about a pixel wide in the full player. */
-export const WAVEFORM_BAR_COUNT = 400
+const WAVEFORM_BAR_COUNT = 400
 
 const measureWaveform = createTaskClient<WaveformRequest, Float32Array, Float32Array>(() =>
   new Worker(new URL('../workers/waveform.worker.ts', import.meta.url), { type: 'module' }))
