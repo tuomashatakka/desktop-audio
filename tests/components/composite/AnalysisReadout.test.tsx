@@ -160,6 +160,11 @@ describe('AnalysisReadout', () => {
     expect(metered.container.querySelector('.track-meta')).toHaveTextContent('4/4')
   })
 
+  it('leaves out a tempo there is none of', () => {
+    const { container } = renderReadout({ state: { analysis: { ...analysis, tempo: { bpm: 0, confidence: 0 }}}})
+    expect(textsOf(container, '.track-meta .readout-label')).toEqual([ 'Key' ])
+  })
+
   it('pins the sounding chord and queues what is coming', () => {
     const { container, seek } = renderReadout()
     expect(container.querySelector('[data-state="current"]')).toHaveTextContent('F')

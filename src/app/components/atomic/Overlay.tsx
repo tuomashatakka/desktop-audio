@@ -37,6 +37,8 @@ interface OverlayProps {
  * and `transform` could clip or reposition something the browser is already
  * painting above the page.
  *
+ * Focus goes to whatever is marked `data-autofocus`, if anything is.
+ *
  * The exit animation is CSS (`transition-behavior: allow-discrete` on `display`
  * and `overlay`, see components.css), not a mount delay here — so `open` may
  * flip to `false` and the element still paints for one transition.
@@ -52,8 +54,12 @@ export function Overlay ({
     if (!dialog)
       return
 
-    if (open && !dialog.open)
+    if (open && !dialog.open) {
       dialog.showModal()
+      // Left to itself the browser picks the first control there is, which is
+      // then what Space presses.
+      dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    }
     else if (!open && dialog.open)
       dialog.close()
   }, [ open ])

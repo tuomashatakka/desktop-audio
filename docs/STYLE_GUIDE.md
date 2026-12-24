@@ -224,8 +224,7 @@ Fixed chrome dimensions read by both CSS and component logic:
 
 ```
 --titlebar-h: 40px       --player-bar-h: 72px     --track-head-h: 34px
---settings-nav-w: 200px  --titlebar-btn-w: 46px   --album-art-lg: 96px
---album-art-sm: 40px     --art-blur: 60px
+--settings-nav-w: 200px  --titlebar-btn-w: 46px
 ```
 
 DSP controls:
@@ -300,7 +299,7 @@ Art cover layer tokens:
 
 | Token | Purpose |
 |-------|---------|
-| `--art-blur-bg` | `84px` — blur radius of the cover pseudo-element |
+| `--art-backdrop` | `0.2` (dark) / `1` (light) — strength of the out-of-focus cover behind the full player |
 | `--art-cover-scale` | `1.4` — overscale so the drift never exposes an edge |
 | `--art-cover-opacity` | `0.32` (dark) / `0.18` (light) |
 

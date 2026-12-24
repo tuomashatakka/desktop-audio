@@ -224,8 +224,9 @@ function ChordRibbon ({ chords, isPlaying, animate }: ChordRibbonProps) {
  * so all three line up down one gutter without any of the blocks knowing about
  * the others.
  *
- * The meter comes off the beat grid the resolver already produced; when it
- * cannot be trusted the row is simply absent — see {@link meterOf}.
+ * The meter comes off the beat grid the resolver already produced. A clip too
+ * short to have a beat has neither a tempo nor a meter, and a row nothing can be
+ * said in is simply absent — see {@link meterOf}.
  */
 function KeyTempo ({ analysis }: KeyTempoProps) {
   const meter = meterOf(analysis.beats)
@@ -236,15 +237,17 @@ function KeyTempo ({ analysis }: KeyTempoProps) {
       <dd>{analysis.key.label}</dd>
     </div>
 
-    <div>
-      <dt className='readout-label'>Tempo</dt>
+    {analysis.tempo.bpm > 0 &&
+      <div>
+        <dt className='readout-label'>Tempo</dt>
 
-      <dd>
-        {analysis.tempo.bpm.toFixed(1)}
-        {' '}
-        <abbr title='beats per minute'>bpm</abbr>
-      </dd>
-    </div>
+        <dd>
+          {analysis.tempo.bpm.toFixed(1)}
+          {' '}
+          <abbr title='beats per minute'>bpm</abbr>
+        </dd>
+      </div>
+    }
 
     {meter !== null &&
       <div>

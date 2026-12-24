@@ -73,8 +73,9 @@ interface TagInputProps {
   readonly field: TagField
 
   /** `null` where the tracks being edited disagree. */
-  readonly value:    string | null
-  readonly onChange: (field: TagField, value: string) => void
+  readonly value:      string | null
+  readonly autoFocus?: boolean
+  readonly onChange:   (field: TagField, value: string) => void
 }
 
 interface ArtworkFieldProps {
@@ -114,7 +115,7 @@ function parseField (field: TagField, value: string): string | number | undefine
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-function TagInput ({ field, value, onChange }: TagInputProps) {
+function TagInput ({ field, value, autoFocus, onChange }: TagInputProps) {
   const { label, type } = FIELD_META[field]
   const control         = {
     value:       value ?? '',
@@ -147,6 +148,7 @@ function TagInput ({ field, value, onChange }: TagInputProps) {
     type={ type }
     step={ field === 'bpm' ? 'any' : undefined }
     required={ REQUIRED_FIELDS.has(field) && value !== null }
+    autoFocus={ autoFocus }
     { ...control } />
 }
 
@@ -317,6 +319,7 @@ function TagEditorForm ({ tracks, onClose }: TagEditorFormProps) {
           key={ field }
           field={ field }
           value={ valueOf(field) }
+          autoFocus={ field === 'title' }
           onChange={ setField } />)
 
   return <article className='tag-editor-view'>

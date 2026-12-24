@@ -76,6 +76,19 @@ test.describe('playback', () => {
     expect(await position(page)).toBeCloseTo(paused + 10, 0)
   })
 
+  // The browser focuses the first control it finds, which used to be the switch
+  // to the analysis view — so Space, of all keys, did that instead.
+  test('pauses with Space from the full player', async ({ running: { page }}) => {
+    await row(page, 'First').dblclick()
+
+    const player = page.locator('.player-overlay')
+    await expect(player.getByRole('button', { name: 'Pause' })).toBeFocused()
+
+    await page.keyboard.press('Space')
+    await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+    await expect(player.getByRole('button', { name: 'Show audio analysis' })).toBeVisible()
+  })
+
   test('runs on into the next track', async ({ running: { page }}) => {
     await page.getByRole('group', { name: 'Group tracks by' }).getByText('Album')
       .click()
@@ -126,6 +139,19 @@ test.describe('playback', () => {
     expect(await position(page)).toBeCloseTo(left, 0)
     await app.close()
   })
+})
+
+test('sheets keep their way out on screen however far they scroll', async ({ running: { page }}) => {
+  await page.keyboard.press('Control+,')
+
+  const sheet = page.locator('.overlay-dialog[open]')
+  await sheet.locator('.settings-nav').getByText('Appearance')
+    .click()
+  await sheet.evaluate(element =>
+    element.scrollTo(0, element.scrollHeight))
+
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(sheet).toHaveCount(0)
 })
 
 // Light dismiss closes a popover opened during the right-click that asked for

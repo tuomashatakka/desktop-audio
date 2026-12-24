@@ -132,6 +132,7 @@ function PlayerTransport ({
     <li className='play'>
       <Button
         className='play-pause-btn'
+        data-autofocus
         aria-label={ isPlaying ? 'Pause' : 'Play' }
         aria-pressed={ isPlaying }
         variant='primary'
@@ -411,7 +412,7 @@ export function Player ({ expanded = false }: PlayerProps) {
     overlay, openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
   }                                                                                   = useUI()
   const { currentTrack, isPlaying, duration, analyzer, toggle, seek, next, previous } = useAudio()
-  const { waveform, analysis, lyrics }                                                = useNowPlaying()
+  const { scene, waveform, analysis, lyrics }                                         = useNowPlaying()
   const {
     shuffle, setShuffle, repeatMode, setRepeatMode,
     showBeatMarkers, showChordAnalysis, showKeyAnalysis, showSpectrumNotes,
@@ -450,9 +451,9 @@ export function Player ({ expanded = false }: PlayerProps) {
     data-mode={ analysing ? 'analysis' : 'default' }
     data-lyrics={ showLyrics || undefined }
     aria-label={ playerAriaLabel(currentTrack) }>
-    {/* Keyed by track so the fade-in keyframe re-runs on a change. */}
-    <div key={ currentTrack?.id } className='album-art-bg' aria-hidden='true'>
-      {art && <img src={ art } alt='' decoding='async' />}
+    {/* Keyed by what it shows, so the fade-in keyframe re-runs on a change. */}
+    <div key={ scene.backdrop } className='album-art-bg' aria-hidden='true'>
+      {scene.backdrop && <img src={ scene.backdrop } alt='' decoding='async' />}
     </div>
 
     {/* The bar's whole surface is the "open now playing" affordance. The

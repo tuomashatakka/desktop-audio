@@ -363,7 +363,6 @@
     background-position: center;
     background-size:     cover;
     transform:           scale(var(--art-cover-scale));
-    filter:              blur(var(--art-blur-bg)) saturate(1.35);
 
     /* Bright sleeves pull their own layer back, so the lyrics and the mesh stay
      * legible over a white cover without the user reaching for the slider. */
@@ -430,7 +429,7 @@ body::before {
     radial-gradient(66% 58% at 14% 88%,
       color-mix(in srgb, var(--art-dark) var(--ambient-a1), transparent), transparent 78%);
   mix-blend-mode: var(--ambient-blend);
-  filter:         brightness(1.02) contrast(0.95) opacity(var(--ambient-strength));
+  opacity:        var(--ambient-strength);
 
   /*
    * Twelve steps a second, and only while something is playing.
