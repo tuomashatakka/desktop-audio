@@ -1,69 +1,57 @@
-import type { AudioMetadata, MediaState, TrackAnalysis } from './app/services/types'
+import type { DataEvent } from './app/data/DataSource'
+import type { TrackAnalysis, TrackDTO, TrackPatch } from './app/services/types'
 
 
+/** An image as it crosses the bridge: raw bytes and what they are. */
+interface PictureBytes {
+  readonly mime: string
+  readonly data: Uint8Array
+}
+
+/** What `src/preload.ts` exposes. The one description of the bridge. */
 interface ElectronAPI {
-  // Library. Results stream back as events; neither call returns data.
-  scanLibrary:           (dirPaths: string[]) => void
-  loadLibrary:           () => void
-  onLibraryBatch:        (cb: (tracks: unknown[]) => void) => () => void
-  onLibraryDone:         (cb: () => void) => () => void
-  onLibraryHydrateBatch: (cb: (tracks: unknown[]) => void) => () => void
-  onLibraryHydrateDone:  (cb: () => void) => () => void
-  onLibraryError:        (cb: (message: string) => void) => () => void
+  readonly loadLibrary:    () => void
+  readonly scanLibrary:    (roots: readonly string[]) => void
+  readonly onLibraryEvent: (listener: (event: DataEvent) => void) => () => void
 
-  /** Discard every persisted track under `roots` — a removed library folder. */
-  forgetRoots: (roots: string[]) => Promise<unknown>
+  /** One whole row, lyrics included; list rows leave the heavy columns out. */
+  readonly readTrack: (trackId: string) => Promise<TrackDTO | null>
 
-  /** Discard specific tracks — rows stranded by a root removed long ago. */
-  forgetTracks: (trackIds: string[]) => Promise<unknown>
+  /** `toFile` writes the edit into the audio file as well as the library. */
+  readonly updateTrack: (trackId: string, patch: TrackPatch, toFile: boolean) => Promise<void>
 
-  /** Album art, fetched per track — list rows never carry it. */
-  getArtwork: (trackId: string, size?: 'thumb' | 'full') => Promise<string | null>
+  /** Replace or clear one cover; resolves to the id it is now loaded by. */
+  readonly setArtwork:   (trackId: string, picture: PictureBytes | null, toFile: boolean) => Promise<string | null>
+  readonly forgetRoots:  (roots: readonly string[], remaining: readonly string[]) => Promise<void>
+  readonly forgetTracks: (trackIds: readonly string[]) => Promise<void>
+  readonly readWaveform: (trackId: string) => Promise<Uint8Array | null>
+  readonly saveWaveform: (trackId: string, bars: Uint8Array) => Promise<void>
 
-  /** Cached or newly resolved harmony analysis for one audio file. */
-  analyzeTrack: (trackId: string, path: string) => Promise<TrackAnalysis>
+  /** `null` when no external analyzer is installed on this machine. */
+  readonly analyzeTrack: (trackId: string) => Promise<TrackAnalysis | null>
+  readonly saveAnalysis: (trackId: string, analysis: TrackAnalysis) => Promise<void>
 
-  // Files
-  selectDirectory:  () => Promise<string | null>
-  getMusicDir:      () => Promise<string | null>
-  readFile:         (path: string) => Promise<ArrayBuffer>
-  getAudioMetadata: (path: string) => Promise<AudioMetadata>
+  readonly selectDirectory: () => Promise<string | null>
+  readonly getMusicDir:     () => Promise<string | null>
+  readonly revealFile:      (path: string) => void
 
-  // Window
-  minimizeWindow: () => void
-  maximizeWindow: () => void
-  closeWindow:    () => void
-  isMaximized:    () => Promise<boolean>
-  setWindowSize:  (width: number, height: number) => void
+  /** The path behind a dropped `File`; the page itself cannot see one. */
+  readonly pathOf: (file: File) => string
 
-  // Media keys
-  onMediaPlayPause: (cb: () => void) => () => void
-  onMediaNext:      (cb: () => void) => () => void
-  onMediaPrev:      (cb: () => void) => () => void
-
-  // Context menu
-  showContextMenu:     (items: unknown[], x: number, y: number, w: number, h: number, theme?: string, accent?: string) => void
-  hideContextMenu:     () => void
-  onContextMenuAction: (cb: (index: number) => void) => () => void
-
-  // Media state
-  updateMediaState: (state: MediaState) => void
-  onMediaSeek:      (cb: (delta: number) => void) => () => void
-
-  // Model write operations
-  upsertModel: (kind: string, payload: Record<string, unknown>) => Promise<unknown>
-  deleteModel: (kind: string, id: string) => Promise<unknown>
+  readonly minimizeWindow: () => void
+  readonly maximizeWindow: () => void
+  readonly closeWindow:    () => void
+  readonly isMaximized:    () => Promise<boolean>
+  readonly setWindowSize:  (width: number, height: number) => void
+  readonly getVersion:     () => Promise<string>
 }
 
 declare global {
   interface Window {
 
-    /**
-     * Absent in the browser build (`VITE_BRIDGE=browser`), which is why every
-     * caller reaches it through optional chaining.
-     */
+    /** Absent in the browser build, hence the optional chaining everywhere. */
     electronAPI?: ElectronAPI
   }
 }
 
-export type { ElectronAPI }
+export type { ElectronAPI, PictureBytes }

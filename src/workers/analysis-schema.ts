@@ -3,7 +3,7 @@
  *
  * Analysis is intentionally separate from the streamed track row: a beat grid
  * and chord map can be thousands of values, and carrying every result through
- * library hydration would recreate the album-art memory problem in a new hat.
+ * library hydration would make every launch pay for them.
  */
 export const ANALYSIS_VERSION = 1
 

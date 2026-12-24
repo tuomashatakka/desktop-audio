@@ -21,39 +21,12 @@ import { execFile } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { parentPort, workerData } from 'node:worker_threads'
-import { ANALYSIS_VERSION, createAnalysisTableSql } from './analysis-schema'
-import type { TrackAnalysis } from './app/services/types'
+import { workerData } from 'node:worker_threads'
+import { ANALYSIS_VERSION } from './analysis-schema'
+import { lazyLibrary } from './database'
+import { PermanentError, serve } from './rpc'
+import type { TrackAnalysis } from '../app/services/types'
 
-
-interface AnalysisWorkerData {
-  readonly analyzerRoot: string
-  readonly dbPath:       string
-  readonly pythonPath:   string
-  readonly resolverPath: string
-}
-
-interface AnalyzeMessage {
-  readonly type:    'analyze'
-  readonly id:      number
-  readonly trackId: string
-  readonly path:    string
-}
-
-interface CachedAnalysisRow {
-  readonly source_mtime_ms:  number
-  readonly analyzer_version: number
-  readonly result_json:      string
-}
-
-interface SqliteDatabase {
-  exec (sql: string): unknown
-  prepare (sql: string): {
-    get (...params: unknown[]): CachedAnalysisRow | undefined
-    run (...params: unknown[]): unknown
-  }
-  close (): void
-}
 
 /**
  * The backlog, newest last. Requests are taken off the *end* — see
@@ -66,11 +39,52 @@ const QUEUE_LIMIT = 8
 /** How long one file may hold the resolver before it is given up on. */
 const RESOLVER_TIMEOUT_MS = 15 * 60 * 1000
 
-const requests: AnalyzeMessage[] = []
+const requests: QueuedRequest[] = []
 let processing = false
 
 /** The resolver currently running, so a newer request can cut it short. */
-let running: { id: number; kill: () => void } | null = null
+let running: ResolverProcess | null = null
+
+const library = lazyLibrary((workerData as AnalysisWorkerData).dbPath)
+
+interface AnalysisWorkerData {
+  readonly analyzerRoot: string
+  readonly dbPath:       string
+  readonly pythonPath:   string
+  readonly resolverPath: string
+}
+
+interface AnalyzeRequest {
+  readonly trackId: string
+  readonly path:    string
+}
+
+/** A queued request and the reply it is owed. `null` means "no analyzer here". */
+interface QueuedRequest extends AnalyzeRequest {
+  readonly resolve: (analysis: TrackAnalysis | null) => void
+  readonly reject:  (error: unknown) => void
+}
+
+interface CachedAnalysisRow {
+  readonly source_mtime_ms:  number
+  readonly analyzer_version: number
+  readonly result_json:      string
+}
+
+interface ResolverProcess {
+  readonly output: Promise<string>
+  readonly kill:   () => void
+}
+
+/** A stored row is either a result or the reason there will never be one. */
+type CachedOutcome =
+  | { readonly kind: 'analysis'; readonly analysis: TrackAnalysis } |
+  { readonly kind: 'refused'; readonly message: string }
+
+interface AnalysisWrite {
+  readonly trackId:  string
+  readonly analysis: TrackAnalysis
+}
 
 /**
  * A failure the file itself caused: the resolver ran, looked at it, and
@@ -82,33 +96,16 @@ let running: { id: number; kill: () => void } | null = null
  * Everything else — a missing interpreter, a preemption, a timeout — is
  * transient, and is never recorded.
  */
-class ResolverRefusal extends Error {}
+class ResolverRefusal extends PermanentError {}
 
 /** Raised when a newer request takes the resolver away from this one. */
 class Preempted extends Error {}
 
-function openDatabase (): SqliteDatabase {
-  const { dbPath } = workerData as AnalysisWorkerData
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- Native CommonJS addon externalized from the worker bundle.
-  const Database = require('better-sqlite3')
-  const database = new Database(dbPath) as SqliteDatabase
-  database.exec(createAnalysisTableSql())
-  return database
-}
-
-/** A stored row is either a result or the reason there will never be one. */
-type CachedOutcome =
-  | { readonly kind: 'analysis'; readonly analysis: TrackAnalysis } |
-  { readonly kind: 'refused'; readonly message: string }
-
-function cachedOutcome (
-  database: SqliteDatabase,
-  trackId: string,
-  sourceMtimeMs: number
-): CachedOutcome | null {
-  const row = database.prepare(
+function cachedOutcome (trackId: string, sourceMtimeMs: number): CachedOutcome | null {
+  const row = library().prepare(
     'SELECT source_mtime_ms, analyzer_version, result_json FROM track_analysis WHERE track_id = ?'
-  ).get(trackId)
+  )
+    .get(trackId) as unknown as CachedAnalysisRow | undefined
 
   if (
     !row ||
@@ -125,25 +122,25 @@ function cachedOutcome (
 }
 
 function persistOutcome (
-  database: SqliteDatabase,
   trackId: string,
   sourceMtimeMs: number,
   outcome: TrackAnalysis | { readonly error: string }
 ): void {
-  database.prepare(`INSERT INTO track_analysis (
+  library().prepare(`INSERT INTO track_analysis (
     track_id, source_mtime_ms, analyzer_version, result_json, updated_at
   ) VALUES (?, ?, ?, ?, ?)
   ON CONFLICT(track_id) DO UPDATE SET
     source_mtime_ms = excluded.source_mtime_ms,
     analyzer_version = excluded.analyzer_version,
     result_json = excluded.result_json,
-    updated_at = excluded.updated_at`).run(
-    trackId,
-    sourceMtimeMs,
-    ANALYSIS_VERSION,
-    JSON.stringify(outcome),
-    Date.now()
-  )
+    updated_at = excluded.updated_at`)
+    .run(
+      trackId,
+      sourceMtimeMs,
+      ANALYSIS_VERSION,
+      JSON.stringify(outcome),
+      Date.now()
+    )
 }
 
 /**
@@ -201,11 +198,6 @@ function compactResult (value: unknown): TrackAnalysis {
   }
 }
 
-interface ResolverProcess {
-  readonly output: Promise<string>
-  readonly kill:   () => void
-}
-
 /**
  * Launch the Python resolver, keeping its handle so it can be cut short.
  *
@@ -254,22 +246,23 @@ function spawnResolver (trackPath: string): ResolverProcess {
   }
 }
 
-async function analyzeWithPython (trackPath: string, id: number): Promise<TrackAnalysis> {
+/**
+ * Whether the external analyzer is installed. Most machines do not have it, and
+ * that is an answer rather than a fault: the caller falls back to the analyzer
+ * the app carries with it.
+ */
+function hasResolver (): boolean {
   const { analyzerRoot, pythonPath, resolverPath } = workerData as AnalysisWorkerData
-  const analyzerEntry                              = `${analyzerRoot}/backend/analyze.py`
 
-  if (!fs.existsSync(analyzerEntry))
-    throw new Error(`audio analyzer not found at ${analyzerEntry}`)
-  if (!fs.existsSync(resolverPath))
-    throw new Error(`harmony resolver not found at ${resolverPath}`)
-  if (pythonPath.includes('/') && !fs.existsSync(pythonPath))
-    throw new Error(`audio analyzer python not found at ${pythonPath}`)
+  return [ `${analyzerRoot}/backend/analyze.py`, resolverPath, pythonPath ].every(file =>
+    fs.existsSync(file))
+}
 
-  const resolver = spawnResolver(trackPath)
-  running        = { id, kill: resolver.kill }
+async function analyzeWithPython (trackPath: string): Promise<TrackAnalysis> {
+  running = spawnResolver(trackPath)
 
   try {
-    const json = lastLine(await resolver.output)
+    const json = lastLine(await running.output)
     if (!json)
       throw new Error('the analyzer produced no result')
 
@@ -280,68 +273,28 @@ async function analyzeWithPython (trackPath: string, id: number): Promise<TrackA
   }
 }
 
-/** Write a refusal down, so this file is never handed to Python again. */
-async function remember (
-  database: SqliteDatabase | null,
-  request: AnalyzeMessage,
-  message: string
-): Promise<void> {
-  if (!database)
-    return
+async function analyze ({ trackId, path }: AnalyzeRequest): Promise<TrackAnalysis | null> {
+  const sourceMtimeMs = Math.round((await stat(path)).mtimeMs)
+
+  const cached = cachedOutcome(trackId, sourceMtimeMs)
+  if (cached?.kind === 'analysis')
+    return cached.analysis
+  if (cached?.kind === 'refused')
+    throw new ResolverRefusal(cached.message)
+
+  if (!hasResolver())
+    return null
 
   try {
-    persistOutcome(
-      database,
-      request.trackId,
-      Math.round((await stat(request.path)).mtimeMs),
-      { error: message }
-    )
-  }
-  catch {
-    // The file moved mid-flight. There is nothing worth recording about a
-    // path that no longer describes anything.
-  }
-}
-
-async function fulfill (request: AnalyzeMessage): Promise<void> {
-  let database: SqliteDatabase | null = null
-
-  try {
-    const sourceMtimeMs = Math.round((await stat(request.path)).mtimeMs)
-    database            = openDatabase()
-
-    const cached = cachedOutcome(database, request.trackId, sourceMtimeMs)
-    if (cached?.kind === 'analysis') {
-      parentPort?.postMessage({
-        type: 'analysis', id: request.id, analysis: cached.analysis, cached: true,
-      })
-      return
-    }
-    // Already written down: report it, but do not write it again on every view.
-    if (cached?.kind === 'refused') {
-      parentPort?.postMessage({
-        type: 'error', id: request.id, message: cached.message, permanent: true,
-      })
-      return
-    }
-
-    const analysis = await analyzeWithPython(request.path, request.id)
-    persistOutcome(database, request.trackId, sourceMtimeMs, analysis)
-    parentPort?.postMessage({ type: 'analysis', id: request.id, analysis, cached: false })
+    const analysis = await analyzeWithPython(path)
+    persistOutcome(trackId, sourceMtimeMs, analysis)
+    return analysis
   }
   catch (error) {
+    // Written down like a result, so this file is never handed over again.
     if (error instanceof ResolverRefusal)
-      await remember(database, request, error.message)
-
-    parentPort?.postMessage({
-      type:      'error',
-      id:        request.id,
-      message:   error instanceof Error ? error.message : String(error),
-      permanent: error instanceof ResolverRefusal,
-    })
-  }
-  finally {
-    database?.close()
+      persistOutcome(trackId, sourceMtimeMs, { error: error.message })
+    throw error
   }
 }
 
@@ -358,43 +311,36 @@ async function drain (): Promise<void> {
     return
 
   processing = true
-  try {
-    let request = requests.pop()
-    while (request) {
-      await fulfill(request)
-      request = requests.pop()
-    }
-  }
-  finally {
-    processing = false
-  }
+  for (let request = requests.pop(); request; request = requests.pop())
+    await analyze(request).then(request.resolve, request.reject)
+  processing = false
 }
 
-/** Abandon everything but the newest few, so the backlog cannot grow forever. */
-function trimBacklog (): void {
-  if (requests.length <= QUEUE_LIMIT)
-    return
+/**
+ * Take a request, abandoning everything but the newest few before it.
+ *
+ * The resolver is single-threaded and one file can hold it for minutes, so
+ * priority has to mean preemption: an analysis still running for a track the
+ * listener has already left is work nobody is waiting for. The preempted
+ * request is not requeued — the renderer asks again if it still needs it, and
+ * by then it usually does not.
+ */
+function enqueue (request: AnalyzeRequest): Promise<TrackAnalysis | null> {
+  return new Promise((resolve, reject) => {
+    requests.push({ ...request, resolve, reject })
 
-  for (const dropped of requests.splice(0, requests.length - QUEUE_LIMIT))
-    parentPort?.postMessage({
-      type: 'error', id: dropped.id, message: 'superseded by newer tracks', permanent: false,
-    })
+    for (const dropped of requests.splice(0, Math.max(0, requests.length - QUEUE_LIMIT)))
+      dropped.reject(new Preempted('superseded by newer tracks'))
+
+    running?.kill()
+    void drain()
+  })
 }
 
-parentPort?.on('message', (message: AnalyzeMessage) => {
-  if (message.type !== 'analyze')
-    return
+serve({
+  analyze: enqueue,
 
-  requests.push(message)
-  trimBacklog()
-
-  // The resolver is single-threaded and one file can hold it for minutes, so
-  // priority has to mean preemption: an analysis still running for a track the
-  // listener has already left is work nobody is waiting for. The preempted
-  // request is not requeued — the renderer asks again if it still needs it,
-  // and by then it usually does not.
-  if (running && running.id !== message.id)
-    running.kill()
-
-  void drain()
+  /** Keep a result the renderer's own analyzer produced. */
+  save: async ({ trackId, analysis }: AnalysisWrite) =>
+    persistOutcome(trackId, Math.round((await stat(trackId)).mtimeMs), analysis),
 })
