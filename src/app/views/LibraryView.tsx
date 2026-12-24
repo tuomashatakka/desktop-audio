@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { useUI, useLibrary, useAudio, useSettings, isGridDensity } from '../contexts'
 import type { Playlist, PlaybackList, Track } from '../contexts'
 import { useSearched } from '../hooks/useSearched'
@@ -176,6 +176,8 @@ export function LibraryView () {
       currentTrack={ currentTrack }
       isPlaying={ isPlaying }
       roots={ libraryPaths }
+      density={ density }
+      grouping={ grouping }
       folders={ folders }
       naturalOrder={ naturalOrder }
       onPlay={ handlePlay }
@@ -206,9 +208,13 @@ export function LibraryView () {
     return collection
   }
 
+  // The button that was pressed answers at once, and what it asks for is put together
+  // while the page goes on listening. All of a piece: what it is given goes with it.
+  const shown = useDeferredValue(body())
+
   return <section className='library' aria-label='Library'>
     <LibraryToolbar tracks={ tracks } />
-    {body()}
+    {shown}
     <ContextMenu menu={ menu } onClose={ closeMenu } />
 
     {/* The new playlist starts with the tracks the menu was opened on, so what

@@ -110,6 +110,10 @@ stream them, and Chromium decodes images off-thread.
   `ResizeObserver` says the same for nothing.
   A list laid out anew stays where it was being read (`useScrollAnchor`). Place a
   section with an inset, never a transform: sticky headings go by layout.
+- **Deferred** — `LibraryView` hands the list to `useDeferredValue` as a whole, so the
+  button that was pressed answers first and the list is built while the page listens.
+  That holds as long as the list is given what decides its shape (`grouping`, `density`,
+  the tracks): what it looks up in a context changes at once, and builds it at once.
 - **Sliced** — a pass over the whole library is written once, as a generator that
   yields every so often (`Steps` in `utils/schedule`), and the caller decides:
   `runNow` up to `SMALL` items, `runInSlices` beyond. In a component that is `useSteps`

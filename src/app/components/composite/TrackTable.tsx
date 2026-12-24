@@ -20,7 +20,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import { useUI } from '../../contexts'
-import type { Track } from '../../contexts'
+import type { Density, Grouping, Track } from '../../contexts'
 import { useLatestHandlers } from '../../hooks/useLatestHandlers'
 import { useRowDrop } from '../../hooks/useRowDrop'
 import { useRowSelection } from '../../hooks/useRowSelection'
@@ -57,6 +57,10 @@ export const TrackTable = memo(Table)
 
 interface TrackTableProps {
   readonly tracks: readonly Track[]
+
+  /** Given and not looked up, so that the whole table can be a moment behind as one. */
+  readonly grouping: Grouping
+  readonly density:  Density
 
   /** What the list is narrowed to. A new search is read from the top. */
   readonly query?:       string
@@ -129,13 +133,15 @@ function Table ({
   onReorder,
   roots = NO_ROOTS,
   folders,
+  density,
+  grouping: wanted,
   naturalOrder = null,
 }: TrackTableProps) {
   const {
     columns, visible: visibleColumns, gridTemplate, toggleColumn, resizeColumn, reorderColumn, resetColumns, sort,
   } = useUI()
 
-  const table = useTableLayout(tracks, naturalOrder)
+  const table = useTableLayout({ tracks, naturalOrder, density, grouping: wanted })
 
   const { isReady, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout } = table
   const { scrollRef, headRef, bodyRef, from, to, top, reveal }                                                                  = useTableScroll(table, JSON.stringify([ query, sort ]), folders?.length)

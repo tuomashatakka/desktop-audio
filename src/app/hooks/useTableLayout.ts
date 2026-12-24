@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo, useState } from 'react'
 import { rowDensityOf, useUI } from '../contexts'
-import type { Grouping, RowDensity, Track } from '../contexts'
+import type { Density, Grouping, RowDensity, Track } from '../contexts'
 import type { GroupBlock } from '../utils/grouping'
 import { lastAtOrAbove, layoutTracks } from '../utils/trackLayout'
 import type { LayoutMetrics, TrackLayout } from '../utils/trackLayout'
@@ -18,7 +18,7 @@ import { TITLE_ORDER, useSortOrder } from './useSortOrder'
 const ROW_HEIGHTS: Readonly<Record<RowDensity, number>> = { compact: 28, normal: 40, relaxed: 64 }
 
 /** One object, or everything that follows from it would be worked out on every render. */
-const NOTHING_YET: Omit<Arrangement, 'grouping'> = { groups: [], tracks: [], starts: [], indexOf: new Map() }
+const NOTHING_YET: Omit<Arrangement, 'grouping'> = { name: '', groups: [], tracks: [], starts: [], indexOf: new Map() }
 
 /** Heading heights per grouping; `.track-group-heading` fills whichever it gets. */
 const GROUP_METRICS: Readonly<Record<Grouping, Omit<LayoutMetrics, 'rowHeight'>>> = {
@@ -33,6 +33,15 @@ interface RowPlace {
   readonly section: number
   readonly row:     number
   readonly index:   number
+}
+
+interface Listing {
+  readonly tracks:   readonly Track[]
+  readonly grouping: Grouping
+  readonly density:  Density
+
+  /** Names a list whose given order is the point: it is shown in that order and never in buckets. */
+  readonly naturalOrder: string | null
 }
 
 export type TableLayout = ReturnType<typeof useTableLayout>
@@ -99,12 +108,8 @@ function useCollapsed (groups: readonly GroupBlock[]) {
   return [ collapsed, toggle ] as const
 }
 
-/**
- * @param naturalOrder Names a list whose given order is the point: it is shown
- *   in that order and never in buckets.
- */
-export function useTableLayout (tracks: readonly Track[], naturalOrder: string | null) {
-  const { density, grouping: chosenGrouping, sort, setSort } = useUI()
+export function useTableLayout ({ tracks, naturalOrder, density, grouping: chosenGrouping }: Listing) {
+  const { sort, setSort } = useUI()
 
   const wanted     = naturalOrder === null ? chosenGrouping : 'none'
   const rowDensity = rowDensityOf(density)
@@ -118,7 +123,7 @@ export function useTableLayout (tracks: readonly Track[], naturalOrder: string |
 
   const arrangement                = useArranged(tracks, order, wanted)
   const shown                      = arrangement ?? { grouping: wanted, ...NOTHING_YET }
-  const { grouping, groups }       = shown
+  const { grouping, groups, name } = shown
   const [ collapsed, toggleGroup ] = useCollapsed(groups)
   const { visible, placeOf }       = usePlaces(shown, collapsed)
 
@@ -128,5 +133,5 @@ export function useTableLayout (tracks: readonly Track[], naturalOrder: string |
     layoutTracks(groups.map(group =>
       ({ rows: group.tracks.length, collapsed: collapsed.has(group.key) })), metrics), [ groups, collapsed, metrics ])
 
-  return { isReady: arrangement !== null, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout }
+  return { isReady: arrangement !== null, name, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout }
 }

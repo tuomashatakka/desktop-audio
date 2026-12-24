@@ -28,6 +28,9 @@ interface Wanted {
 export interface Arrangement {
   readonly grouping: Grouping
 
+  /** Tells one way of arranging a list from another. */
+  readonly name: string
+
   /** An ungrouped list is one group, without a name. */
   readonly groups: readonly GroupBlock[]
 
@@ -78,7 +81,7 @@ function* arrangeSteps (wanted: Wanted): Steps<Arrangement> {
     }
   }
 
-  return remember(wanted, { grouping, groups, tracks: listed, starts, indexOf })
+  return remember(wanted, { grouping, name: nameOf(wanted), groups, tracks: listed, starts, indexOf })
 }
 
 /** `null` while a big list is being arranged for the first time. */

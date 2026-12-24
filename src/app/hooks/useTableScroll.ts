@@ -18,13 +18,13 @@ export type RevealAt = 'nearest' | 'centre'
  * @param contents What is listed, and in which order. A new one starts at the top.
  * @param above Changes with what is above the tracks.
  */
-export function useTableScroll ({ groups, placeOf, layout, metrics }: TableLayout, contents: string, above: unknown) {
+export function useTableScroll ({ name, groups, placeOf, layout, metrics }: TableLayout, contents: string, above: unknown) {
   const { rowHeight, headingHeight } = metrics
 
   const scrollRef                      = useRef<HTMLDivElement>(null)
   const headRef                        = useRef<HTMLElement>(null)
   const bodyRef                        = useRef<HTMLElement>(null)
-  const { from, to, top, ...position } = useScrollWindow(scrollRef, bodyRef)
+  const { from, to, top, ...position } = useScrollWindow(scrollRef, bodyRef, name + contents)
 
   const headHeight = () =>
     headRef.current?.offsetHeight ?? 0

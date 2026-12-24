@@ -29,76 +29,107 @@ const SETTLED_MS = 100
 /** Before layout — and in a test, always — there is no height to read. */
 const FALLBACK_HEIGHT_PX = 800
 
-interface Range {
+/** What can be seen, in whole steps, and how much is there around it. */
+interface Visible {
+  readonly top:     number
+  readonly bottom:  number
+  readonly margin:  number
+  readonly subject: unknown
+}
+
+export interface ScrollWindow {
+
+  /** The stretch there should be something in. */
   readonly from: number
   readonly to:   number
 
   /** Where what can really be seen begins, up to a step early. */
   readonly top: number
-}
-
-export interface ScrollWindow extends Range {
 
   /** Exactly how far into the content the scroller is; changing it renders nothing. */
   readonly offset: RefObject<number>
 
-  /**
-   * Look again. Scrolling and resizing do that by themselves, but not something above
-   * the content coming or going, which only whoever renders it can know of. Has the page
-   * laid out on the spot, so not for every render.
-   */
+  /** Look again, which has the page laid out on the spot. Scrolling and resizing do it by themselves. */
   readonly measure: () => void
+
+  /** To be told that something above the content came or went, which moves the content without either. */
+  readonly shift: () => void
+}
+
+/** What there is around what can be seen after a scroll or a resize. */
+function marginAfter ({ top, bottom, margin }: Visible, newTop: number, newBottom: number): number {
+  if (newTop >= bottom + margin || newBottom <= top - margin)
+    return HURRIED_OVERSCAN_PX
+  return newTop === top ? margin : OVERSCAN_PX
 }
 
 /**
  * @param scroller The scroll container.
  * @param content The element being windowed, somewhere inside it. What sits
  *   above it is accounted for, so a list can share its scroller with a header.
+ * @param subject Changes when none of what was in the list is of any more use, which is
+ *   as good as a jump.
  */
 export function useScrollWindow (
   scroller: RefObject<HTMLElement | null>,
-  content: RefObject<HTMLElement | null>
+  content: RefObject<HTMLElement | null>,
+  subject?: unknown
 ): ScrollWindow {
-  const [ visible, setVisible ] = useState<Range>({
-    from: -HURRIED_OVERSCAN_PX,
-    to:   FALLBACK_HEIGHT_PX + HURRIED_OVERSCAN_PX,
-    top:  0,
+  const offset                  = useRef(0)
+  const seen                    = useRef({ scrollTop: 0, height: FALLBACK_HEIGHT_PX })
+  const [ visible, setVisible ] = useState<Visible>({
+    subject,
+    top:    0,
+    bottom: FALLBACK_HEIGHT_PX,
+    margin: HURRIED_OVERSCAN_PX,
   })
 
-  const offset  = useRef(0)
-  const latest  = useRef(visible)
-  const isNew   = useRef(true)
-  const settled = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // During the render, so that the margin is never made for a list that has just gone.
+  if (visible.subject !== subject)
+    setVisible({ ...visible, subject, margin: HURRIED_OVERSCAN_PX })
 
   const measure = useCallback(() => {
     const element = scroller.current
     if (!element)
       return
 
-    const top      = element.scrollTop - (content.current?.offsetTop ?? 0)
-    const bottom   = top + (element.clientHeight || FALLBACK_HEIGHT_PX)
-    offset.current = top
+    const { scrollTop, clientHeight } = element
+    const height                      = clientHeight || FALLBACK_HEIGHT_PX
+    const start                       = scrollTop - (content.current?.offsetTop ?? 0)
+    const end                         = start + height
+    offset.current                    = start
+    seen.current                      = { scrollTop, height }
 
-    const { from, to } = latest.current
-    const isJump       = isNew.current || top >= to || bottom <= from
-    const margin       = isJump ? HURRIED_OVERSCAN_PX : OVERSCAN_PX
-    const firstStep    = Math.floor(top / STEP_PX) * STEP_PX
-    const next         = {
-      top:  firstStep,
-      from: firstStep - margin,
-      to:   Math.ceil(bottom / STEP_PX) * STEP_PX + margin,
-    }
-
-    isNew.current = false
-    if (isJump) {
-      clearTimeout(settled.current)
-      settled.current = setTimeout(measure, SETTLED_MS)
-    }
-    if (next.from !== from || next.to !== to) {
-      latest.current = next
-      setVisible(next)
-    }
+    const top    = Math.max(0, Math.floor(start / STEP_PX) * STEP_PX)
+    const bottom = Math.ceil(end / STEP_PX) * STEP_PX
+    setVisible(current =>
+      current.top === top && current.bottom === bottom
+        ? current
+        : { ...current, top, bottom, margin: marginAfter(current, top, bottom) })
   }, [ scroller, content ])
+
+  // At the very top that is where it stays, and then no more of the content can be seen
+  // than fits: known without a look, which the observer will take soon enough.
+  const shift = useCallback(() => {
+    const { scrollTop, height } = seen.current
+    if (scrollTop > 0)
+      measure()
+    else
+      setVisible(current =>
+        current.bottom >= height ? current : { ...current, bottom: Math.ceil(height / STEP_PX) * STEP_PX })
+  }, [ measure ])
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Makes up for the margin once nothing has jumped for a while.
+  useEffect(() => {
+    if (visible.margin === OVERSCAN_PX)
+      return
+
+    const settled = setTimeout(() =>
+      setVisible(current =>
+        ({ ...current, margin: OVERSCAN_PX })), SETTLED_MS)
+    return () =>
+      clearTimeout(settled)
+  }, [ visible ])
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Follows the scroll position and size of an element, neither of which React knows about.
   useEffect(() => {
@@ -125,12 +156,12 @@ export function useScrollWindow (
     arrivals?.observe(element, { childList: true })
 
     return () => {
-      clearTimeout(settled.current)
       element.removeEventListener('scroll', measure)
       observer?.disconnect()
       arrivals?.disconnect()
     }
   }, [ scroller, measure ])
 
-  return { ...visible, offset, measure }
+  const { top, bottom, margin } = visible
+  return { from: top - margin, to: bottom + margin, top, offset, measure, shift }
 }

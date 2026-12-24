@@ -17,17 +17,18 @@ const TRACKS  = [ ALPHA, BRAVO, CHARLIE ]
 
 type Props = Partial<ComponentProps<typeof TrackTable>>
 
-function renderTable ({ grouping = 'none', ...props }: Props & { readonly grouping?: Grouping } = {}) {
+function renderTable (props: Props = {}) {
   const onPlay = vi.fn()
   const view   = renderWithProviders(
     <TrackTable
       tracks={ TRACKS }
+      grouping='none'
+      density='normal'
       isLoading={ false }
       currentTrack={ null }
       isPlaying={ false }
       { ...props }
-      onPlay={ onPlay } />,
-    { ui: { grouping }}
+      onPlay={ onPlay } />
   )
   return { onPlay, ...view }
 }
@@ -127,7 +128,7 @@ describe('the list', () => {
     expect(document.querySelectorAll('.track-row[aria-hidden]').length).toBeGreaterThan(5)
 
     rerender(
-      <TrackTable isLoading tracks={ TRACKS } currentTrack={ null } isPlaying={ false } onPlay={ vi.fn() } />
+      <TrackTable isLoading grouping='none' density='normal' tracks={ TRACKS } currentTrack={ null } isPlaying={ false } onPlay={ vi.fn() } />
     )
     expect(showing()).toEqual([ 'Alpha', 'Bravo', 'Charlie' ])
   })
@@ -259,7 +260,7 @@ describe('keeping one\'s place', () => {
   /** Scrolled `rows` down a long list, and then handed different props. */
   function scrolledBy (rows: number) {
     const table = (props: Props) =>
-      <TrackTable tracks={ LONG_LIST } naturalOrder='queue' currentTrack={ null } isLoading={ false } isPlaying={ false } { ...props } onPlay={ vi.fn() } />
+      <TrackTable grouping='none' density='normal' tracks={ LONG_LIST } naturalOrder='queue' currentTrack={ null } isLoading={ false } isPlaying={ false } { ...props } onPlay={ vi.fn() } />
     const { container, rerender } = renderWithProviders(table({}))
     const scroller                = container.querySelector('.track-scroll') as HTMLElement
 

@@ -45,12 +45,13 @@ export function keepPlace (was: Anchored, now: Anchored, offset: number): number
 /**
  * @param offset How far into `content` the scroller is, as of the last scroll —
  *   by the time a new layout can be looked at, the browser has clamped it.
- * @param measure Called when the list is somewhere else than it was, once it is there.
+ * @param measure Called when the list has been scrolled, once it is there.
+ * @param shift Called when it has only been moved, by what is above it.
  */
 export function useScrollAnchor (
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
-  { offset, measure }: Pick<ScrollWindow, 'offset' | 'measure'>,
+  { offset, measure, shift }: Pick<ScrollWindow, 'offset' | 'measure' | 'shift'>,
   now: Anchored
 ): void {
   const last = useRef(now)
@@ -67,7 +68,9 @@ export function useScrollAnchor (
       element.scrollTop = isNew
         ? 0
         : (content.current?.offsetTop ?? 0) + keepPlace(was, now, offset.current)
-    if (isMoved || was.above !== now.above)
+    if (isMoved)
       measure()
+    else if (was.above !== now.above)
+      shift()
   })
 }

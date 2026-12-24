@@ -32,7 +32,7 @@ export function useWindowedRows (
   list: RefObject<HTMLElement | null>,
   count: number
 ) {
-  const { from, to, top }     = useScrollWindow(scroller, list)
+  const { from, to, top }     = useScrollWindow(scroller, list, count > 0)
   const [ height, setHeight ] = useState(FALLBACK_ROW_PX)
   // At least one, however far away: Tab has to have something to stop at.
   const start   = clamp(Math.floor(from / height), count - 1)
