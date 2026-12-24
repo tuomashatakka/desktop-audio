@@ -14,10 +14,17 @@ export class Listening {
   private isCounted = false
 
   /** A track starts, or the same one all over again. */
-  begin (position = 0): void {
+  begin (): void {
     this.heard     = 0
-    this.position  = position
+    this.position  = 0
     this.isCounted = false
+  }
+
+  /** One goes on that was left at `position` some time ago, and counted then if that was enough. */
+  resume (position: number, duration: number): void {
+    this.heard     = position
+    this.position  = position
+    this.isCounted = position >= enoughOf(duration)
   }
 
   /** The position was changed, which takes none of the track. */
@@ -33,10 +40,15 @@ export class Listening {
 
     this.heard   += position - this.position
     this.position = position
-    if (this.isCounted || !(this.heard >= Math.min(duration * ENOUGH_SHARE, ENOUGH_S)))
+    if (this.isCounted || !(this.heard >= enoughOf(duration)))
       return false
 
     this.isCounted = true
     return true
   }
+}
+
+/** `NaN` for as long as nobody knows how long the track is, which nothing is enough of. */
+function enoughOf (duration: number): number {
+  return Math.min(duration * ENOUGH_SHARE, ENOUGH_S)
 }

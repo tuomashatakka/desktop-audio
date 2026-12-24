@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listOutputs, onOutputsChange } from '../services/playback/outputs'
+import { isSameOutputs, listOutputs, onOutputsChange } from '../services/playback/outputs'
 import type { OutputDevice } from '../services/playback/outputs'
 import { noop } from '../utils/noop'
 
@@ -17,13 +17,21 @@ export function useOutputDevices (active = true): readonly OutputDevice[] | null
     if (!active)
       return
 
+    let live   = true
     const look = () =>
-      void listOutputs().then(setDevices)
+      void listOutputs()
+        .then(found =>
+          live && setDevices(current =>
+            isSameOutputs(current, found) ? current : found))
         .catch(noop)
     const changes = onOutputsChange(look)
     look()
-    return () =>
+    return () => {
+      live = false
       changes.dispose()
+      // What there was is no answer to what there is by the next time it is asked.
+      setDevices(null)
+    }
   }, [ active ])
 
   return devices

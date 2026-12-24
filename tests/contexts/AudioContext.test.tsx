@@ -118,6 +118,32 @@ describe('the device to play through', () => {
     expect(result.current.audio.isPlaying).toBe(false)
   })
 
+  it('is not taken for gone when it was plugged in while nobody asked', async () => {
+    const { devices, result } = await playThroughHeadphones()
+    act(() =>
+      result.current.settings.setOutput(null))
+    await act(async () =>
+      devices.have('Speakers', 'Headphones', 'Buds'))
+    await act(async () =>
+      result.current.settings.setOutput({ id: 'id of Buds', name: 'Buds' }))
+
+    expect(result.current.audio.isPlaying).toBe(true)
+    expect(audioContexts[0]?.sinkId).toBe('id of Buds')
+  })
+
+  it('is missed on Linux as well, where nobody says that it has gone', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('X11; Linux x86_64')
+
+    const { devices, result } = await playThroughHeadphones()
+    devices.names             = [ 'Speakers' ]
+    await act(async () =>
+      await vi.advanceTimersByTimeAsync(3000))
+    expect(result.current.audio.isPlaying).toBe(false)
+
+    vi.useRealTimers()
+  })
+
   it('goes on when any other one is', async () => {
     const { devices, result } = await playThroughHeadphones()
     await act(async () =>

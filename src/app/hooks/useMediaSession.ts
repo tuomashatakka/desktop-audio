@@ -11,7 +11,6 @@ import { useEffect } from 'react'
 import { useData } from '../data'
 import type { DataSource } from '../data'
 import type { PlaybackEngine, PlaybackState } from '../services/playback/engine'
-import type { Track } from '../services/types'
 import { releaseLater } from '../utils/files'
 import { noop } from '../utils/noop'
 
@@ -49,17 +48,9 @@ async function coverBlobUrl (data: DataSource, artId: string): Promise<string | 
   return url && URL.createObjectURL(await (await fetch(url)).blob())
 }
 
-function describe (track: Track, artwork: string | null): MediaMetadata {
-  return new MediaMetadata({
-    title:   track.title,
-    artist:  track.artist,
-    album:   track.album,
-    artwork: artwork ? [{ src: artwork }] : [],
-  })
-}
-
 export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlaying, duration, rate }: PlaybackState): void {
-  const data = useData()
+  const data                            = useData()
+  const { title, artist, album, artId } = currentTrack ?? {}
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Registers handlers on `navigator.mediaSession`, an object the browser owns.
   useEffect(() => {
@@ -80,17 +71,23 @@ export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlayi
     if (!target)
       return
 
-    target.metadata = currentTrack && describe(currentTrack, null)
-    if (!currentTrack?.artId)
+    const show = (artwork: string | null) => {
+      target.metadata = title === undefined
+        ? null
+        : new MediaMetadata({ title, artist, album, artwork: artwork ? [{ src: artwork }] : []})
+    }
+
+    show(null)
+    if (!artId)
       return
 
     let live    = true
-    const cover = coverBlobUrl(data, currentTrack.artId)
+    const cover = coverBlobUrl(data, artId)
 
     cover
       .then(url => {
         if (live)
-          target.metadata = describe(currentTrack, url)
+          show(url)
       })
       .catch(noop) // The panel simply has no picture.
 
@@ -101,7 +98,7 @@ export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlayi
           url && releaseLater(url))
         .catch(noop)
     }
-  }, [ data, currentTrack ])
+  }, [ data, title, artist, album, artId ])
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Mirrors play state and position onto `navigator.mediaSession`.
   useEffect(() => {

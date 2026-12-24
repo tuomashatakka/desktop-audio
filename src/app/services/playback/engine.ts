@@ -2,7 +2,7 @@
  * The playback engine: two decks, a queue, and the audio graph behind them.
  *
  *     deck A ─ trim ─ fader ─┐
- *                            ├─ DSP chain ─ analyser ─ volume ─ speakers
+ *                            ├─ DSP chain ─ analyser ─ volume ─ dimmer ─ speakers
  *     deck B ─ trim ─ fader ─┘
  *
  * No React. The provider subscribes to it, and so could anything else.
@@ -19,20 +19,22 @@
  *   when asked, and is corrected by the element's own events.
  */
 import type { MediaHandle } from '../../data/DataSource'
-import { createDspChain, DEFAULT_DSP } from '../dspChain'
-import type { DspChain, DspSettings, DynamicsModule } from '../dspChain'
+import { DEFAULT_DSP } from '../dspChain'
+import type { DspSettings, DynamicsModule } from '../dspChain'
 import { isNamed } from '../../utils/errors'
 import { noop } from '../../utils/noop'
 import type { Track } from '../types'
 import { Deck } from './deck'
 import { reasonFor } from './failure'
+import { createGraph } from './graph'
+import type { PlaybackGraph } from './graph'
 import {
   createQueue, currentOf, idsOf, EMPTY_QUEUE, neighbour,
   withAppended, withMoved, withNext, withoutTracks, withShuffle,
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
 import { Listening } from './listening'
-import { SleepTimer } from './sleep'
+import { isPast, SleepTimer } from './sleep'
 import type { Sleep, SleepAfter } from './sleep'
 import { wakeSoundDevice } from './sound-device'
 
@@ -75,15 +77,6 @@ const MAX_FADE_SHARE = 1 / 3
 
 /** Ramp for a volume change: too quick to hear, too slow to click. */
 const VOLUME_RAMP_S = 0.015
-
-/** Longer than what was sent to the speakers takes to come out of them. */
-const HUSH_S = 0.5
-
-/**
- * 4096 puts a bin at ~10.8 Hz (44.1 kHz), which is what lets the spectrum panel
- * name the note under a peak rather than guess at it.
- */
-const FFT_SIZE = 4096
 
 const INITIAL_STATE: PlaybackState = {
   currentTrack: null,
@@ -170,9 +163,7 @@ export class PlaybackEngine {
   private standby = new Deck(trackId =>
     this.levelOf(trackId))
 
-  private context: AudioContext | null = null
-  private chain:   DspChain | null = null
-  private output:  GainNode | null = null
+  private graph: PlaybackGraph | null = null
 
   private repeat: RepeatMode = 'none'
   private shuffle = false
@@ -189,8 +180,10 @@ export class PlaybackEngine {
   private readonly listening = new Listening()
 
   private readonly sleepTimer = new SleepTimer({
-    onFade: seconds =>
-      this.fadeOut(seconds),
+    onFade: seconds => {
+      if (this.state.isPlaying)
+        this.graph?.dimmer.fade(seconds)
+    },
     onDue: () =>
       this.fallAsleep(),
   })
@@ -283,6 +276,7 @@ export class PlaybackEngine {
       return
     }
 
+    this.wakeUp()
     this.openGraph()
     this.publish({ isPlaying: true })
     void this.start()
@@ -292,6 +286,7 @@ export class PlaybackEngine {
     this.state.isPlaying ? this.pause() : this.resume()
 
   readonly stop = (): void => {
+    this.endWithTrack()
     clearTimeout(this.handoverTimer)
     this.active.release()
     this.standby.release()
@@ -362,8 +357,11 @@ export class PlaybackEngine {
   readonly setSleep = (after: SleepAfter | null): void => {
     this.publish({ sleep: this.sleepTimer.set(after) })
     this.active.audio.loop = this.repeatsTrack
-    // It may have been fading already.
-    this.settleVolume()
+    // It may have been fading already, or about to go on to the next track.
+    this.graph?.dimmer.raise()
+    clearTimeout(this.handoverTimer)
+    if (this.state.isPlaying)
+      this.tick()
   }
 
   readonly next = (): void => {
@@ -442,7 +440,7 @@ export class PlaybackEngine {
 
   /** Get the audio graph ready, so that the first track does not have to wait for it. */
   readonly prepare = async (): Promise<void> => {
-    if (!this.context && await wakeSoundDevice(this.outputId) && !this.context)
+    if (!this.graph && await wakeSoundDevice(this.outputId) && !this.graph)
       await this.openGraph().suspend()
   }
 
@@ -468,7 +466,7 @@ export class PlaybackEngine {
     if (!track)
       return
 
-    this.listening.begin(position)
+    this.listening.resume(position, track.duration)
     this.publishTime(position)
     this.publish({
       queue:        tracks,
@@ -516,7 +514,7 @@ export class PlaybackEngine {
 
   readonly setVolume = (volume: number): void => {
     this.volume = Math.max(0, Math.min(1, volume))
-    this.settleVolume()
+    this.graph?.volume.gain.setTargetAtTime(this.level, this.graph.context.currentTime, VOLUME_RAMP_S)
   }
 
   /** Play through this device. One that is not there leaves it with the system's own. */
@@ -525,17 +523,17 @@ export class PlaybackEngine {
       return
 
     this.outputId = deviceId
-    this.context?.setSinkId(deviceId).catch(noop)
+    this.graph?.context.setSinkId(deviceId).catch(noop)
   }
 
   readonly setDsp = (dsp: DspSettings): void => {
     this.dsp = dsp
-    this.chain?.apply(dsp)
+    this.graph?.chain.apply(dsp)
   }
 
   /** Gain reduction one dynamics module is applying right now, in dB (≤ 0). */
   readonly reductionOf = (module: DynamicsModule): number =>
-    this.chain?.reductionOf(module) ?? 0
+    this.graph?.chain.reductionOf(module) ?? 0
 
   constructor (private readonly options: EngineOptions) {
     this.teardown = [ this.active, this.standby ].map(deck =>
@@ -566,35 +564,25 @@ export class PlaybackEngine {
 
   /** Built on the first play, and once: a context may not start before a gesture. */
   private openGraph (): AudioContext {
-    if (!this.context) {
-      // `playback` asks for the largest comfortable buffer. Nothing here is
-      // played live, and a bigger one rides out whatever the machine is doing.
-      const context  = new AudioContext({ latencyHint: 'playback', sinkId: this.outputId })
-      const analyzer = context.createAnalyser()
-      const chain    = createDspChain(context)
-      const output   = context.createGain()
-
-      analyzer.fftSize  = FFT_SIZE
-      output.gain.value = this.level
-
-      chain.apply(this.dsp)
-      chain.output.connect(analyzer)
-      analyzer.connect(output)
-      output.connect(context.destination)
-
-      for (const deck of [ this.active, this.standby ])
-        deck.connect(context, chain.input)
-
-      this.context = context
-      this.chain   = chain
-      this.output  = output
-      this.publish({ analyzer })
+    const graph       = this.graph ?? this.buildGraph()
+    const { context } = graph
+    if (graph !== this.graph) {
+      this.graph = graph
+      this.publish({ analyzer: graph.analyzer })
     }
 
     clearTimeout(this.suspendTimer)
-    if (this.context.state === 'suspended')
-      void this.context.resume()
-    return this.context
+    if (context.state === 'suspended')
+      void context.resume()
+    return context
+  }
+
+  private buildGraph (): PlaybackGraph {
+    const graph = createGraph({ deviceId: this.outputId, dsp: this.dsp, level: this.level })
+
+    for (const deck of [ this.active, this.standby ])
+      deck.connect(graph.context, graph.chain.input)
+    return graph
   }
 
   /** A running graph keeps the sound card open and a core awake, for silence. */
@@ -602,7 +590,7 @@ export class PlaybackEngine {
     clearTimeout(this.suspendTimer)
     this.suspendTimer = setTimeout(() => {
       if (!this.state.isPlaying)
-        void this.context?.suspend()
+        void this.graph?.context.suspend()
     }, SUSPEND_AFTER_MS)
   }
 
@@ -619,32 +607,28 @@ export class PlaybackEngine {
     return this.repeat === 'one' && this.state.sleep?.after !== 'track'
   }
 
-  /** Bring what is heard to where the slider is, whatever was changing it; in a while, perhaps. */
-  private settleVolume (delay = 0): void {
-    if (!this.output || !this.context)
-      return
+  /** The track is over: come to an end with it, if that is what was asked for. */
+  private endWithTrack (): boolean {
+    if (this.state.sleep?.after !== 'track')
+      return false
 
-    const { gain } = this.output
-    gain.cancelScheduledValues(0)
-    gain.setTargetAtTime(this.level, this.context.currentTime + delay, VOLUME_RAMP_S)
+    this.finish()
+    this.setSleep(null)
+    return true
   }
 
-  private fadeOut (seconds: number): void {
-    if (!this.output || !this.context || !this.state.isPlaying)
-      return
-
-    const { gain }        = this.output
-    const { currentTime } = this.context
-    gain.setValueAtTime(this.level, currentTime)
-    gain.linearRampToValueAtTime(0, currentTime + seconds)
+  /** Whoever asks for something to play after it was to stop is up. */
+  private wakeUp (): void {
+    if (!this.state.isPlaying && isPast(this.state.sleep))
+      this.setSleep(null)
   }
 
   private fallAsleep (): void {
     if (this.state.isPlaying)
       this.pause()
-    this.setSleep(null)
-    // As loud as before when it is asked to play again, but not over what is still on its way out.
-    this.settleVolume(HUSH_S)
+    this.sleepTimer.cancel()
+    this.publish({ sleep: null })
+    this.graph?.dimmer.hush()
   }
 
   private listenTo (deck: Deck): Listener {
@@ -683,11 +667,7 @@ export class PlaybackEngine {
           this.seek(loop.start)
           void this.start()
         }
-        else if (this.state.sleep?.after === 'track') {
-          this.setSleep(null)
-          this.finish()
-        }
-        else if (!this.handOver(0) && !this.advance(1))
+        else if (!this.endWithTrack() && !this.handOver(0) && !this.advance(1))
           this.finish()
       },
       error: () => {
@@ -709,12 +689,16 @@ export class PlaybackEngine {
   }
 
   private tick (): void {
-    const { audio, position }                 = this.active
-    const { loop, rate, currentTrack, sleep } = this.state
+    const { audio, position }   = this.active
+    const { loop, rate, sleep } = this.state
     this.publishTime(position)
-    if (currentTrack && this.listening.reach(position, audio.duration))
-      for (const listener of this.heardListeners)
-        listener(currentTrack)
+
+    // The clock timers go by stands still while the computer is asleep.
+    if (isPast(sleep)) {
+      this.fallAsleep()
+      return
+    }
+    this.noteHeard()
     clearTimeout(this.handoverTimer)
 
     if (loop && loop.end !== null) {
@@ -736,6 +720,15 @@ export class PlaybackEngine {
     else
       this.whenDue(remaining, () =>
         this.handOver(0))
+  }
+
+  private noteHeard (): void {
+    const { currentTrack }    = this.state
+    const { audio, position } = this.active
+
+    if (currentTrack && this.listening.reach(position, audio.duration))
+      for (const listener of this.heardListeners)
+        listener(currentTrack)
   }
 
   /** Ticks come too far apart to land on a moment; the last stretch is timed. */
@@ -816,6 +809,7 @@ export class PlaybackEngine {
       return
 
     clearTimeout(this.handoverTimer)
+    this.wakeUp()
     this.enter(index)
     this.publish({ isPlaying: true, isLoading: true })
     this.openGraph()
@@ -827,6 +821,9 @@ export class PlaybackEngine {
       this.standby   = outgoing
       outgoing.release()
       this.active.setLevel(1)
+      // It may be the one that was fading out, and all but over.
+      if (this.active.position > 0)
+        this.active.seek(0)
       await this.start()
       return
     }
@@ -882,6 +879,8 @@ export class PlaybackEngine {
     this.publish({ isPlaying: false, isLoading: false })
 
     this.failures++
+    if (this.endWithTrack())
+      return
     if (this.failures >= GIVE_UP_AFTER)
       this.options.onGiveUp?.(this.failures)
     // Once round the queue without a sound means there is nothing to find.
@@ -922,8 +921,8 @@ export class PlaybackEngine {
       release()
     this.active.release()
     this.standby.release()
-    this.chain?.dispose()
-    void this.context?.close()
+    this.graph?.chain.dispose()
+    void this.graph?.context.close()
     this.stateListeners.clear()
     this.timeListeners.clear()
     this.seekListeners.clear()

@@ -18,7 +18,7 @@ import type { TagRequest, TagResult } from '../workers/tags.worker'
 import type {
   DataEvent, DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform,
 } from './DataSource'
-import { idbDelete, idbGet, idbGetAll, idbSet } from './idb'
+import { idbDelete, idbGet, idbGetAll, idbSet, idbUpdate } from './idb'
 import { canRead, folderFromHandle, pickFolder } from './webFolders'
 import type { WebFolder } from './webFolders'
 
@@ -118,7 +118,7 @@ export class WebFsDataSource implements DataSource {
         if (previous?.modified === file.lastModified)
           return
 
-        patch.push(await this.readFile(id, file, previous))
+        patch.push(await this.readFile(id, file))
         if (patch.length >= PATCH_SIZE)
           flush()
       })
@@ -139,21 +139,23 @@ export class WebFsDataSource implements DataSource {
     this.emit({ type: 'scan-done', totalCount: seen.size })
   }
 
-  private async readFile (id: string, file: File, previous: StoredTrack | undefined): Promise<TrackDTO> {
+  private async readFile (id: string, file: File): Promise<TrackDTO> {
     const { tags, picture } = await readTags({ path: id, file })
 
-    const track: TrackDTO = {
+    let track: TrackDTO = {
       ...tags,
       id,
-      path:      id,
-      size:      file.size,
-      addedAt:   previous?.track.addedAt ?? Date.now(),
-      playCount: previous?.track.playCount,
-      playedAt:  previous?.track.playedAt,
+      path: id,
+      size: file.size,
       ...picture ? { artId: await this.storeArtwork(picture) } : {},
     }
 
-    await idbSet('tracks', id, { track, modified: file.lastModified } satisfies StoredTrack)
+    // As it is by now: it may have been listened to since the scan began.
+    await idbUpdate<StoredTrack>('tracks', id, stored => {
+      const { addedAt = Date.now(), playCount, playedAt } = stored?.track ?? {}
+      track                                               = { ...track, addedAt, playCount, playedAt }
+      return { track, modified: file.lastModified }
+    })
     return toListRow(track)
   }
 
@@ -267,11 +269,9 @@ export class WebFsDataSource implements DataSource {
   }
 
   async updateTracks (trackIds: readonly string[], patch: TrackPatch): Promise<void> {
-    await Promise.all(trackIds.map(async trackId => {
-      const stored = await idbGet<StoredTrack>('tracks', trackId)
-      if (stored)
-        await idbSet('tracks', trackId, { ...stored, track: { ...stored.track, ...patch }})
-    }))
+    await Promise.all(trackIds.map(async trackId =>
+      await idbUpdate<StoredTrack>('tracks', trackId, stored =>
+        stored && { ...stored, track: { ...stored.track, ...patch }})))
   }
 
   async setArtwork (trackIds: readonly string[], image: Blob | null): Promise<ArtworkOutcome> {

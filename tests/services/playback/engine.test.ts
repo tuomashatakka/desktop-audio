@@ -181,6 +181,24 @@ describe('the end of a track', () => {
     expect(current(setup.engine)).toBe('a')
   })
 
+  it('goes back to the start of the one that is fading out, not to where it had got', async () => {
+    const { engine, deckOf } = setUp()
+    engine.setCrossfade(10)
+    engine.playQueue(album)
+    await settle()
+    deckOf('a').become(100)
+    deckOf('a').reach(85)
+    await settle()
+    deckOf('b').become(100)
+    deckOf('a').reach(91)
+    expect(current(engine)).toBe('b')
+
+    engine.previous()
+    await settle()
+    expect(current(engine)).toBe('a')
+    expect(deckOf('a').currentTime).toBe(0)
+  })
+
   it('crossfades by overlapping the two decks', async () => {
     const setup              = setUp()
     const { engine, deckOf } = setup
@@ -491,10 +509,15 @@ describe('practising', () => {
 describe('turning in', () => {
   const MINUTE = 60_000
 
-  /** The gain everything goes through on its way out: the one `fadeOut` ramps. */
+  /** The gain everything goes through last, if it was made to go down. */
   const fades = () =>
     (audioContexts[0]?.gains ?? []).filter(({ gain }) =>
       gain.linearRampToValueAtTime.mock.lastCall?.[0] === 0)
+
+  /** Every level that gain was set to outright, in order. */
+  const heldAt = () =>
+    fades()[0]?.gain.setValueAtTime.mock.calls.map(([ level ]) =>
+      level as number)
 
   async function playing () {
     const setup = setUp()
@@ -506,7 +529,6 @@ describe('turning in', () => {
 
   it('fades out ahead of time, pauses, and is as loud as before in the morning', async () => {
     const { engine } = await playing()
-    engine.setVolume(0.5)
     engine.setSleep(15)
     expect(engine.getState().sleep).toEqual({ after: 15, at: Date.now() + 15 * MINUTE })
 
@@ -518,7 +540,44 @@ describe('turning in', () => {
 
     await vi.advanceTimersByTimeAsync(1000)
     expect(engine.getState()).toMatchObject({ isPlaying: false, sleep: null, currentTrack: a })
-    expect(fades()[0]?.gain.setTargetAtTime.mock.lastCall?.[0]).toBe(0.25)
+    // A ramp that is taken away never was, so silence has to be said out loud.
+    expect(heldAt()?.slice(-2)).toEqual([ 0, 1 ])
+    expect(fades()[0]?.gain.setValueAtTime.mock.lastCall?.[1]).toBeGreaterThan(0.1)
+  })
+
+  it('goes on fading when the volume is moved', async () => {
+    const { engine } = await playing()
+    engine.setSleep(15)
+    await vi.advanceTimersByTimeAsync(15 * MINUTE - 10_000)
+
+    const [ night ] = fades()
+    night?.gain.cancelScheduledValues.mockClear()
+    engine.setVolume(0.7)
+    expect(night?.gain.cancelScheduledValues).not.toHaveBeenCalled()
+  })
+
+  it('stops as soon as it can when the computer slept through the moment', async () => {
+    const { engine, deckOf } = await playing()
+    engine.setSleep(15)
+    // Timers stand still meanwhile, the clock on the wall does not.
+    vi.setSystemTime(Date.now() + 60 * MINUTE)
+
+    deckOf('a').reach(10)
+    expect(engine.getState()).toMatchObject({ isPlaying: false, sleep: null })
+    engine.resume()
+    deckOf('a').reach(11)
+    expect(engine.getState().isPlaying).toBe(true)
+  })
+
+  it('plays when asked to after a moment that was slept through while paused', async () => {
+    const { engine, deckOf } = await playing()
+    engine.setSleep(15)
+    engine.pause()
+    vi.setSystemTime(Date.now() + 60 * MINUTE)
+
+    engine.resume()
+    deckOf('a').reach(10)
+    expect(engine.getState()).toMatchObject({ isPlaying: true, sleep: null })
   })
 
   it('does not, if one thinks better of it', async () => {
@@ -543,6 +602,34 @@ describe('turning in', () => {
     deckOf('a').finish()
     await settle()
     expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: false, sleep: null })
+  })
+
+  it('stops after the track even when told so in its last moment', async () => {
+    const { engine, deckOf } = await playing()
+    deckOf('a').reach(90)
+    await settle()
+    deckOf('b').become(100)
+    deckOf('a').reach(99.7)
+    engine.setSleep('track')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(current(engine)).toBe('a')
+    deckOf('a').finish()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: false, sleep: null })
+  })
+
+  it('stops with a track that will not play, or that was stopped', async () => {
+    const { engine, deckOf } = await playing()
+    engine.setSleep('track')
+    deckOf('a').fire('error')
+    await settle()
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: false, sleep: null })
+
+    engine.play(b)
+    engine.setSleep('track')
+    engine.stop()
+    expect(engine.getState().sleep).toBeNull()
   })
 
   it('stops after a track that is on repeat, which is on repeat again after that', async () => {

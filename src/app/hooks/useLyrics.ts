@@ -7,12 +7,17 @@ import type { Lyrics } from '../utils/lyrics'
 
 
 interface LoadedLyrics {
-  readonly track:  Track
-  readonly lyrics: Lyrics | null
+  readonly trackId: string
+  readonly text:    string | undefined
+  readonly lyrics:  Lyrics | null
 }
 
-const parseLyricsOf = ({ lyrics }: Pick<Track, 'lyrics'>): Lyrics | null =>
-  lyrics ? parseLyrics(lyrics) : null
+/** What has been read already is kept, for whoever is in the middle of reading it. */
+const loadedOf = (trackId: string, text: string | undefined) =>
+  (current: LoadedLyrics | null): LoadedLyrics =>
+    current?.trackId === trackId && current.text === text
+      ? current
+      : { trackId, text, lyrics: text ? parseLyrics(text) : null }
 
 /** `undefined` while they are being read, `null` once there turn out to be none. */
 export function useLyrics (track: Track | null): Lyrics | null | undefined {
@@ -29,11 +34,11 @@ export function useLyrics (track: Track | null): Lyrics | null | undefined {
     data.readTrack(track.id)
       .then(row => {
         if (live)
-          setLoaded({ track, lyrics: parseLyricsOf(row ?? track) })
+          setLoaded(loadedOf(track.id, (row ?? track).lyrics))
       })
       .catch(() => {
         if (live)
-          setLoaded({ track, lyrics: null })
+          setLoaded(loadedOf(track.id, undefined))
       })
 
     return () => {
@@ -41,5 +46,5 @@ export function useLyrics (track: Track | null): Lyrics | null | undefined {
     }
   }, [ data, track ])
 
-  return loaded !== null && loaded.track === track ? loaded.lyrics : undefined
+  return loaded?.trackId === track?.id ? loaded?.lyrics : undefined
 }

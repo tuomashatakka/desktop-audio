@@ -42,6 +42,14 @@ describe('a track that was listened to', () => {
     expect(listen(0, 100, 100)).toEqual([ 50 ])
   })
 
+  it('goes on from where it was left, and does not count again if it has', () => {
+    listening.resume(30, 100)
+    expect(listen(30, 100, 100)).toEqual([ 50 ])
+
+    listening.resume(70, 100)
+    expect(listen(70, 100, 100)).toEqual([])
+  })
+
   it('does not count for as long as nobody knows how long it is', () => {
     expect(listen(0, 200, NaN)).toEqual([])
   })

@@ -77,6 +77,17 @@ export async function idbSet (store: StoreName, key: string, value: unknown): Pr
   await settled((await storeOf(store, 'readwrite')).put(value, key))
 }
 
+/**
+ * Make one value of another, `undefined` where there is none, in a single transaction:
+ * read and then written on its own, it would undo whatever was changed in between.
+ */
+export async function idbUpdate<T> (store: StoreName, key: string, change: (current: T | undefined) => T | undefined): Promise<void> {
+  const objects = await storeOf(store, 'readwrite')
+  const next    = change(await settled(objects.get(key)) as T | undefined)
+  if (next !== undefined)
+    await settled(objects.put(next, key))
+}
+
 /** Several deletes in one transaction. */
 export async function idbDelete (store: StoreName, keys: readonly string[]): Promise<void> {
   const objects = await storeOf(store, 'readwrite')

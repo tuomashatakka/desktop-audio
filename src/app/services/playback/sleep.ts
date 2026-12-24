@@ -55,3 +55,8 @@ export class SleepTimer {
 export function nextSleep (sleep: Sleep | null): SleepAfter | null {
   return SLEEP_CHOICES[sleep ? SLEEP_CHOICES.indexOf(sleep.after) + 1 : 0] ?? null
 }
+
+/** Whether it should have been over by now, whatever the timers say. */
+export function isPast (sleep: Sleep | null): boolean {
+  return sleep !== null && sleep.at !== null && Date.now() > sleep.at
+}

@@ -344,8 +344,13 @@ right level instead of finding it.
 The device to play through is a setting, and `useOutput` only hands it to the engine while
 it is there. When it goes, playback pauses rather than carrying on through the speakers.
 
+Chromium says nothing on Linux when a Bluetooth headset or a sound server's device goes, so
+there `onOutputsChange` looks every two seconds, for as long as anyone wants to know.
+
 The sleep timer (`playback/sleep`) belongs to the engine as well: it is the one that knows
-when a track ends, and turns the volume down without moving the slider.
+when a track ends. It fades with a gain of its own (`Dimmer`), after the volume's. Taking a
+ramp away with `cancelScheduledValues` puts a gain back to where the ramp began, at once:
+always say with `setValueAtTime` where it is to be instead, or silence ends with a bang.
 
 ### Formats
 

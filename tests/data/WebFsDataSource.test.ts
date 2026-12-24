@@ -27,6 +27,11 @@ vi.mock('../../src/app/data/idb', () => {
     idbSet: async (name: string, key: string, value: unknown) => {
       of(name).set(key, value)
     },
+    idbUpdate: async (name: string, key: string, change: (current: unknown) => unknown) => {
+      const next = change(of(name).get(key))
+      if (next !== undefined)
+        of(name).set(key, next)
+    },
     idbDelete: async (name: string, keys: readonly string[]) => {
       for (const key of keys)
         of(name).delete(key)
@@ -161,6 +166,25 @@ describe('WebFsDataSource', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).not.toHaveProperty('lyrics')
     expect(await source.readTrack('Music/a.mp3')).toMatchObject({ lyrics: 'la la' })
+  })
+
+  it('keeps what was listened to while its file was being read again', async () => {
+    const tree: Tree = { 'a.mp3': 1 }
+    pick(directory('Music', tree))
+
+    const { source, scan } = setUp()
+    await source.addRoot()
+    await scan('Music')
+    await source.updateTracks([ 'Music/a.mp3' ], { playCount: 5, playedAt: 1 })
+    tree['a.mp3'] = 2
+
+    // Both are under way at once, and so are two edits of one track.
+    await Promise.all([
+      scan('Music'),
+      source.updateTracks([ 'Music/a.mp3' ], { playCount: 6 }),
+      source.updateTracks([ 'Music/a.mp3' ], { rating: 4 }),
+    ])
+    expect(await source.readTrack('Music/a.mp3')).toMatchObject({ playCount: 6, playedAt: 1 })
   })
 
   /* Between visits a browser forgets the grant, not the folder. */
