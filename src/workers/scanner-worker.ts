@@ -26,6 +26,7 @@ import type { FileTags } from './file-tags'
 import { walkAudioFiles } from './library-walk'
 import { messageOf, push, serve } from './rpc'
 import { isAudioFile } from '../shared/audio-files'
+import { LOOSE_ART } from '../shared/loose-art'
 import {
   dtoToParams, hasLegacyArtwork, LEGACY_ARTWORK_COLUMN, LIST_COLUMN_NAMES, MTIME_COLUMN,
   rootScopeClause, rowToListDto, TRACK_COLUMN_NAMES, upsertSql,
@@ -44,6 +45,9 @@ const ARTWORK_BATCH_SIZE = 100
 
 /** How long the disk has to be quiet before a change is acted on. */
 const WATCH_DEBOUNCE_MS = 1500
+
+/** `2` before `10`. */
+const NATURAL_ORDER = new Intl.Collator(undefined, { numeric: true })
 
 const library = lazyLibrary((workerData as { dbPath: string }).dbPath)
 
@@ -339,6 +343,42 @@ function watchFolders (roots: readonly string[]): void {
   }
 }
 
+/** The audio files behind a path: itself, or all of a folder in order. Nothing, if there is nothing there. */
+async function audioFilesAt (location: string): Promise<readonly string[]> {
+  const stats = await stat(location).catch(() =>
+    null)
+  if (!stats?.isDirectory())
+    return stats && isAudioFile(path.basename(location)) ? [ location ] : []
+
+  const files: string[] = []
+  for await (const file of walkAudioFiles([ location ], new AbortController().signal).files)
+    files.push(file)
+  return files.sort(NATURAL_ORDER.compare)
+}
+
+/** A file from outside the library, as if it were in it. Nothing of it is stored. */
+async function describeLoose (file: string): Promise<Record<string, unknown>> {
+  const [{ size }, { tags, picture }] = await Promise.all([ stat(file), readFileTags(file) ])
+  return { ...tags, id: file, path: file, size, artId: picture ? LOOSE_ART + file : undefined }
+}
+
+/** The tracks behind some paths, as the library has them or as the files say. */
+async function openPaths (paths: readonly string[]): Promise<readonly Record<string, unknown>[]> {
+  const files = (await Promise.all(paths.map(audioFilesAt))).flat()
+  const rows  = library()
+    .prepare(`SELECT ${LIST_COLUMN_NAMES.join(', ')} FROM tracks WHERE path IN (SELECT value FROM json_each(?))`)
+    .all(JSON.stringify(files))
+  const found = new Map(rows.map(row =>
+    [ row.path as string, rowToListDto(row) ]))
+
+  await forEachConcurrent(files.filter(file =>
+    !found.has(file)), PARSE_CONCURRENCY, async file => {
+    found.set(file, await describeLoose(file))
+  })
+  return files.map(file =>
+    found.get(file)!)
+}
+
 serve({
   scan: async (roots: readonly string[]) => {
     for (const controller of active)
@@ -347,4 +387,9 @@ serve({
     await enqueueScan(roots)
     watchFolders(roots)
   },
+
+  open: openPaths,
+
+  cover: async (file: string) =>
+    (await readFileTags(file)).picture,
 })

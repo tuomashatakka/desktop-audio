@@ -3,18 +3,33 @@
  * the tag parser to answer would put all of it in the main bundle.
  */
 
-/** Files this app lists. What a tag parser accepts is a much longer list. */
-const AUDIO_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.mp3', '.m4a', '.flac', '.wav', '.ogg', '.oga',
-  '.aac', '.opus', '.webm', '.wma', '.aiff', '.aif',
-])
+/** Files this app lists, and what they are. What a tag parser accepts is a much longer list. */
+const AUDIO_TYPES: Readonly<Record<string, string>> = {
+  '.mp3':  'audio/mpeg',
+  '.m4a':  'audio/mp4',
+  '.m4b':  'audio/mp4',
+  '.flac': 'audio/flac',
+  '.wav':  'audio/wav',
+  '.ogg':  'audio/ogg',
+  '.oga':  'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.aac':  'audio/aac',
+  '.webm': 'audio/webm',
+  '.wma':  'audio/x-ms-wma',
+  '.aif':  'audio/aiff',
+  '.aiff': 'audio/aiff',
+}
 
 /** `.MP3` in `Some Song.MP3`, lower-cased; `''` when there is none. */
 export function extensionOf (fileName: string): string {
   return (/\.[^./\\]+$/).exec(fileName)?.[0].toLowerCase() ?? ''
 }
 
+/** The MIME type of a file, if it is one of those. */
+export const audioTypeOf = (fileName: string): string | undefined =>
+  AUDIO_TYPES[extensionOf(fileName)]
+
 /** Dotfiles are out: macOS leaves a `._song.mp3` shadow beside every real one. */
 export function isAudioFile (fileName: string): boolean {
-  return !fileName.startsWith('.') && AUDIO_EXTENSIONS.has(extensionOf(fileName))
+  return !fileName.startsWith('.') && audioTypeOf(fileName) !== undefined
 }

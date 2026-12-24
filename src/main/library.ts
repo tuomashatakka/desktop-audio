@@ -12,6 +12,7 @@ import type { WebContents } from 'electron'
 import type { ArtworkOutcome, TrackAnalysis } from '../app/services/types'
 import type { WaveformRecord } from '../workers/track-schema'
 import type { Artwork, MediaSources } from './media-protocol'
+import { LOOSE_ART } from '../shared/loose-art'
 import { createWorkerClient } from './worker-client'
 import type { WorkerName } from './worker-client'
 
@@ -124,6 +125,8 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     scanner.call('scan', roots).catch(report)
   })
 
+  ipcMain.handle('library:open', (_event, paths: readonly string[]) =>
+    scanner.call('open', paths))
   ipcMain.handle('library:track', (_event, trackId: string) =>
     reader.call('track', trackId))
   ipcMain.handle('library:waveform', (_event, trackId: string) =>
@@ -147,7 +150,9 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     media: {
       wav,
       readArtwork: artId =>
-        reader.call<Artwork | null>('artwork', artId),
+        artId.startsWith(LOOSE_ART)
+          ? scanner.call<Artwork | null>('cover', artId.slice(LOOSE_ART.length))
+          : reader.call<Artwork | null>('artwork', artId),
     },
     close: async () => {
       // Reading can be dropped; what is being written cannot. The analyzer is a

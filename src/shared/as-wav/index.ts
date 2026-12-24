@@ -19,6 +19,7 @@ const OPENERS = {
   '.aif':  openAiff,
   '.aiff': openAiff,
   '.m4a':  openAlac,
+  '.m4b':  openAlac,
 } as const
 
 const openerOf = (fileName: string) =>

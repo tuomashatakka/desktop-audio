@@ -11,6 +11,9 @@ interface LoadedLyrics {
   readonly lyrics: Lyrics | null
 }
 
+const parseLyricsOf = ({ lyrics }: Pick<Track, 'lyrics'>): Lyrics | null =>
+  lyrics ? parseLyrics(lyrics) : null
+
 /** `undefined` while they are being read, `null` once there turn out to be none. */
 export function useLyrics (track: Track | null): Lyrics | null | undefined {
   const data                  = useData()
@@ -26,7 +29,7 @@ export function useLyrics (track: Track | null): Lyrics | null | undefined {
     data.readTrack(track.id)
       .then(row => {
         if (live)
-          setLoaded({ track, lyrics: row?.lyrics ? parseLyrics(row.lyrics) : null })
+          setLoaded({ track, lyrics: parseLyricsOf(row ?? track) })
       })
       .catch(() => {
         if (live)

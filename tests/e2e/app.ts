@@ -1,7 +1,10 @@
 /** Starting the app on a profile of its own, with a library already configured. */
+import { execFile } from 'node:child_process'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { _electron, expect, test as base } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
+import electronPath from 'electron'
 import { createSandbox } from './music'
 import type { Sandbox } from './music'
 
@@ -44,8 +47,8 @@ export interface RunningApp {
   readonly app:  ElectronApplication
   readonly page: Page
 
-  /** Quit and start again on the same profile. */
-  readonly restart: () => Promise<RunningApp>
+  /** Quit and start again on the same profile, to open some files perhaps. */
+  readonly restart: (...files: readonly string[]) => Promise<RunningApp>
 }
 
 interface Fixtures {
@@ -55,25 +58,33 @@ interface Fixtures {
   readonly running: RunningApp
 }
 
-async function launch ({ profile }: Sandbox): Promise<Pick<RunningApp, 'app' | 'page'>> {
-  const app  = await _electron.launch({ args: [ ...LAUNCH_FLAGS, `--user-data-dir=${profile}`, PROJECT_ROOT ]})
+const argumentsFor = ({ profile }: Sandbox, files: readonly string[]) =>
+  [ ...LAUNCH_FLAGS, `--user-data-dir=${profile}`, PROJECT_ROOT, ...files ]
+
+/** What the system does to open files with an app that is running: start it again. */
+export async function openWith (sandbox: Sandbox, ...files: readonly string[]): Promise<void> {
+  await promisify(execFile)(electronPath as unknown as string, argumentsFor(sandbox, files))
+}
+
+async function launch (sandbox: Sandbox, files: readonly string[]): Promise<Pick<RunningApp, 'app' | 'page'>> {
+  const app  = await _electron.launch({ args: argumentsFor(sandbox, files) })
   const page = await app.firstWindow()
   await page.waitForSelector('.app-shell')
 
   return { app, page }
 }
 
-async function start (sandbox: Sandbox): Promise<RunningApp> {
-  const { app, page } = await launch(sandbox)
+async function start (sandbox: Sandbox, files: readonly string[] = []): Promise<RunningApp> {
+  const { app, page } = await launch(sandbox, files)
   // `close` waits for an exit that the app may beat it to.
   const quit          = async () =>
     await app.close().catch(() => {})
 
   return { app,
     page,
-    restart: async () => {
+    restart: async (...opening) => {
       await quit()
-      return await start(sandbox)
+      return await start(sandbox, opening)
     } }
 }
 

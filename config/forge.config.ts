@@ -47,11 +47,24 @@ const macOsSigning: ForgeConfig['packagerConfig'] = process.platform !== 'darwin
 /** Background threads the main process spawns as `<name>.cjs` beside its bundle. */
 const WORKERS = [ 'scanner-worker', 'db-reader', 'db-writer', 'analysis-worker', 'wav-worker' ]
 
+/** What each system calls the files that are to be offered this app to open them with. */
+const AUDIO_MIME_TYPES = [
+  'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/x-m4b', 'audio/aac', 'audio/flac', 'audio/x-flac', 'audio/wav',
+  'audio/x-wav', 'audio/vnd.wave', 'audio/ogg', 'audio/x-vorbis+ogg', 'audio/x-opus+ogg', 'audio/x-flac+ogg',
+  'audio/webm', 'audio/aiff', 'audio/x-aiff',
+]
+
+const macDocumentTypes = [
+  { CFBundleTypeName: 'Audio', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', LSItemContentTypes: [ 'public.audio' ]},
+  { CFBundleTypeName: 'Ogg Audio', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', CFBundleTypeExtensions: [ 'ogg', 'oga', 'opus', 'webm' ]},
+]
+
 const linuxPackage = {
   icon:        path.join(projectRoot, 'assets', 'icon-512.png'),
   productName: 'Desktop Audio',
   genericName: 'Music Player',
   categories:  [ 'AudioVideo', 'Audio' ],
+  mimeType:    AUDIO_MIME_TYPES,
 }
 
 const config: ForgeConfig = {
@@ -61,6 +74,7 @@ const config: ForgeConfig = {
     asar:            true,
     icon,
     appCategoryType: 'public.app-category.music',
+    extendInfo:      { CFBundleDocumentTypes: macDocumentTypes },
     extraResource:   [ path.join(projectRoot, 'resources') ],
     ...macOsSigning,
   },

@@ -15,6 +15,9 @@ interface ElectronAPI {
   readonly scanLibrary:    (roots: readonly string[]) => void
   readonly onLibraryEvent: (listener: (event: DataEvent) => void) => () => void
 
+  /** The tracks behind files, or folders of them, in the library or not. */
+  readonly openPaths: (paths: readonly string[]) => Promise<readonly TrackDTO[]>
+
   /** One whole row, lyrics included; list rows leave the heavy columns out. */
   readonly readTrack: (trackId: string) => Promise<TrackDTO | null>
 
@@ -38,6 +41,9 @@ interface ElectronAPI {
 
   /** The path behind a dropped `File`; the page itself cannot see one. */
   readonly pathOf: (file: File) => string
+
+  /** Hears of files opened with the app, those from before it listened included. */
+  readonly onFilesOpened: (listener: (paths: readonly string[]) => void) => () => void
 
   readonly minimizeWindow: () => void
   readonly maximizeWindow: () => void

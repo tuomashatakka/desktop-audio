@@ -76,6 +76,32 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true })
 })
 
+describe('opening files', () => {
+  it('finds them wherever they are, folders in order, and keeps nothing of what is not in the library', async () => {
+    const { worker, scan } = await openScanner()
+    const filed            = await put('filed.mp3', { title: 'Filed' })
+    await scan()
+
+    const elsewhere = path.join(folder, 'elsewhere')
+    await mkdir(elsewhere)
+    for (const name of [ '10.mp3', '9.mp3' ])
+      await writeFile(path.join(elsewhere, name), silentMp3())
+    await writeTags(path.join(elsewhere, '9.mp3'), { title: 'Nine', lyrics: 'la' })
+    await writePicture(path.join(elsewhere, '9.mp3'), { mime: 'image/png', data: COVER })
+    await writeFile(path.join(elsewhere, 'notes.txt'), 'x')
+
+    const tracks = await worker.call<Track[]>('open', [ filed, path.join(folder, 'missing.mp3'), elsewhere ])
+
+    expect(tracks.map(({ id }) =>
+      path.basename(id))).toEqual([ 'filed.mp3', '9.mp3', '10.mp3' ])
+    expect(tracks[0]?.addedAt).toBeGreaterThan(0)
+    expect(tracks[1]).toMatchObject({ title: 'Nine', lyrics: 'la', artId: `file:${path.join(elsewhere, '9.mp3')}` })
+    expect(tracks[2]).not.toHaveProperty('artId', expect.anything())
+    expect(await worker.call('cover', tracks[1]!.id)).toEqual({ mime: 'image/png', data: new Uint8Array(COVER) })
+    expect(await readLibrary()).toHaveLength(1)
+  })
+})
+
 describe('scanning', () => {
   it('finds audio by its tags, or failing those by its name', async () => {
     await put('Album/one.mp3', { title: 'One', artist: 'Someone', trackNumber: 1, lyrics: 'la' })

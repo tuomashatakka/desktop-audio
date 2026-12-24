@@ -13,10 +13,10 @@
  */
 import { open } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
-import path from 'node:path'
 import { protocol } from 'electron'
 import { mayNeedWav } from '../shared/as-wav'
 import type { RandomAccess } from '../shared/as-wav'
+import { audioTypeOf } from '../shared/audio-files'
 import type { WorkerClient } from './worker-client'
 
 
@@ -24,21 +24,6 @@ const SCHEME = 'media'
 
 /** Bytes per read. Large enough that a track is a few hundred wakeups, not thousands. */
 const CHUNK_SIZE = 256 * 1024
-
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  '.mp3':  'audio/mpeg',
-  '.m4a':  'audio/mp4',
-  '.flac': 'audio/flac',
-  '.wav':  'audio/wav',
-  '.ogg':  'audio/ogg',
-  '.oga':  'audio/ogg',
-  '.opus': 'audio/ogg',
-  '.aac':  'audio/aac',
-  '.webm': 'audio/webm',
-  '.wma':  'audio/x-ms-wma',
-  '.aif':  'audio/aiff',
-  '.aiff': 'audio/aiff',
-}
 
 /**
  * Sent with everything. The page is `file://` and this is another origin, so
@@ -155,7 +140,7 @@ function streamRange (source: ByteSource, { start, end }: ByteRange): ReadableSt
 }
 
 async function serveTrack (filePath: string, request: Request, wav: WorkerClient): Promise<Response> {
-  const contentType = CONTENT_TYPES[path.extname(filePath).toLowerCase()]
+  const contentType = audioTypeOf(filePath)
   if (!contentType)
     return new Response(null, { status: 403 })
 

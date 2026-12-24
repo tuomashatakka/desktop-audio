@@ -1,16 +1,18 @@
 /**
- * A folder dropped anywhere on the window joins the library, and a playlist file
- * becomes a playlist.
+ * A folder dropped anywhere on the window joins the library, a playlist file becomes
+ * a playlist, and music is played.
  *
  * Every other drop from outside is refused rather than ignored: the browser's
  * own answer to a stray file is to navigate to it.
  */
 import { useEffect } from 'react'
+import { isAudioFile } from '../../shared/audio-files'
 import { useSettings } from '../contexts'
 import { useHost } from '../data'
 import { notify } from '../services/notices'
 import { basename } from '../utils/paths'
 import { listenAll } from '../utils/events'
+import { useOpenFiles } from './useOpenFiles'
 import { usePlaylistFiles } from './usePlaylistFiles'
 
 
@@ -29,6 +31,7 @@ export function useFileDrop (): void {
   const { pathOf }          = useHost()
   const { addLibraryPath }  = useSettings()
   const { importPlaylists } = usePlaylistFiles()
+  const openFiles           = useOpenFiles()
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Binds drag listeners on `window`, where a drop with no target of its own ends up.
   useEffect(() => {
@@ -51,11 +54,18 @@ export function useFileDrop (): void {
           addLibraryPath(folder)
           notify({ message: `Added ${basename(folder)} to the library` })
         }
-        void importPlaylists(Array.from(dataTransfer.files))
+
+        const files = Array.from(dataTransfer.files)
+        void importPlaylists(files)
+
+        const music = files.filter(({ name }) =>
+          isAudioFile(name))
+        if (pathOf && music.length > 0)
+          openFiles(music.map(pathOf))
       },
     })
 
     return () =>
       drops.dispose()
-  }, [ pathOf, addLibraryPath, importPlaylists ])
+  }, [ pathOf, addLibraryPath, importPlaylists, openFiles ])
 }

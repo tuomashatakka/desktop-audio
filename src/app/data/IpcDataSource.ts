@@ -52,7 +52,11 @@ export class IpcDataSource implements DataSource {
   }
 
   artworkUrl (artId: string): string {
-    return `media://artwork/${artId}`
+    return `media://artwork/${encodeURIComponent(artId)}`
+  }
+
+  async openPaths (paths: readonly string[]): Promise<readonly TrackDTO[]> {
+    return await this.ipc.openPaths(paths)
   }
 
   async readTrack (trackId: string): Promise<TrackDTO | null> {

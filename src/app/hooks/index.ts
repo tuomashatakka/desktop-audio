@@ -15,6 +15,7 @@ export * from './useAppearance'
 export * from './useLyricsScroll'
 
 export * from './useFileDrop'
+export * from './useOpenFiles'
 
 export * from './useInterfaceManners'
 

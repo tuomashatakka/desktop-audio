@@ -25,6 +25,8 @@ const api: ElectronAPI = {
     }
   },
 
+  openPaths: paths =>
+    ipcRenderer.invoke('library:open', paths),
   readTrack: trackId =>
     ipcRenderer.invoke('library:track', trackId),
   updateTracks: (trackIds, patch, toFile) =>
@@ -53,6 +55,19 @@ const api: ElectronAPI = {
     ipcRenderer.send('file:reveal', filePath),
   pathOf: file =>
     webUtils.getPathForFile(file),
+  onFilesOpened: listener => {
+    const take = async () => {
+      const paths = await ipcRenderer.invoke('files:take') as readonly string[]
+      if (paths.length > 0)
+        listener(paths)
+    }
+
+    ipcRenderer.on('files:opened', take)
+    void take()
+    return () => {
+      ipcRenderer.removeListener('files:opened', take)
+    }
+  },
 
   // Window
   minimizeWindow: () =>

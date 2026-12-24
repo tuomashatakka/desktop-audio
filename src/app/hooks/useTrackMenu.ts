@@ -31,15 +31,19 @@ const describe = (tracks: readonly Track[]) =>
   tracks.length === 1 ? `“${tracks[0]?.title}”` : `${tracks.length} tracks`
 
 export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tracks: readonly Track[]) => readonly MenuEntry[] {
-  const { playQueue, enqueue, enqueueNext }       = useAudio()
-  const { playlists, addTracksToPlaylist }        = useLibrary()
-  const { selectFolder, selectGroup, editTracks } = useUI()
-  const { revealFile }                            = useHost()
+  const { playQueue, enqueue, enqueueNext }           = useAudio()
+  const { playlists, addTracksToPlaylist, trackById } = useLibrary()
+  const { selectFolder, selectGroup, editTracks }     = useUI()
+  const { revealFile }                                = useHost()
 
   return useCallback(tracks => {
     const ids = tracks.map(track =>
       track.id)
     const only = tracks.length === 1 ? tracks[0] : undefined
+
+    // One that was opened from elsewhere can only be played.
+    const isFiled = ids.every(id =>
+      trackById.has(id))
 
     const goTo = (grouping: 'album' | 'artist', label: string) => {
       if (!only)
@@ -86,17 +90,17 @@ export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tr
               },
             })),
         ]},
-      ...removal
-        ? [{ label:    removal.label,
-          icon:     'close' as const,
-          onSelect: () =>
-            removal.onRemove(ids) }]
-        : [],
     ]
+
+    const removing: readonly MenuEntry[] = removal
+      ? [{ label:    removal.label,
+        icon:     'close',
+        onSelect: () =>
+          removal.onRemove(ids) }]
+      : []
 
     const places: readonly MenuEntry[] = only
       ? [
-        null,
         { label:    'Go to album',
           icon:     'disc',
           onSelect: () =>
@@ -105,28 +109,32 @@ export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tr
           icon:     'microphone',
           onSelect: () =>
             goTo('artist', bucketKey(only, 'artist')) },
-        ...revealFile
-          ? [{ label:    'Show in folder',
-            icon:     'folder' as const,
-            onSelect: () =>
-              revealFile(only.path) }]
-          : [],
       ]
       : []
 
-    return [
-      ...queueing,
-      null,
-      ...filing,
-      ...places,
-      null,
+    const reveal: readonly MenuEntry[] = only && revealFile
+      ? [{ label:    'Show in folder',
+        icon:     'folder',
+        onSelect: () =>
+          revealFile(only.path) }]
+      : []
+
+    const editing: readonly MenuEntry[] = [
       { label:    only ? 'Edit tags' : `Edit tags of ${tracks.length} tracks`,
         icon:     'edit',
         onSelect: () =>
           editTracks(ids) },
     ]
+
+    const sections = isFiled
+      ? [ queueing, [ ...filing, ...removing ], [ ...places, ...reveal ], editing ]
+      : [ queueing, removing, reveal ]
+
+    return sections.filter(section =>
+      section.length > 0).flatMap((section, i) =>
+      i > 0 ? [ null, ...section ] : section)
   }, [
-    playQueue, enqueue, enqueueNext, playlists, addTracksToPlaylist, selectFolder, selectGroup,
+    playQueue, enqueue, enqueueNext, playlists, addTracksToPlaylist, trackById, selectFolder, selectGroup,
     editTracks, revealFile, onNewPlaylist, removal,
   ])
 }

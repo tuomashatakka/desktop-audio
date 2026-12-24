@@ -26,6 +26,9 @@ export interface HostBridge {
   /** The folders behind a drop, for hosts that can see where a file lives. */
   readonly pathOf?: (file: File) => string
 
+  /** Hears of files opened with the app from outside of it; returns how to stop. */
+  readonly onFilesOpened?: (listener: (paths: readonly string[]) => void) => () => void
+
   getMusicDir (): Promise<string | null>
   getVersion (): Promise<string>
 }

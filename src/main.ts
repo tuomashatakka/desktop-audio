@@ -14,6 +14,7 @@ import started from 'electron-squirrel-startup'
 import { openLibrary } from './main/library'
 import { log } from './main/log'
 import { handleMediaRequests, registerMediaScheme } from './main/media-protocol'
+import { handleOpenedFiles } from './main/opened-files'
 import { finishBeforeQuit } from './main/quit'
 import { createMainWindow, handleWindowControls, surfaceWindow } from './main/window'
 import { windowStateSaved } from './main/window-state'
@@ -65,14 +66,19 @@ async function start (): Promise<void> {
   app.setName(DISPLAY_NAME)
   app.setPath('userData', userData)
 
+  const send = (channel: string, event?: unknown) => {
+    for (const win of BrowserWindow.getAllWindows())
+      win.webContents.send(channel, event)
+  }
+
   registerMediaScheme()
+  // macOS says which file it was started for before it says that it has started.
+  handleOpenedFiles(() =>
+    send('files:opened'))
   await app.whenReady()
   installMenu()
 
-  const library = await openLibrary((channel, event) => {
-    for (const win of BrowserWindow.getAllWindows())
-      win.webContents.send(channel, event)
-  })
+  const library = await openLibrary(send)
 
   finishBeforeQuit(() =>
     Promise.all([ library.close(), windowStateSaved() ]))

@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
-import { configure, expect, position, row, test } from './app'
+import { configure, expect, openWith, position, row, test } from './app'
 import { fillWithExtremes, fillWithTracks } from './music'
 
 
@@ -171,6 +171,25 @@ test.describe('playback', () => {
       await page.keyboard.press('Escape')
     }
     await expect(page.locator('.notice')).toHaveCount(0)
+  })
+
+  test('plays files it is opened with, running or not, and leaves the library as it was', async ({ running, sandbox }) => {
+    const outside = (name: string) =>
+      path.join(FORMATS, name)
+    const title = (page: Page) =>
+      page.locator('.player-overlay .player-info')
+
+    await openWith(sandbox, outside('flac.flac'), outside('vorbis.ogg'))
+    await expect(title(running.page)).toContainText('flac')
+    await expect.poll(async () =>
+      await position(running.page)).toBeGreaterThan(0.1)
+
+    const { app, page } = await running.restart(outside('opus.opus'))
+    await expect(title(page)).toContainText('opus')
+    await expect.poll(async () =>
+      await position(page)).toBeGreaterThan(0.1)
+    await expect(page.locator('.track-row')).toHaveCount(5)
+    await app.close()
   })
 
   test('says so when a file is not what it claims to be', async ({ running: { page }, sandbox }) => {

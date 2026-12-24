@@ -335,6 +335,13 @@ The workers that listen to a whole file (`createAudioTask`) decode with WebCodec
 knows less than `<audio>` does; what it refuses is decoded by `decodeAudioData` on the
 page and handed over.
 
+### Files From Outside
+
+A file opened with the app (`main/opened-files`: file manager, dock, command line) or
+dropped on the window plays without joining the library. `openPaths` describes it and
+stores nothing: its id is its path like any other's, its `artId` starts with `LOOSE_ART`,
+and the track menu offers only what does not need a row. A dropped *folder* does join.
+
 ### Media Keys
 
 There is **no media-key or MPRIS code**. `useMediaSession` drives

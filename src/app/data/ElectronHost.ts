@@ -14,6 +14,9 @@ export class ElectronHost implements HostBridge {
   readonly pathOf = (file: File): string =>
     this.ipc.pathOf(file)
 
+  readonly onFilesOpened = (listener: (paths: readonly string[]) => void): () => void =>
+    this.ipc.onFilesOpened(listener)
+
   constructor (ipc: ElectronAPI | undefined = window.electronAPI) {
     if (!ipc)
       throw new Error('ElectronHost needs the Electron preload bridge')
