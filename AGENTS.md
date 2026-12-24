@@ -479,7 +479,9 @@ custom properties or `data-*` attributes on `document.documentElement`:
 A push to `main` runs `.github/workflows/release.yml`: the reusable `checks.yml`
 (lint, types, unit, end to end), then all four platforms, each of which **starts its
 own packaged app, scans a folder and plays from it** before anything is published to
-the rolling `latest` release. A `v*` tag does the same and publishes a version.
+the rolling `latest` release. A `v*` tag does the same and publishes a version. The tag
+*is* the version: it is written into `package.json` before anything is built. On `main`
+that file names the version being worked towards.
 Pull requests get `ci.yml`, which is the same checks and the Linux installers.
 
 Nothing in the dependency tree is native, on purpose. Keep it that way: SQLite is

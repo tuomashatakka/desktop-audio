@@ -1,7 +1,7 @@
 {
   "name": "desktop-audio",
   "productName": "desktop-audio",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Music player for macOS, Linux and Windows — library, DSP chain and harmony analysis",
   "main": ".vite/build/main.cjs",
   "private": true,

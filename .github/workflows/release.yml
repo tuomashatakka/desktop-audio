@@ -45,6 +45,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
+      # The app, its file names and its package metadata all go by package.json.
+      # Left to memory, v1.1.1 was published calling itself 1.1.0.
+      - name: Take the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not a version: expected v1.2.3 or v1.2.3-beta.1"
+            exit 1
+          fi
+          bun pm pkg set version="$version"
+
       # MakerRpm needs rpmbuild, MakerDeb needs dpkg and fakeroot.
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
@@ -223,6 +236,15 @@ jobs:
           git tag -f latest
           git push -f origin latest
 
+      - name: Write the release notes
+        run: |
+          if [[ "$IS_TAG" != true ]]; then
+            printf 'Rolling build from `main` @ %s. Overwritten on every push.\n\n' "$GITHUB_SHA" > notes.md
+          fi
+          cat .github/install-notes.md >> notes.md
+        env:
+          IS_TAG: ${{ steps.version.outputs.IS_TAG }}
+
       # softprops adds files but never removes stale ones from a previous
       # rolling build, so old SHAs would pile up on the `latest` release.
       - name: Clear stale assets from rolling release
@@ -245,10 +267,7 @@ jobs:
             ${{ steps.version.outputs.IS_TAG == 'true'
               && format('Desktop Audio {0}', steps.version.outputs.VERSION)
               || format('Latest build ({0})', steps.version.outputs.VERSION) }}
-          body: >-
-            ${{ steps.version.outputs.IS_TAG == 'true'
-              && ''
-              || format('Rolling build from `main` @ {0}. Overwritten on every push.', github.sha) }}
+          body_path: notes.md
           draft: false
           prerelease: ${{ steps.version.outputs.IS_TAG == 'false' || contains(github.ref, 'beta') || contains(github.ref, 'alpha') }}
           generate_release_notes: ${{ steps.version.outputs.IS_TAG == 'true' }}
