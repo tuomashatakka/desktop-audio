@@ -849,7 +849,9 @@ async function reasonFor ({ path }: Track, error: unknown, url: string | null): 
     const { ok, body } = await fetch(url ?? '', { headers: { Range: 'bytes=0-0' }})
     await body?.cancel()
     if (ok)
-      return `its format is not one this app can play${needsFfmpeg(path) ? ' without ffmpeg installed' : ''}`
+      return needsFfmpeg(path)
+        ? 'that takes ffmpeg, which is not installed or could not read it'
+        : 'its format is not one this app can play'
   }
   catch {
     // Nothing there to answer.

@@ -8,7 +8,7 @@ import { open } from 'node:fs/promises'
 import { openAsWav } from '../shared/as-wav'
 import type { RandomAccess } from '../shared/as-wav'
 import { needsFfmpeg } from '../shared/audio-files'
-import { decodeExternally } from './external-decoder'
+import { decodeExternally, stopDecoding } from './external-decoder'
 import { accessTo } from './file-access'
 import { serve, Transfer } from './rpc'
 
@@ -30,8 +30,10 @@ interface ReadRequest {
 }
 
 async function decode (filePath: string): Promise<OpenFile | null> {
-  if (needsFfmpeg(filePath))
-    return { wav: await accessTo(await decodeExternally(filePath)), close: async () => {} }
+  if (needsFfmpeg(filePath)) {
+    const { handle, release } = await decodeExternally(filePath)
+    return { wav: await accessTo(handle), close: release }
+  }
 
   const handle = await open(filePath)
   const close  = async () =>
@@ -76,4 +78,6 @@ serve({
     files.delete(id)
     await file?.close()
   },
+
+  stop: stopDecoding,
 })

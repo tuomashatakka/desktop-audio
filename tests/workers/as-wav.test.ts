@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mayNeedWav, openAsWav } from '../../src/shared/as-wav'
 import type { RandomAccess } from '../../src/shared/as-wav'
 import { makeAiff, toneWav } from '../helpers/audioFiles'
@@ -174,6 +174,55 @@ describe('the worker', () => {
       const read = await call<Uint8Array>('read', { id: two.id, position: 0, length: two.size })
       expect(Buffer.from(read)).toEqual(toneWav(0.1))
       expect(await runs()).toBe(1)
+    })
+
+    const songs = async (count: number) =>
+      await Promise.all(Array.from({ length: count }, async (_, i) => {
+        const song = path.join(folder, `${i}.wma`)
+        await writeFile(song, `song ${i}`)
+        return song
+      }))
+
+    it('keeps what is being read, however many others are asked for meanwhile', async () => {
+      await install()
+
+      const { call }           = await loadWorker('wav-worker', {})
+      const [ first, ...rest ] = await songs(10)
+      const playing            = await call<{ id: number; size: number }>('open', first)
+      for (const song of rest)
+        await call('close', (await call<{ id: number }>('open', song)).id)
+
+      const read = await call<Uint8Array>('read', { id: playing.id, position: 0, length: playing.size })
+      expect(Buffer.from(read)).toEqual(toneWav(0.1))
+      await call('close', playing.id)
+
+      // One that was let go of long ago is simply decoded once more.
+      expect(await runs()).toBe(10)
+      await call('open', rest[0])
+      expect(await runs()).toBe(11)
+    })
+
+    it('survives any number of files that it cannot decode', async () => {
+      await writeFile(path.join(folder, 'ffmpeg'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+
+      const { call } = await loadWorker('wav-worker', {})
+      const opened   = await Promise.all((await songs(12)).map(async song =>
+        await call('open', song)))
+      expect(opened).toEqual(Array.from({ length: 12 }, () =>
+        null))
+    })
+
+    it('stops with the app, and takes along what it was at', async () => {
+      await writeFile(path.join(folder, 'ffmpeg'), `#!/bin/sh\nfor output; do :; done\necho "$output" > '${folder}/output'\necho half > "$output"\nexec /bin/sleep 30\n`, { mode: 0o755 })
+
+      const { call } = await loadWorker('wav-worker', {})
+      const opening  = call('open', path.join(folder, 'song.wma'))
+      const output   = await vi.waitFor(async () =>
+        (await readFile(path.join(folder, 'output'), 'utf8')).trim() || Promise.reject(new Error('not yet')))
+
+      await call('stop')
+      expect(await opening).toBeNull()
+      await expect(readFile(output)).rejects.toThrow()
     })
 
     it('does without when it is not there, until it is', async () => {

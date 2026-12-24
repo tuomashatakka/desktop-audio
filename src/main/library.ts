@@ -157,9 +157,9 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
           : reader.call<Artwork | null>('artwork', artId),
     },
     close: async () => {
-      // Reading can be dropped; what is being written cannot. The analyzer is a
-      // process of its own, which outlives a worker that is merely terminated.
-      await Promise.all([ scanner.terminate(), reader.terminate(), wav.terminate(), analysis.finish('stop'), writer.finish() ])
+      // Reading can be dropped; what is being written cannot. The analyzer and ffmpeg are
+      // processes of their own, which outlive a worker that is merely terminated.
+      await Promise.all([ scanner.terminate(), reader.terminate(), wav.finish('stop'), analysis.finish('stop'), writer.finish() ])
     },
   }
 }
