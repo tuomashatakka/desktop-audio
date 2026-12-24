@@ -237,16 +237,18 @@ function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
   const [ cover, setCover ]   = useState<File | null | undefined>(undefined)
   const [ saving, setSaving ] = useState(false)
 
+  /**
+   * Back to what it was is not an edit. For a field the tracks disagree on that
+   * means empty: typing into one and thinking better of it must not blank it on
+   * every track.
+   */
   const setField = (field: TagField, value: string) =>
-    setEdits(current =>
-      ({ ...current, [field]: value }))
+    setEdits(({ [field]: _, ...others }) =>
+      value === (sharedValue(tracks, field) ?? '') ? others : { ...others, [field]: value })
 
   const patch = useMemo<TrackPatch>(() =>
-    Object.fromEntries((Object.entries(edits) as [TagField, string][])
-      .filter(([ field, value ]) =>
-        value !== sharedValue(tracks, field))
-      .map(([ field, value ]) =>
-        [ field, parseField(field, value) ])), [ edits, tracks ])
+    Object.fromEntries((Object.entries(edits) as [TagField, string][]).map(([ field, value ]) =>
+      [ field, parseField(field, value) ])), [ edits ])
   const isPatched = Object.keys(patch).length > 0
 
   const save = async () => {
