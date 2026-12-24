@@ -60,8 +60,13 @@ export function runNow<T> (steps: Steps<T>): T {
   }
 }
 
-/** Never holds the thread for much longer than a slice; rejects once aborted. */
+/**
+ * Never holds the thread for much longer than a slice; rejects once aborted. Not even
+ * the first slice is on whoever asks, which is usually a render with work of its own.
+ */
 export async function runInSlices<T> (steps: Steps<T>, signal?: AbortSignal): Promise<T> {
+  await yieldToPage()
+
   let sliceEnd = performance.now() + SLICE_MS
 
   for (;;) {

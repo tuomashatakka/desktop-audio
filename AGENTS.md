@@ -89,7 +89,9 @@ as the worker is heard from, so a handler that takes long has to `emit` on its w
 
 One edit is one request, however many tracks it is of: `updateTracks` and `setArtwork`
 take ids. A message per track froze the page for a large selection, and sent a cover
-across as many times as there were tracks to put it on.
+across as many times as there were tracks to put it on. Only past some thousands is it
+split (`inPortions`), and then all of them are sent before any is answered: what has not
+been sent when the window closes is lost.
 
 Bytes never cross the bridge. Audio and covers are `media://track/<path>` and
 `media://artwork/<hash>` (`src/main/media-protocol.ts`), so `<audio>` and `<img>`
@@ -105,9 +107,9 @@ stream them, and Chromium decodes images off-thread.
   section with an inset, never a transform: sticky headings go by layout.
 - **Sliced** — a pass over the whole library is written once, as a generator that
   yields every so often (`Steps` in `utils/schedule`), and the caller decides:
-  `runNow` up to `SMALL` items, `runInSlices` beyond. `useArranged` is that for the
-  lists, with `createLatest` for one that keeps changing. Never write a second,
-  unbroken version. `LibraryStore` publishes at most every 250 ms, in a transition.
+  `runNow` up to `SMALL` items, `runInSlices` beyond. In a component that is `useSteps`
+  (`useArranged` for the lists, the tag editor for a selection), with the last result
+  on screen meanwhile. Never write a second, unbroken version. `LibraryStore` publishes at most every 250 ms, in a transition.
 - **Elsewhere** — decoding, waveforms and analysis run in Web Workers called through
   `createTaskClient`.
 
@@ -313,7 +315,11 @@ repeats and "previous" goes back to what was heard.
 What the media elements report is the truth. `isPlaying` flips optimistically and
 their own events correct it; a load that resolves after a newer one was asked for
 discards itself. A track that will not play is reported and skipped; after five in a row
-the engine stops, because by then it is the drive that is gone and not the tracks.
+the engine stops, because by then it is the drive that is gone and not the tracks. One that
+was only restored from the last session fails without a word: nobody has asked for it yet.
+
+The first `AudioContext` blocks the page while the system opens its sound device, so
+`prepare` has an `<audio>` element wake that up first, once the app is idle.
 
 Speed and the A–B loop (`setRate`, `markLoop`) are the engine's too, because both change
 when a track ends. Everything it times is in seconds of clock: divide by `rate`.

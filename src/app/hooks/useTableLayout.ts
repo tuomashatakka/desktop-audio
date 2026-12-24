@@ -8,16 +8,17 @@ import { useCallback, useMemo, useState } from 'react'
 import { rowDensityOf, useUI } from '../contexts'
 import type { Grouping, RowDensity, Track } from '../contexts'
 import type { GroupBlock } from '../utils/grouping'
-import { layoutTracks } from '../utils/trackLayout'
+import { lastAtOrAbove, layoutTracks } from '../utils/trackLayout'
 import type { LayoutMetrics, TrackLayout } from '../utils/trackLayout'
 import { useArranged } from './useArranged'
+import type { Arrangement } from './useArranged'
 import { TITLE_ORDER, useSortOrder } from './useSortOrder'
 
 
 const ROW_HEIGHTS: Readonly<Record<RowDensity, number>> = { compact: 28, normal: 40, relaxed: 64 }
 
-/** One array, or everything that follows from it would be worked out on every render. */
-const NO_GROUPS: readonly GroupBlock[] = []
+/** One object, or everything that follows from it would be worked out on every render. */
+const NOTHING_YET: Omit<Arrangement, 'grouping'> = { groups: [], tracks: [], starts: [], indexOf: new Map() }
 
 /** Heading heights per grouping; `.track-group-heading` fills whichever it gets. */
 const GROUP_METRICS: Readonly<Record<Grouping, Omit<LayoutMetrics, 'rowHeight'>>> = {
@@ -36,22 +37,41 @@ interface RowPlace {
 
 export type TableLayout = ReturnType<typeof useTableLayout>
 
-/** Every showing track in order, and where to find each. */
-function usePlaces (groups: readonly GroupBlock[], collapsed: ReadonlySet<string>) {
+/**
+ * Every showing track in order, and where to find each. Folding a group hides rows and
+ * moves the ones after it, which is arithmetic: there may be too many to list again.
+ */
+function usePlaces ({ groups, tracks, starts, indexOf }: Arrangement, collapsed: ReadonlySet<string>) {
   return useMemo(() => {
-    const visible: Track[] = []
-    const places           = new Map<string, RowPlace>()
+    const isShowing = ({ key }: GroupBlock) =>
+      !collapsed.has(key)
 
-    for (const [ section, group ] of groups.entries()) {
-      if (collapsed.has(group.key))
-        continue
-      for (const [ row, track ] of group.tracks.entries()) {
-        places.set(track.id, { section, row, index: visible.length })
-        visible.push(track)
-      }
+    let hidden         = 0
+    const hiddenBefore = groups.map(group => {
+      const before = hidden
+      hidden      += isShowing(group) ? 0 : group.tracks.length
+      return before
+    })
+
+    const placeOf = (trackId: string): RowPlace | undefined => {
+      const index = indexOf.get(trackId)
+      if (index === undefined)
+        return undefined
+
+      const section = lastAtOrAbove(starts, index)
+      return isShowing(groups[section]!)
+        ? { section, row: index - starts[section]!, index: index - hiddenBefore[section]! }
+        : undefined
     }
-    return { visible, places }
-  }, [ groups, collapsed ])
+
+    return {
+      placeOf,
+      visible: hidden === 0
+        ? tracks
+        : groups.filter(isShowing).flatMap(group =>
+          group.tracks),
+    }
+  }, [ groups, tracks, starts, indexOf, collapsed ])
 }
 
 /** Groups the user has closed. Closed rather than open, so new ones start open. */
@@ -97,9 +117,10 @@ export function useTableLayout (tracks: readonly Track[], naturalOrder: string |
   })
 
   const arrangement                = useArranged(tracks, order, wanted)
-  const { grouping, groups }       = arrangement ?? { grouping: wanted, groups: NO_GROUPS }
+  const shown                      = arrangement ?? { grouping: wanted, ...NOTHING_YET }
+  const { grouping, groups }       = shown
   const [ collapsed, toggleGroup ] = useCollapsed(groups)
-  const { visible, places }        = usePlaces(groups, collapsed)
+  const { visible, placeOf }       = usePlaces(shown, collapsed)
 
   const metrics = useMemo<LayoutMetrics>(() =>
     ({ ...GROUP_METRICS[grouping], rowHeight: ROW_HEIGHTS[rowDensity] }), [ grouping, rowDensity ])
@@ -107,5 +128,5 @@ export function useTableLayout (tracks: readonly Track[], naturalOrder: string |
     layoutTracks(groups.map(group =>
       ({ rows: group.tracks.length, collapsed: collapsed.has(group.key) })), metrics), [ groups, collapsed, metrics ])
 
-  return { isReady: arrangement !== null, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout }
+  return { isReady: arrangement !== null, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout }
 }

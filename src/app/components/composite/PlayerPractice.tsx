@@ -5,13 +5,17 @@ import { formatTime } from '../../utils/time'
 import { Button } from '../atomic/Button'
 
 
-/** What the button shows, and what pressing it does next. */
-type LoopTextReturnType = { readonly shown: string; readonly action: string }
+interface LoopText {
+  readonly shown: string
+
+  /** What pressing the button does next. */
+  readonly action: string
+}
 
 const percent = (rate: number): string =>
   `${Math.round(rate * 100)}%`
 
-function loopText (loop: Loop | null): LoopTextReturnType {
+function loopText (loop: Loop | null): LoopText {
   if (!loop)
     return { shown: 'A–B', action: 'Start a loop here' }
   if (loop.end === null)

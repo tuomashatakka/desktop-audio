@@ -82,6 +82,7 @@ describe('IpcDataSource', () => {
     const image       = new Blob([], { type: 'image/png' })
     image.arrayBuffer = async () =>
       Uint8Array.from([ 1, 2 ]).buffer
+    vi.mocked(ipc.setArtwork).mockResolvedValue({ artId: 'x', problem: null })
     await source.setArtwork([ 'a', 'b' ], image)
     await source.setArtwork([ 'a' ], null)
 
@@ -89,6 +90,32 @@ describe('IpcDataSource', () => {
       [[ 'a', 'b' ], { mime: 'image/png', data: Uint8Array.from([ 1, 2 ]) }, false ],
       [[ 'a' ], null, false ],
     ])
+  })
+
+  // The app may be closed right after, and what has not been sent by then is lost.
+  it('sends an edit of very many tracks in portions, without waiting in between', async () => {
+    const { ipc } = fakeBridge()
+    const ids     = Array.from({ length: 12_000 }, (_, i) =>
+      `${i}`)
+    let release    = () => {}
+    const answered = new Promise<void>(resolve => {
+      release = resolve
+    })
+    vi.mocked(ipc.updateTracks).mockRejectedValueOnce(new Error('read-only'))
+      .mockReturnValue(answered)
+
+    const settled = vi.fn()
+    const edit    = new IpcDataSource(ipc).updateTracks(ids, { genre: 'All' })
+      .finally(settled)
+    edit.catch(() => {})
+    await vi.waitFor(() =>
+      expect(ipc.updateTracks).toHaveBeenCalledTimes(3))
+
+    expect(vi.mocked(ipc.updateTracks).mock.calls.flatMap(([ portion ]) =>
+      portion)).toEqual(ids)
+    expect(settled).not.toHaveBeenCalled()
+    release()
+    await expect(edit).rejects.toThrow('read-only')
   })
 
   /* Bytes can arrive as a view at any offset, and a Float32Array cannot. */

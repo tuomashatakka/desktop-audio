@@ -25,6 +25,7 @@ import { useLatestHandlers } from '../../hooks/useLatestHandlers'
 import { useRowDrop } from '../../hooks/useRowDrop'
 import { useRowSelection } from '../../hooks/useRowSelection'
 import { useTableLayout } from '../../hooks/useTableLayout'
+import type { TableLayout } from '../../hooks/useTableLayout'
 import { useTableScroll } from '../../hooks/useTableScroll'
 import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
@@ -88,9 +89,9 @@ interface TrackTableProps {
 }
 
 /** The one row Tab reaches: the focused one, else the playing one, else the first. */
-function tabStopOf (visible: readonly Track[], places: ReadonlyMap<string, unknown>, ...wanted: readonly (string | null | undefined)[]): string | undefined {
+function tabStopOf ({ visible, placeOf }: TableLayout, ...wanted: readonly (string | null | undefined)[]): string | undefined {
   return wanted.find(id =>
-    id && places.has(id)) ?? visible[0]?.id
+    id && placeOf(id)) ?? visible[0]?.id
 }
 
 function Table ({
@@ -114,8 +115,8 @@ function Table ({
 
   const table = useTableLayout(tracks, naturalOrder)
 
-  const { isReady, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout } = table
-  const { scrollRef, headRef, bodyRef, from, to, reveal }                                                                      = useTableScroll(table, JSON.stringify([ query, sort ]))
+  const { isReady, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout } = table
+  const { scrollRef, headRef, bodyRef, from, to, reveal }                                                                       = useTableScroll(table, JSON.stringify([ query, sort ]))
 
   const selection                             = useRowSelection()
   const [ menu, setMenu ]                     = useState<ColumnMenuTarget | null>(null)
@@ -126,7 +127,7 @@ function Table ({
     visible.map(track =>
       track.id), [ visible ])
 
-  const tabStopId = tabStopOf(visible, places, focusedId, currentTrack?.id)
+  const tabStopId = tabStopOf(table, focusedId, currentTrack?.id)
 
   /** Rows skeletons stand in for: ones on their way, never ones there are. */
   const showSkeleton = !isReady || isLoading && tracks.length === 0
@@ -156,12 +157,12 @@ function Table ({
   const play = (track: Track) => {
     selection.replace([ track.id ])
     setSelectedFolder(null)
-    onPlay(visible, places.get(track.id)?.index ?? 0)
+    onPlay(visible, placeOf(track.id)?.index ?? 0)
   }
 
   /** Left and Right mirror the sidebar tree: into the group, or out to its heading. */
   const closeGroupOf = (track: Track) => {
-    const place = places.get(track.id)
+    const place = placeOf(track.id)
     const group = place && groups[place.section]
     if (!group || grouping === 'none')
       return
@@ -172,7 +173,7 @@ function Table ({
   }
 
   const handleRowKey = (track: Track, event: KeyboardEvent) => {
-    const index = places.get(track.id)?.index ?? 0
+    const index = placeOf(track.id)?.index ?? 0
     const page  = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 0) / metrics.rowHeight) - 2)
 
     const actions: Readonly<Record<string, () => void>> = {
@@ -290,7 +291,7 @@ function Table ({
     tabStopId,
     isSelected:  selection.isSelected,
     ariaIndexOf: trackId =>
-      (places.get(trackId)?.index ?? 0) + ARIA_FIRST_ROW,
+      (placeOf(trackId)?.index ?? 0) + ARIA_FIRST_ROW,
   }
 
   return <section

@@ -36,6 +36,8 @@ const CAPTION_HEIGHT = 52
 
 const GAP = 8
 
+const NOTHING: Pick<Arrangement, 'grouping' | 'groups' | 'tracks' | 'indexOf'> = { grouping: 'none', groups: [], tracks: [], indexOf: new Map() }
+
 interface LibraryGridProps {
   readonly tracks: readonly Track[]
 
@@ -74,21 +76,19 @@ interface GridCardProps extends Pick<LibraryGridProps, 'onPlay' | 'onContextMenu
 
 /** The cards of an arrangement, without making any of them yet. */
 function cardsOf (arrangement: Arrangement | null) {
-  const { grouping, groups } = arrangement ?? { grouping: 'none', groups: []}
-  const sorted               = groups[0]?.tracks ?? []
+  const { grouping, groups, tracks, indexOf } = arrangement ?? NOTHING
 
   return grouping === 'none'
     ? {
-      sorted,
-      count:  sorted.length,
+      sorted: tracks,
+      count:  tracks.length,
       cardAt: (index: number) =>
-        trackCard(sorted[index]!),
+        trackCard(tracks[index]!),
       indexOf: (key: string) =>
-        sorted.findIndex(({ id }) =>
-          id === key),
+        indexOf.get(key) ?? -1,
     }
     : {
-      sorted,
+      sorted: tracks,
       count:  groups.length,
       cardAt: (index: number) =>
         bucketCard(groups[index]!, grouping),

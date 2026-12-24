@@ -142,6 +142,19 @@ describe('changes', () => {
     expect(elsewhere.data.forgetTracks).not.toHaveBeenCalled()
   })
 
+  it('gets through an edit of very many tracks as well', async () => {
+    const { data, store } = setUp()
+    const many            = Array.from({ length: 5000 }, (_, i) =>
+      at(`/music/${i}.mp3`))
+    data.emit({ type: 'hydrate-batch', tracks: many })
+    data.emit({ type: 'hydrate-done' })
+
+    vi.useRealTimers()
+    await store.updateTracks(idsOf(many), { genre: 'All' })
+    expect(new Set(store.getSnapshot().tracks.map(({ genre }) =>
+      genre))).toEqual(new Set([ 'All' ]))
+  })
+
   it('shows an edit at once and rejects if it could not be stored', async () => {
     const { data, store } = loaded()
     vi.mocked(data.updateTracks).mockRejectedValueOnce(new Error('read-only'))

@@ -105,4 +105,15 @@ describe('editing several at once', () => {
 
     expect(data.updateTracks).toHaveBeenCalledExactlyOnceWith([ ONE.id, TWO.id ], { album: 'Other' }, false)
   })
+
+  it('does the same for more than can be looked through at once', async () => {
+    const many = Array.from({ length: 3000 }, (_, i) =>
+      makeTrack({ id: `/music/${i}.mp3`, title: `${i}`, album: 'Same' }))
+    const data = await openEditor(many)
+
+    expect(await screen.findByRole('textbox', { name: 'Album' })).toHaveValue('Same')
+    type('Genre', 'All')
+    await save()
+    expect(data.updateTracks).toHaveBeenCalledExactlyOnceWith(idsOf(many), { genre: 'All' }, false)
+  })
 })

@@ -18,10 +18,13 @@ import { useLibrary, useSettings, useUI } from '../contexts'
 import type { Track } from '../contexts'
 import { useData } from '../data'
 import { useArtwork } from '../hooks/useArtwork'
+import { useSteps } from '../hooks/useSteps'
 import { notify } from '../services/notices'
 import { EXTENDED_TAG_FIELDS, PRIMARY_TAG_FIELDS } from '../services/types'
 import type { TagField, TrackPatch } from '../services/types'
 import { Button, Icon, Input, Rating } from '../components/atomic'
+import { STEP } from '../utils/schedule'
+import type { Steps } from '../utils/schedule'
 import { formatTime, isoDuration } from '../utils/time'
 
 
@@ -89,17 +92,57 @@ interface ArtworkFieldProps {
 interface FileInfoProps { readonly track: Track }
 
 interface TagEditorFormProps {
-  readonly tracks:  readonly Track[]
+  readonly edited:  Edited
   readonly onClose: () => void
 }
 
+interface Selected {
+  readonly ids: readonly string[]
+
+  /** `null` until the tracks have been read. */
+  readonly trackById: ReadonlyMap<string, Track> | null
+}
+
+/** The tracks being edited, and what they have in common. */
+interface Edited {
+  readonly ids:    readonly string[]
+  readonly tracks: readonly Track[]
+  readonly shared: ReadonlyMap<TagField, string | null>
+  readonly artId?: string
+}
+
 /** What several tracks agree on for a field; `null` when they do not. */
-function sharedValue (tracks: readonly Track[], field: TagField): string | null {
+function* sharedSteps (tracks: readonly Track[], field: TagField | 'artId'): Steps<string | null> {
   const value = String(tracks[0]?.[field] ?? '')
-  return tracks.every(track =>
-    String(track[field] ?? '') === value)
-    ? value
-    : null
+
+  for (const [ i, track ] of tracks.entries()) {
+    if (String(track[field] ?? '') !== value)
+      return null
+    if (i % STEP === 0)
+      yield
+  }
+  return value
+}
+
+/** Looks up everything about the tracks there is to show, once: they may be a whole library. */
+function* editedSteps ({ ids, trackById }: Selected): Steps<Edited | null> {
+  if (!trackById)
+    return null
+
+  const tracks: Track[] = []
+  for (const [ i, id ] of ids.entries()) {
+    const track = trackById.get(id)
+    if (track)
+      tracks.push(track)
+    if (i % STEP === 0)
+      yield
+  }
+
+  const shared = new Map<TagField, string | null>()
+  for (const field of Object.keys(FIELD_META) as TagField[])
+    shared.set(field, yield* sharedSteps(tracks, field))
+
+  return { ids, tracks, shared, artId: (yield* sharedSteps(tracks, 'artId')) || undefined }
 }
 
 /** Empty string means "no tag", not "the number zero" — hence the blank check. */
@@ -231,7 +274,7 @@ function FileInfo ({ track }: FileInfoProps) {
 }
 
 /** What has been typed and picked so far, and how to keep it. */
-function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
+function useTagEdits ({ tracks, shared }: Edited, onSaved: () => void) {
   const { updateTracks, setArtwork } = useLibrary()
   const { writeTagsToFiles }         = useSettings()
   const [ edits, setEdits ]          = useState<Edits>({})
@@ -239,12 +282,6 @@ function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
   /** `undefined` until the cover is touched; `null` to remove it. */
   const [ cover, setCover ]   = useState<File | null | undefined>(undefined)
   const [ saving, setSaving ] = useState(false)
-
-  // Looked up once: there may be a whole library of them, and every key pressed
-  // in a field renders all of the fields.
-  const shared = useMemo(() =>
-    new Map([ ...Object.keys(FIELD_META) as TagField[] ].map(field =>
-      [ field, sharedValue(tracks, field) ])), [ tracks ])
 
   /**
    * Back to what it was is not an edit. For a field the tracks disagree on that
@@ -294,23 +331,21 @@ function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
 }
 
 /** The cover the tracks have in common, or the one picked to replace it. */
-function useEditedCover (tracks: readonly Track[], cover: File | null | undefined): string | undefined {
-  const [ first ] = tracks
-  const isShared  = tracks.every(track =>
-    track.artId === first?.artId)
-  const stored = useArtwork(isShared ? first?.artId : undefined)
+function useEditedCover (artId: string | undefined, cover: File | null | undefined): string | undefined {
+  const stored = useArtwork(artId)
   const picked = useObjectUrl(cover ?? null)
 
   return cover === null ? undefined : picked ?? stored
 }
 
-function TagEditorForm ({ tracks, onClose }: TagEditorFormProps) {
+function TagEditorForm ({ edited, onClose }: TagEditorFormProps) {
+  const { tracks, artId }    = edited
   const { writeTagsToFiles } = useSettings()
   const [ first ]            = tracks
   const isBatch              = tracks.length > 1
 
-  const { valueOf, setField, cover, setCover, canSave, save } = useTagEdits(tracks, onClose)
-  const art                                                   = useEditedCover(tracks, cover)
+  const { valueOf, setField, cover, setCover, canSave, save } = useTagEdits(edited, onClose)
+  const art                                                   = useEditedCover(artId, cover)
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -378,7 +413,7 @@ function TagEditorForm ({ tracks, onClose }: TagEditorFormProps) {
 }
 
 /** The tracks being edited, with one alone read in full so its lyrics are there. */
-function useEditedTracks (): readonly Track[] | null {
+function useEdited (): Edited | null {
   const { editingTrackIds } = useUI()
   const { trackById }       = useLibrary()
   const data                = useData()
@@ -405,27 +440,30 @@ function useEditedTracks (): readonly Track[] | null {
     // to the library meanwhile may change what is under the user's cursor.
   }, [ data, onlyId ])
 
-  return useMemo(() => {
-    if (onlyId)
-      return full?.id === onlyId ? [ full ] : null
+  const input = useMemo<Selected>(() =>
+    ({
+      ids:       editingTrackIds,
+      trackById: onlyId
+        ? full?.id === onlyId ? new Map([[ onlyId, full ]]) : null
+        : trackById,
+    }), [ onlyId, full, editingTrackIds, trackById ])
+  const edited = useSteps(editedSteps, { input, size: editingTrackIds.length, kind: '' })
 
-    return editingTrackIds.map(id =>
-      trackById.get(id)).filter(track =>
-      track !== undefined)
-  }, [ onlyId, full, editingTrackIds, trackById ])
+  // What is still there may be from the last time.
+  return edited?.ids === editingTrackIds ? edited : null
 }
 
 export function TagEditorView () {
   const { closeOverlay } = useUI()
-  const tracks           = useEditedTracks()
+  const edited           = useEdited()
 
-  if (tracks === null)
+  if (edited === null)
     return <article className='tag-editor-view' aria-busy='true' />
 
-  if (tracks.length === 0)
+  if (edited.tracks.length === 0)
     return <article className='tag-editor-view empty-state'>
       <p>No track selected</p>
     </article>
 
-  return <TagEditorForm tracks={ tracks } onClose={ closeOverlay } />
+  return <TagEditorForm edited={ edited } onClose={ closeOverlay } />
 }

@@ -14,6 +14,10 @@ import type { PlaylistFolder, PlaylistIcon, StoredPlaylist } from './types'
 
 
 /** What is persisted between sessions. */
+interface Identified {
+  readonly id: string
+}
+
 export interface PlaylistStore {
   readonly playlists: readonly StoredPlaylist[]
   readonly folders:   readonly PlaylistFolder[]
@@ -149,12 +153,10 @@ export const removeFolder = (id: string): PlaylistChange =>
  * and nothing else, so whatever happened in between stands.
  */
 export function undoRemoval (before: PlaylistStore, after: PlaylistStore): PlaylistChange {
-  type PropsType = { readonly id: string }
-
-  const missingFrom = (kept: readonly { readonly id: string }[]) => {
+  const missingFrom = (kept: readonly Identified[]) => {
     const ids = new Set(kept.map(({ id }) =>
       id))
-    return ({ id }: PropsType) =>
+    return ({ id }: Identified) =>
       !ids.has(id)
   }
   const folders   = before.folders.filter(missingFrom(after.folders))

@@ -15,7 +15,7 @@ import type { TableLayout } from './useTableLayout'
 export type RevealAt = 'nearest' | 'centre'
 
 /** @param contents What is listed, and in which order. A new one starts at the top. */
-export function useTableScroll ({ groups, places, layout, metrics }: TableLayout, contents: string) {
+export function useTableScroll ({ groups, placeOf, layout, metrics }: TableLayout, contents: string) {
   const { rowHeight, headingHeight } = metrics
 
   const scrollRef                 = useRef<HTMLDivElement>(null)
@@ -28,7 +28,7 @@ export function useTableScroll ({ groups, places, layout, metrics }: TableLayout
 
   /** Offset at which a row is the first one below everything that sticks. */
   const offsetOfRow = (trackId: string) => {
-    const place = places.get(trackId)
+    const place = placeOf(trackId)
     return place && layout.rowTop(place.section, place.row) - headingHeight - headHeight()
   }
 
@@ -54,7 +54,7 @@ export function useTableScroll ({ groups, places, layout, metrics }: TableLayout
 
   const reveal = useCallback((trackId: string, where: RevealAt = 'nearest') => {
     const scroller = scrollRef.current
-    const place    = places.get(trackId)
+    const place    = placeOf(trackId)
     if (!scroller || !place)
       return
 
@@ -65,7 +65,7 @@ export function useTableScroll ({ groups, places, layout, metrics }: TableLayout
     scroller.scrollTop = where === 'centre'
       ? (highest + top) / 2
       : Math.min(lowest, Math.max(highest, scroller.scrollTop))
-  }, [ places, layout, rowHeight, headingHeight ])
+  }, [ placeOf, layout, rowHeight, headingHeight ])
 
   return { scrollRef, headRef, bodyRef, from, to, reveal }
 }

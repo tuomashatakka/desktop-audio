@@ -45,7 +45,7 @@ export interface TrackLayout {
 }
 
 /** Index of the last element of ascending `tops` that is `<= position`. */
-function lastAtOrAbove (tops: Float64Array, position: number): number {
+export function lastAtOrAbove (tops: ArrayLike<number>, position: number): number {
   let low  = 0
   let high = tops.length - 1
 

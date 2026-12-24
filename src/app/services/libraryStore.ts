@@ -8,7 +8,7 @@
  */
 import type { DataEvent, DataSource, Subscription } from '../data/DataSource'
 import { isWithinAny, removedRoots } from '../utils/paths'
-import { createLatest, createThrottle, runInSlices, runNow, SMALL } from '../utils/schedule'
+import { createLatest, createThrottle, runInSlices, runNow, SMALL, STEP } from '../utils/schedule'
 import type { Latest, Steps } from '../utils/schedule'
 import { folderTreeSteps, openFolders, revealFolder, toggleFolder } from './folderTree'
 import type { FolderNode, Track, TrackPatch } from './types'
@@ -93,17 +93,16 @@ export class LibraryStore {
       this.data.scan(this.roots)
   }
 
-  /** Edit tracks: on screen at once, on disk when the write lands. */
+  /** Edit tracks: on its way to the disk and on screen at once, and done when the write lands. */
   readonly updateTracks = async (trackIds: readonly string[], patch: TrackPatch, toFile = false): Promise<void> => {
-    this.change(trackIds, patch)
-    await this.data.updateTracks(trackIds, patch, toFile)
+    await Promise.all([ this.data.updateTracks(trackIds, patch, toFile), this.change(trackIds, patch) ])
   }
 
   /** Replace or clear the cover of tracks: on screen as soon as the library has it. */
   readonly setArtwork = async (trackIds: readonly string[], image: Blob | null, toFile = false): Promise<void> => {
     const { artId, problem } = await this.data.setArtwork(trackIds, image, toFile)
 
-    this.change(trackIds, { artId: artId ?? undefined })
+    await this.change(trackIds, { artId: artId ?? undefined })
     if (problem)
       throw new Error(problem)
   }
@@ -131,12 +130,23 @@ export class LibraryStore {
       listener()
   }
 
-  /** Apply `patch` to the tracks there are, and show it at once. */
-  private change (trackIds: readonly string[], patch: TrackPatch): void {
-    this.merge(trackIds.flatMap(id => {
+  private* changeSteps (trackIds: readonly string[], patch: TrackPatch): Steps<void> {
+    for (const [ i, id ] of trackIds.entries()) {
       const track = this.tracks.get(id)
-      return track ? [{ ...track, ...patch }] : []
-    }))
+      if (track)
+        this.tracks.set(id, { ...track, ...patch })
+      if (i % STEP === 0)
+        yield
+    }
+  }
+
+  /** Apply `patch` to the tracks there are, and show it: at once, unless they are very many. */
+  private async change (trackIds: readonly string[], patch: TrackPatch): Promise<void> {
+    const steps = this.changeSteps(trackIds, patch)
+    if (trackIds.length <= SMALL)
+      runNow(steps)
+    else
+      await runInSlices(steps)
     this.publisher.flush()
   }
 

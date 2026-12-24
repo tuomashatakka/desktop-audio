@@ -8,9 +8,15 @@
 import type { ElectronAPI } from '../../global'
 import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
+import { portionsOf } from '../utils/list'
 import { noop } from '../utils/noop'
+import { runInSlices } from '../utils/schedule'
+import type { Steps } from '../utils/schedule'
 import type { DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform } from './DataSource'
 
+
+/** One message may name this many tracks; more of them take long enough to pass on to be felt. */
+const IDS_AT_ONCE = 5000
 
 /** Files to know about before the first can be played, and then at a time. */
 const FIRST_FILES = 8
@@ -43,8 +49,8 @@ export class IpcDataSource implements DataSource {
   }
 
   async forgetTracks (trackIds: readonly string[]): Promise<void> {
-    if (trackIds.length > 0)
-      await this.ipc.forgetTracks(trackIds)
+    await inPortions(trackIds, async ids =>
+      await this.ipc.forgetTracks(ids))
   }
 
   subscribe (listener: DataListener): Subscription {
@@ -71,14 +77,20 @@ export class IpcDataSource implements DataSource {
   }
 
   async updateTracks (trackIds: readonly string[], patch: TrackPatch, toFile = false): Promise<void> {
-    await this.ipc.updateTracks(trackIds, patch, toFile)
+    await inPortions(trackIds, async ids =>
+      await this.ipc.updateTracks(ids, patch, toFile))
   }
 
   async setArtwork (trackIds: readonly string[], image: Blob | null, toFile = false): Promise<ArtworkOutcome> {
-    return await this.ipc.setArtwork(trackIds, image && {
-      mime: image.type,
-      data: new Uint8Array(await image.arrayBuffer()),
-    }, toFile)
+    const picture  = image && { mime: image.type, data: new Uint8Array(await image.arrayBuffer()) }
+    const outcomes = await inPortions(trackIds, async ids =>
+      await this.ipc.setArtwork(ids, picture, toFile))
+
+    return {
+      artId:   outcomes[0]?.artId ?? null,
+      problem: outcomes.find(({ problem }) =>
+        problem !== null)?.problem ?? null,
+    }
   }
 
   async readWaveform (trackId: string): Promise<StoredWaveform | null> {
@@ -100,4 +112,26 @@ export class IpcDataSource implements DataSource {
   async saveAnalysis (trackId: string, analysis: TrackAnalysis): Promise<void> {
     await this.ipc.saveAnalysis(trackId, analysis)
   }
+}
+
+/**
+ * Send a message for every so many ids. All of them are sent before any is answered:
+ * the app may be closed at any moment, and only what has been sent is safe by then.
+ */
+async function inPortions<T> (trackIds: readonly string[], send: (ids: readonly string[]) => Promise<T>): Promise<readonly T[]> {
+  const replies: Promise<T>[] = []
+
+  function* sendAll (): Steps<void> {
+    for (const ids of portionsOf(trackIds, IDS_AT_ONCE)) {
+      const reply = send(ids)
+      reply.catch(noop)
+      replies.push(reply)
+      yield
+    }
+  }
+
+  await runInSlices(sendAll())
+  // Whatever went wrong with some is no reason not to wait for the rest.
+  await Promise.allSettled(replies)
+  return await Promise.all(replies)
 }
