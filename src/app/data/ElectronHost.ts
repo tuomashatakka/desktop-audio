@@ -1,73 +1,46 @@
-// ElectronHost.ts - Electron host adapter (window controls, media keys, context menu)
-// Data methods removed - now in IpcDataSource
-
+import type { ElectronAPI } from '../../global'
 import type { HostBridge } from './HostBridge'
-import type { SerializableMenuItem, MediaState } from '../services/types'
-import { noop } from '../utils/noop'
 
 
+/** Electron host adapter: a thin pass-through onto the preload bridge. */
 export class ElectronHost implements HostBridge {
-  private readonly _ipc = window.electronAPI
+  private readonly ipc: ElectronAPI
+
+  readonly hasWindowControls = true
+
+  readonly revealFile = (path: string): void =>
+    this.ipc.revealFile(path)
+
+  readonly pathOf = (file: File): string =>
+    this.ipc.pathOf(file)
+
+  constructor (ipc: ElectronAPI | undefined = window.electronAPI) {
+    if (!ipc)
+      throw new Error('ElectronHost needs the Electron preload bridge')
+    this.ipc = ipc
+  }
 
   minimizeWindow (): void {
-    this._ipc?.minimizeWindow()
+    this.ipc.minimizeWindow()
   }
 
   maximizeWindow (): void {
-    this._ipc?.maximizeWindow()
+    this.ipc.maximizeWindow()
   }
 
   closeWindow (): void {
-    this._ipc?.closeWindow()
+    this.ipc.closeWindow()
   }
 
-  async isMaximized (): Promise<boolean> {
-    return (this._ipc?.isMaximized() as Promise<boolean>) ?? Promise.resolve(false)
-  }
-
-  /** Resizes the BrowserWindow content area via IPC. */
   setWindowSize (width: number, height: number): void {
-    this._ipc?.setWindowSize(width, height)
-  }
-
-  /** Subscribes to the OS play/pause media key; returns an unsubscribe. */
-  onMediaPlayPause (cb: () => void): () => void {
-    return this._ipc?.onMediaPlayPause(cb) ?? noop
-  }
-
-  onMediaNext (cb: () => void): () => void {
-    return this._ipc?.onMediaNext(cb) ?? noop
-  }
-
-  onMediaPrev (cb: () => void): () => void {
-    return this._ipc?.onMediaPrev(cb) ?? noop
-  }
-
-  showContextMenu (items: SerializableMenuItem[], x: number, y: number, w: number, h: number, theme?: string, accent?: string): void {
-    this._ipc?.showContextMenu(items, x, y, w, h, theme, accent)
-  }
-
-  hideContextMenu (): void {
-    this._ipc?.hideContextMenu()
-  }
-
-  onContextMenuAction (cb: (i: number) => void): () => void {
-    return this._ipc?.onContextMenuAction(cb) ?? noop
-  }
-
-  updateMediaState (s: MediaState): void {
-    this._ipc?.updateMediaState(s)
-  }
-
-  onMediaSeek (cb: (delta: number) => void): () => void {
-    return this._ipc?.onMediaSeek(cb) ?? noop
-  }
-
-  async selectDirectory (): Promise<string | null> {
-    return (this._ipc?.selectDirectory() as Promise<string | null>) ?? Promise.resolve(null)
+    this.ipc.setWindowSize(width, height)
   }
 
   async getMusicDir (): Promise<string | null> {
-    return (this._ipc?.getMusicDir() as Promise<string | null>) ?? Promise.resolve(null)
+    return await this.ipc.getMusicDir()
+  }
+
+  async getVersion (): Promise<string> {
+    return await this.ipc.getVersion()
   }
 }

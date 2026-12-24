@@ -105,20 +105,3 @@ export function createKeybindingStore (
     },
   }
 }
-
-export function localStorageAdapter (key: string): KeybindingStorage {
-  return {
-    read: () => {
-      try {
-        return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
-      }
-      catch {
-        return null
-      }
-    },
-    write: value => {
-      if (typeof localStorage !== 'undefined')
-        localStorage.setItem(key, value)
-    },
-  }
-}

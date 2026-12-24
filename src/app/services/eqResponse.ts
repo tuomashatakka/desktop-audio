@@ -19,6 +19,8 @@
 import { BAND_Q, EQ_BANDS } from './dspChain'
 
 
+const FLAT: Coefficients = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 }
+
 /** Biquad coefficients, already normalised by `a0`. */
 interface Coefficients {
   readonly b0: number
@@ -27,8 +29,6 @@ interface Coefficients {
   readonly a1: number
   readonly a2: number
 }
-
-const FLAT: Coefficients = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 }
 
 function peaking (w0: number, gainDb: number, q: number): Coefficients {
   const a     = 10 ** (gainDb / 40)

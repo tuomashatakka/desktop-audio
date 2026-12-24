@@ -1,50 +1,4 @@
 /**
- * The processing chain between the media source and the analyser.
- *
- * Three modules in series — 16-band graphic EQ, compressor, limiter — each
- * independently bypassable. No React: the chain owns Web Audio nodes and
- * nothing else, so it is testable without a renderer.
- *
- * **The graph is built once and never re-plumbed. Bypass is neutral
- * parameters, not disconnection**, which is the opposite of what it looks like
- * it should be:
- *
- * - A `peaking`/`lowshelf`/`highshelf` biquad at 0 dB is *exactly* unity — with
- *   `A = 10^(0/40) = 1` the RBJ numerator equals the denominator, so the filter
- *   passes every sample untouched. There is nothing to gain by removing it.
- * - A `DynamicsCompressorNode` at `ratio 1, threshold 0, knee 0` likewise
- *   reduces by 0 dB on every sample.
- * - And Chromium's compressor carries an unconditional ~6 ms pre-delay
- *   *whatever* its parameters are. Splicing one in or out therefore shifts the
- *   sample stream in time, which is a click no gain ramp can hide. Constant
- *   latency is inaudible; *changing* latency is not.
- *
- * So the two compressors cost ~12 ms of fixed latency, always. Nothing here is
- * lip-synced, and the alternative was audible.
- *
- * The UI works in dB and milliseconds throughout, because that is what the
- * labels say. `DynamicsCompressorNode` wants seconds, so {@link dspNodeValues}
- * is the single place the ÷1000 happens.
- *
- * Two limitations worth knowing before trusting this chain:
- *
- * - **The limiter is not a brickwall.** It is a fast, high-ratio compressor, so
- *   it has no true-peak detection and cannot guarantee a 0 dBFS ceiling. It is
- *   named for what it is for, not for what it is.
- * - **Volume is applied to the `<audio>` element, upstream of here**, so the
- *   compressor and limiter thresholds move relative to the programme material
- *   when the user changes volume. Fixing that means moving volume onto a
- *   `GainNode` after `output`, which is a change to the volume path.
- */
-
-/** One band: what the fader says, what the node gets, and how it filters. */
-export interface EqBand {
-  readonly label: string
-  readonly hz:    number
-  readonly type:  BiquadFilterType
-}
-
-/**
  * The sixteen bands, low to high.
  *
  * The fourteen peaking centres are the ISO 1/3-octave preferred series taken
@@ -116,6 +70,100 @@ const LIMITER_ATTACK = 0.001
  */
 const COMPRESSOR_KNEE = 6
 
+/** What each control accepts, in the units the UI shows. */
+export const DSP_RANGES = {
+  eqGain:              { min: -EQ_GAIN_LIMIT, max: EQ_GAIN_LIMIT, step: 0.5 },
+  compressorThreshold: { min: -60, max: 0, step: 0.5 },
+  compressorRatio:     { min: 1, max: 20, step: 0.1 },
+  compressorAttack:    { min: 1, max: 200, step: 1 },
+  compressorRelease:   { min: 10, max: 1000, step: 5 },
+  limiterThreshold:    { min: -24, max: 0, step: 0.5 },
+  limiterRelease:      { min: 10, max: 500, step: 5 },
+} as const
+
+/**
+ * Everything off and flat.
+ *
+ * All three modules default off, so a fresh install's chain is bit-exact unity
+ * and DSP is something you opt into.
+ */
+export const DEFAULT_DSP: DspSettings = {
+  eq: {
+    on:    false,
+    gains: EQ_BANDS.map(() =>
+      0),
+  },
+
+  compressor: {
+    on:        false,
+    threshold: -18,
+    ratio:     4,
+    attack:    10,
+    release:   200,
+  },
+
+  limiter: {
+    on:        false,
+    threshold: -1,
+    release:   100,
+  },
+}
+
+/** A module doing nothing at all: unity gain on every sample. */
+const NEUTRAL_DYNAMICS: DynamicsNodeValues = {
+  threshold: 0,
+  knee:      0,
+  ratio:     1,
+  attack:    0.003,
+  release:   0.25,
+}
+
+/**
+ * The processing chain between the media source and the analyser.
+ *
+ * Three modules in series — 16-band graphic EQ, compressor, limiter — each
+ * independently bypassable. No React: the chain owns Web Audio nodes and
+ * nothing else, so it is testable without a renderer.
+ *
+ * **The graph is built once and never re-plumbed. Bypass is neutral
+ * parameters, not disconnection**, which is the opposite of what it looks like
+ * it should be:
+ *
+ * - A `peaking`/`lowshelf`/`highshelf` biquad at 0 dB is *exactly* unity — with
+ *   `A = 10^(0/40) = 1` the RBJ numerator equals the denominator, so the filter
+ *   passes every sample untouched. There is nothing to gain by removing it.
+ * - A `DynamicsCompressorNode` at `ratio 1, threshold 0, knee 0` likewise
+ *   reduces by 0 dB on every sample.
+ * - And Chromium's compressor carries an unconditional ~6 ms pre-delay
+ *   *whatever* its parameters are. Splicing one in or out therefore shifts the
+ *   sample stream in time, which is a click no gain ramp can hide. Constant
+ *   latency is inaudible; *changing* latency is not.
+ *
+ * So the two compressors cost ~12 ms of fixed latency, always. Nothing here is
+ * lip-synced, and the alternative was audible.
+ *
+ * The UI works in dB and milliseconds throughout, because that is what the
+ * labels say. `DynamicsCompressorNode` wants seconds, so {@link dspNodeValues}
+ * is the single place the ÷1000 happens.
+ *
+ * Two limitations worth knowing before trusting this chain:
+ *
+ * - **The limiter is not a brickwall.** It is a fast, high-ratio compressor, so
+ *   it has no true-peak detection and cannot guarantee a 0 dBFS ceiling. It is
+ *   named for what it is for, not for what it is.
+ * - **Volume is applied to the `<audio>` element, upstream of here**, so the
+ *   compressor and limiter thresholds move relative to the programme material
+ *   when the user changes volume. Fixing that means moving volume onto a
+ *   `GainNode` after `output`, which is a change to the volume path.
+ */
+
+/** One band: what the fader says, what the node gets, and how it filters. */
+export interface EqBand {
+  readonly label: string
+  readonly hz:    number
+  readonly type:  BiquadFilterType
+}
+
 export interface EqSettings {
   readonly on:    boolean
   readonly gains: readonly number[]
@@ -186,54 +234,6 @@ export interface DspChain {
   /** Current gain reduction in dB — negative, or `0` when idle. */
   reductionOf (module: DynamicsModule): number
   dispose (): void
-}
-
-/** What each control accepts, in the units the UI shows. */
-export const DSP_RANGES = {
-  eqGain:              { min: -EQ_GAIN_LIMIT, max: EQ_GAIN_LIMIT, step: 0.5 },
-  compressorThreshold: { min: -60, max: 0, step: 0.5 },
-  compressorRatio:     { min: 1, max: 20, step: 0.1 },
-  compressorAttack:    { min: 1, max: 200, step: 1 },
-  compressorRelease:   { min: 10, max: 1000, step: 5 },
-  limiterThreshold:    { min: -24, max: 0, step: 0.5 },
-  limiterRelease:      { min: 10, max: 500, step: 5 },
-} as const
-
-/**
- * Everything off and flat.
- *
- * All three modules default off, so a fresh install's chain is bit-exact unity
- * and DSP is something you opt into.
- */
-export const DEFAULT_DSP: DspSettings = {
-  eq: {
-    on:    false,
-    gains: EQ_BANDS.map(() =>
-      0),
-  },
-
-  compressor: {
-    on:        false,
-    threshold: -18,
-    ratio:     4,
-    attack:    10,
-    release:   200,
-  },
-
-  limiter: {
-    on:        false,
-    threshold: -1,
-    release:   100,
-  },
-}
-
-/** A module doing nothing at all: unity gain on every sample. */
-const NEUTRAL_DYNAMICS: DynamicsNodeValues = {
-  threshold: 0,
-  knee:      0,
-  ratio:     1,
-  attack:    0.003,
-  release:   0.25,
 }
 
 function clamp (value: number, min: number, max: number): number {

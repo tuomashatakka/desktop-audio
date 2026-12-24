@@ -16,6 +16,12 @@ const A4_MIDI = 69
 const SEMITONES          = 12
 const CENTS_PER_SEMITONE = 100
 
+/** Below this a "peak" is just noise floor wobble. */
+const PEAK_FLOOR = 96
+
+/** Two peaks closer than this are the same partial seen twice. */
+const MIN_SEPARATION_SEMITONES = 1.5
+
 export interface Pitch {
 
   /** e.g. `A♯`. */
@@ -27,6 +33,18 @@ export interface Pitch {
 
   /** `A♯3`, ready to render. */
   readonly label: string
+}
+
+export interface Peak {
+
+  /** Interpolated frequency in Hz — see {@link findPeaks}. */
+  readonly hz: number
+
+  /** Bin magnitude, 0–255, straight from `getByteFrequencyData`. */
+  readonly level: number
+
+  /** Fractional bin index, for placing a label along the spectrum. */
+  readonly bin: number
 }
 
 /** The tempered pitch nearest `hz`, and how far off it is. */
@@ -44,24 +62,6 @@ export function frequencyToPitch (hz: number): Pitch | null {
 
   return { name, octave, cents, label: `${name}${octave}` }
 }
-
-export interface Peak {
-
-  /** Interpolated frequency in Hz — see {@link findPeaks}. */
-  readonly hz: number
-
-  /** Bin magnitude, 0–255, straight from `getByteFrequencyData`. */
-  readonly level: number
-
-  /** Fractional bin index, for placing a label along the spectrum. */
-  readonly bin: number
-}
-
-/** Below this a "peak" is just noise floor wobble. */
-const PEAK_FLOOR = 96
-
-/** Two peaks closer than this are the same partial seen twice. */
-const MIN_SEPARATION_SEMITONES = 1.5
 
 /**
  * The strongest spectral peaks, with sub-bin frequency accuracy.

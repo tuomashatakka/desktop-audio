@@ -7,7 +7,22 @@
  * than a re-derivation.
  */
 import type { Grouping, Track } from '../contexts'
+import { compareAlbumOrder, compareText } from './order'
+import type { Comparator } from './order'
+import { basename, parentDir } from './paths'
 
+
+/** Joins the two halves of a key; a zero-width space never occurs in a tag. */
+const JOIN = '​'
+
+/** The order tracks take inside a bucket when the user has not picked one. */
+const NATURAL_ORDER: Readonly<Record<Exclude<Grouping, 'none'>, Comparator>> = {
+  album:  compareAlbumOrder,
+  artist: (a, b) =>
+    compareText(a.album, b.album) || compareAlbumOrder(a, b),
+  path: (a, b) =>
+    compareText(basename(a.path), basename(b.path)),
+}
 
 /** One labelled bucket of tracks. */
 export interface GroupBlock {
@@ -17,61 +32,72 @@ export interface GroupBlock {
   readonly tracks:   readonly Track[]
 }
 
-/** The directory holding `path`, handling both `/` and `\\` separators. */
-export function parentDir (path: string): string {
-  const idx = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
-  return idx > 0 ? path.slice(0, idx) : '/'
-}
-
 /**
  * Group identity for a track under the active grouping mode.
  *
- * Album keys join artist and album with a zero-width space: two albums of the
- * same name by different artists are different buckets, and the separator can
- * never occur inside either field.
+ * An album is its name plus whoever it is *by* — the album artist. Without that
+ * tag the folder stands in for it rather than the track's own artist, because
+ * one guest appearance ("A feat. B") would otherwise split the record in two,
+ * and a compilation into as many albums as it has tracks.
  */
 export function bucketKey (track: Track, grouping: Grouping): string {
   switch (grouping) {
-    case 'album': return `${track.artist}​${track.album}`
-    case 'artist': return track.artist || 'Unknown Artist'
+    case 'album': return `${track.albumArtist || parentDir(track.path)}${JOIN}${track.album}`
+    case 'artist': return track.albumArtist || track.artist || 'Unknown Artist'
     case 'path': return parentDir(track.path)
     default: return ''
   }
 }
 
-/** Display name for the bucket `track` falls into; `path` is its key. */
-export function groupLabel (track: Track, grouping: Grouping, path: string): string {
-  if (grouping === 'album')
-    return track.album || 'Unknown Album'
-  if (grouping === 'artist')
-    return track.artist || 'Unknown Artist'
-  return path
+/** Who a whole bucket is by: one name if they agree on it, `Various Artists` if not. */
+function artistOf (tracks: readonly Track[]): string {
+  const [ first ] = tracks
+  const name      = first?.albumArtist || first?.artist || 'Unknown Artist'
+
+  return first?.albumArtist || tracks.every(track =>
+    track.artist === first?.artist)
+    ? name
+    : 'Various Artists'
 }
 
-/** Buckets an already-sorted list into labelled groups; empty when ungrouped. */
-export function buildGroups (sorted: readonly Track[], grouping: Grouping): readonly GroupBlock[] {
+function describe (key: string, tracks: readonly Track[], grouping: Grouping): GroupBlock {
+  const count = `${tracks.length} track${tracks.length === 1 ? '' : 's'}`
+
+  return grouping === 'album'
+    ? { key, tracks, label: tracks[0]?.album || 'Unknown Album', subtitle: `${artistOf(tracks)} · ${count}` }
+    : { key, tracks, label: key, subtitle: count }
+}
+
+/**
+ * Buckets a list into labelled groups; empty when ungrouped.
+ *
+ * `sorted` says the list arrived in an order the user chose, which then decides
+ * both the order of the groups and the order inside them. Otherwise groups are
+ * alphabetical and an album's tracks run in the order the record plays.
+ */
+export function buildGroups (
+  tracks: readonly Track[],
+  grouping: Grouping,
+  sorted = false
+): readonly GroupBlock[] {
   if (grouping === 'none')
     return []
 
   const buckets = new Map<string, Track[]>()
-  for (const t of sorted) {
-    const k = bucketKey(t, grouping)
-    if (!buckets.has(k))
-      buckets.set(k, [])
-    buckets.get(k)!.push(t)
+  for (const track of tracks) {
+    const key    = bucketKey(track, grouping)
+    const bucket = buckets.get(key)
+    if (bucket)
+      bucket.push(track)
+    else
+      buckets.set(key, [ track ])
   }
 
-  const out: GroupBlock[] = []
-  for (const [ key, tracks ] of buckets) {
-    const first = tracks[0]
-    const label = groupLabel(first, grouping, key)
+  const groups = [ ...buckets ].map(([ key, members ]) =>
+    describe(key, sorted ? members : members.sort(NATURAL_ORDER[grouping]), grouping))
 
-    const count    = `${tracks.length} track${tracks.length === 1 ? '' : 's'}`
-    const subtitle = grouping === 'album'
-      ? `${first.artist || 'Unknown Artist'} · ${count}`
-      : count
-
-    out.push({ key, label, subtitle, tracks })
-  }
-  return out
+  return sorted
+    ? groups
+    : groups.sort((a, b) =>
+      compareText(a.label, b.label))
 }

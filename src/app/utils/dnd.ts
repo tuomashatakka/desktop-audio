@@ -18,6 +18,7 @@
  */
 import type { BucketGrouping, Track } from '../contexts'
 import { bucketKey } from './grouping'
+import { isWithin } from './paths'
 
 
 /** Private to this app; a foreign drag never carries it. */
@@ -106,17 +107,6 @@ export function readDragPayload (transfer: Pick<DataTransfer, 'getData'>): DragP
 }
 
 /**
- * Separator-insensitive comparison, because the two sides genuinely differ:
- * the scanner reports native paths while the sidebar tree builds its own with
- * `/`, so on Windows a literal prefix test matches nothing at all.
- */
-function withinFolder (path: string, folder: string): boolean {
-  const file = path.replace(/\\/g, '/')
-  const dir  = folder.replace(/\\/g, '/').replace(/\/$/, '')
-  return file === dir || file.startsWith(`${dir}/`)
-}
-
-/**
  * The tracks `payload` stands for, in `tracks` order.
  *
  * Folder drags match by path prefix rather than by exact parent, so dropping a
@@ -139,7 +129,7 @@ export function tracksForPayload<T extends Track> (
     }
     case 'folder':
       return tracks.filter(track =>
-        withinFolder(track.path, payload.path))
+        isWithin(track.path, payload.path))
     case 'group':
       return tracks.filter(track =>
         bucketKey(track, payload.grouping) === payload.key)

@@ -1,490 +1,297 @@
-import { Disposable } from 'disposable-events'
-import type { DataSource, DataEvent, DataListener, LibraryRoot, AudioMetadata, TrackDTO } from './DataSource'
-import { idbGet, idbSet, idbDelete, idbGetAll } from './idb'
-import { isUnderRoots } from '../utils/roots'
+/**
+ * The browser data source: folders the user grants access to, IndexedDB behind
+ * them, and tags read in a worker.
+ *
+ * It keeps the same shape as the Electron one on purpose. A root is named by
+ * its folder and a track by `<root>/<path inside it>`, so the folder tree, the
+ * breadcrumbs and every "is this under that" question work on both without
+ * knowing which they are looking at.
+ */
+import { forEachConcurrent } from '../../shared/concurrency'
+import type { TrackAnalysis, TrackPatch } from '../services/types'
+import { disposable } from '../utils/events'
+import { isWithinAny } from '../utils/paths'
+import { createTaskClient } from '../workers/task'
+import type { TagRequest, TagResult } from '../workers/tags.worker'
+import type { DataEvent, DataListener, DataSource, MediaHandle, Subscription, TrackDTO } from './DataSource'
+import { idbDelete, idbGet, idbGetAll, idbSet } from './idb'
+import { canRead, folderFromHandle, pickFolder } from './webFolders'
+import type { WebFolder } from './webFolders'
 
 
-const AUDIO_EXTENSIONS = new Set([ '.mp3', '.flac', '.ogg', '.wav', '.m4a', '.opus' ])
+/** Files whose tags are read at once. */
+const PARSE_CONCURRENCY = 4
 
-/** Rows per hydrate event; matches `READ_BATCH_SIZE` in `db-reader.ts`. */
-const HYDRATE_BATCH_SIZE = 200
+/** Parsed files are announced in groups of this many. */
+const PATCH_SIZE = 25
 
-/** Give Chromium a render opportunity between cache batches. */
-const yieldToRenderer = async (): Promise<void> =>
-  await new Promise(resolve =>
-    setTimeout(resolve, 0))
+const readTags = createTaskClient<TagRequest, TagResult>(() =>
+  new Worker(new URL('../workers/tags.worker.ts', import.meta.url), { type: 'module' }))
 
-type TrackSource =
-  | { readonly kind: 'handle'; readonly handle: FileSystemFileHandle } |
-  { readonly kind: 'file'; readonly file: File }
-
-interface HandleRootEntry {
+interface StoredRoot {
   readonly id:     string
-  readonly label:  string
   readonly handle: FileSystemDirectoryHandle
-  readonly kind?:  undefined
 }
 
-interface FilesRootEntry {
-  readonly id:    string
-  readonly label: string
-  readonly kind:  'files'
-}
-
-type RootEntry = HandleRootEntry | FilesRootEntry
-
-// Simple hash function for browser environment (Web Crypto API)
-async function hashString (text: string): Promise<string> {
-  const encoder    = new TextEncoder()
-  const data       = encoder.encode(text)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data)
-  const hashArray  = Array.from(new Uint8Array(hashBuffer))
-  return hashArray.map(b =>
-    b.toString(16).padStart(2, '0')).join('')
-}
-
-// Generate UUID v4 for browser environment
-function generateUUID (): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(
-    /[xy]/g,
-    c => {
-      const r = Math.random() * 16 | 0
-      const v = c === 'x' ? r : r & 0x3 | 0x8
-      return v.toString(16)
-    }
-  )
-}
-
-// Async generator to walk directory tree (Chromium handle path)
-async function* walkDir (handle: FileSystemDirectoryHandle, path = ''): AsyncGenerator<[string, FileSystemFileHandle]> {
-  for await (const [ name, child ] of handle.entries()) {
-    const childPath = path ? `${path}/${name}` : name
-    if (child.kind === 'file')
-      yield [ childPath, child as FileSystemFileHandle ]
-    else if (child.kind === 'directory')
-      yield* walkDir(child as FileSystemDirectoryHandle, childPath)
-  }
-}
-
-// Firefox / Safari fallback: <input type="file" webkitdirectory>
-function pickDirectoryFallback (): Promise<{ label: string; files: File[] } | null> {
-  return new Promise(resolve => {
-    const input    = document.createElement('input')
-    input.type     = 'file'
-    input.multiple = true;
-    // webkitdirectory is non-standard but supported in Firefox, Safari, Chromium
-    (input as HTMLInputElement & { webkitdirectory: boolean }).webkitdirectory = true
-    input.style.display                                                        = 'none'
-
-    // Promise resolution is idempotent by spec, so a second settle() (e.g. a
-    // stray 'change' after 'cancel') is a harmless no-op — no latch needed.
-    const settle = (value: { label: string; files: File[] } | null) => {
-      input.remove()
-      resolve(value)
-    }
-
-    input.addEventListener('change', () => {
-      const fileList = input.files
-      if (!fileList || fileList.length === 0) {
-        settle(null)
-        return
-      }
-
-      const files = Array.from(fileList)
-      // First path segment of webkitRelativePath is the picked folder name
-      const firstPath = files[0]?.webkitRelativePath ?? ''
-      const label     = firstPath.split('/')[0] || 'Library'
-      settle({ label, files })
-    })
-
-    // Browser fires `cancel` (Chromium 113+, Firefox 91+) when picker is dismissed
-    input.addEventListener('cancel', () => {
-      settle(null)
-    })
-
-    document.body.append(input)
-    input.click()
-  })
+interface StoredTrack {
+  readonly track:    TrackDTO
+  readonly modified: number
 }
 
 export class WebFsDataSource implements DataSource {
   private readonly listeners = new Set<DataListener>()
-  private readonly trackSourceMap = new Map<string, TrackSource>()
-  // Firefox path: File[] per rootId, kept in-memory only (handles aren't durable)
-  private readonly rootFiles = new Map<string, File[]>()
+  private readonly folders = new Map<string, WebFolder>()
+  private readonly covers = new Map<string, Promise<string | null>>()
 
-  private setTrackSource (trackId: string, source: TrackSource): void {
-    this.trackSourceMap.set(trackId, source)
-  }
-
-  private getTrackSource (trackId: string): TrackSource | undefined {
-    return this.trackSourceMap.get(trackId)
-  }
-
-  static isPickerSupported (): boolean {
-    if (typeof window === 'undefined')
-      return false
-    if ('showDirectoryPicker' in window)
-      return true
-
-    // webkitdirectory probe
-    const probe = document.createElement('input')
-    return 'webkitdirectory' in probe
-  }
-
-  async addRoot (): Promise<string | null> {
-    try {
-      if ('showDirectoryPicker' in window) {
-        const handle = await (window as Window & typeof globalThis & { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker()
-        const rootId = generateUUID()
-        const label  = handle.name
-        await idbSet('roots', rootId, { id: rootId, label, handle } satisfies HandleRootEntry)
-        return rootId
-      }
-
-      // Fallback for Firefox / Safari
-      const picked = await pickDirectoryFallback()
-      if (!picked)
-        return null
-
-      const rootId                = generateUUID()
-      const entry: FilesRootEntry = { id: rootId, label: picked.label, kind: 'files' }
-      await idbSet('roots', rootId, entry)
-      this.rootFiles.set(rootId, picked.files)
-      return rootId
-    }
-    catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError')
-        return null
-      if (error instanceof DOMException && error.name === 'PermissionDeniedError')
-        throw new Error('Permission denied to access directory')
-      throw error
-    }
-  }
-
-  async removeRoot (rootId: string): Promise<void> {
-    await idbDelete('roots', rootId)
-    this.rootFiles.delete(rootId)
-  }
-
-  async listRoots (): Promise<readonly LibraryRoot[]> {
-    const roots = await idbGetAll('roots')
-    return roots.map(
-      (entry: unknown) => {
-        const value = (entry as { value: RootEntry }).value
-        return {
-          id:    value.id,
-          label: value.label
-        }
-      }
-    )
-  }
-
-  async getMusicDir (): Promise<string | null> {
-    return null
-  }
-
-  scan (rootIds: readonly string[]): void {
-    this.performScan(rootIds).catch(
-      error => {
-        this.emit({ type: 'error', message: error.message })
-      }
-    )
-  }
-
-  /** In-memory Firefox/Safari root: files carry no relative-path structure of their own. */
-  private async scanFilesRoot (
-    rootId: string, value: FilesRootEntry, pushTrack: (track: TrackDTO) => Promise<void>
-  ): Promise<void> {
-    const files = this.rootFiles.get(rootId)
-    if (!files || files.length === 0)
-      return
-
-    const rootPrefix = `${value.label}/`
-    for (const file of files) {
-      const ext = `.${(file.name.split('.').pop() ?? '').toLowerCase()}`
-      if (!AUDIO_EXTENSIONS.has(ext))
-        continue
-
-      // webkitRelativePath: "<rootLabel>/sub/dir/file.mp3" — strip leading root
-      const fullPath     = file.webkitRelativePath || file.name
-      const relativePath = fullPath.startsWith(rootPrefix)
-        ? fullPath.slice(rootPrefix.length)
-        : fullPath
-
-      const trackId = await hashString(rootId + relativePath)
-      this.setTrackSource(trackId, { kind: 'file', file })
-
-      await pushTrack({
-        id:         trackId,
-        path:       `${value.label}/${relativePath}`,
-        title:      file.name.replace(/\.[^/.]+$/, ''),
-        artist:     'Unknown Artist',
-        album:      'Unknown Album',
-        duration:   0,
-        format:     ext.slice(1),
-        size:       file.size,
-        coverColor: `#${Math.floor(Math.random() * 16777215).toString(16)
-          .padStart(6, '0')}`
-      })
-    }
-  }
-
-  /** Chromium root: a real `FileSystemDirectoryHandle` walked recursively. */
-  private async scanHandleRoot (
-    rootId: string, value: HandleRootEntry, pushTrack: (track: TrackDTO) => Promise<void>
-  ): Promise<void> {
-    const { handle: rootHandle, label } = value
-    for await (const [ relativePath, fileHandle ] of walkDir(rootHandle)) {
-      const ext = `.${(fileHandle.name.split('.').pop() ?? '').toLowerCase()}`
-      if (!AUDIO_EXTENSIONS.has(ext))
-        continue
-
-      const trackId = await hashString(rootId + relativePath)
-      this.setTrackSource(trackId, { kind: 'handle', handle: fileHandle })
-
-      await pushTrack({
-        id:         trackId,
-        path:       `${label}/${relativePath}`,
-        title:      fileHandle.name.replace(/\.[^/.]+$/, ''),
-        artist:     'Unknown Artist',
-        album:      'Unknown Album',
-        duration:   0,
-        format:     ext.slice(1),
-        size:       0,
-        coverColor: `#${Math.floor(Math.random() * 16777215).toString(16)
-          .padStart(6, '0')}`
-      })
-    }
-  }
-
-  private async performScan (rootIds: readonly string[]): Promise<void> {
-    const batchSize = 20
-    const state     = { batch: [] as TrackDTO[], totalCount: 0 }
-
-    const pushTrack = async (track: TrackDTO): Promise<void> => {
-      state.batch.push(track)
-      if (state.batch.length >= batchSize) {
-        this.emit({ type: 'batch', tracks: [ ...state.batch ]})
-        state.totalCount += state.batch.length
-        state.batch = []
-      }
-    }
-
-    for (const rootId of rootIds) {
-      const rootEntry = await idbGet('roots', rootId)
-      if (!rootEntry)
-        continue
-
-      const value = (rootEntry as { value: RootEntry }).value
-
-      if (value.kind === 'files')
-        await this.scanFilesRoot(rootId, value, pushTrack)
-      else
-        await this.scanHandleRoot(rootId, value, pushTrack)
-    }
-
-    if (state.batch.length > 0) {
-      this.emit({ type: 'batch', tracks: [ ...state.batch ]})
-      state.totalCount += state.batch.length
-    }
-
-    this.emit({ type: 'done', totalCount: state.totalCount })
-  }
-
-  /**
-   * Streams the IndexedDB cache back as hydrate events, mirroring the Electron
-   * host so `useLibraryScanner` has one code path for both.
-   *
-   * IndexedDB hands over everything at once. Mapping and emitting every chunk
-   * in one promise callback still monopolises the renderer, so each batch is
-   * materialised on demand and yields before the next one.
-   */
-  load (): void {
-    void (async () => {
-      const entries = await idbGetAll('tracks')
-
-      for (let i = 0; i < entries.length; i += HYDRATE_BATCH_SIZE) {
-        const tracks = entries
-          .slice(i, i + HYDRATE_BATCH_SIZE)
-          .map((entry: unknown) =>
-            (entry as { value: TrackDTO }).value)
-
-        this.emit({ type: 'hydrate-batch', tracks })
-
-        if (i + HYDRATE_BATCH_SIZE < entries.length)
-          await yieldToRenderer()
-      }
-
-      this.emit({ type: 'hydrate-done', totalCount: entries.length })
-    })().catch((err: unknown) => {
-      this.emit({ type: 'error', message: String(err) })
-    })
-  }
-
-  /**
-   * See {@link DataSource.forgetRoots}. The IndexedDB counterpart of the
-   * writer thread's `DELETE`, matching on the same prefix rule.
-   */
-  async forgetRoots (roots: readonly string[]): Promise<void> {
-    if (roots.length === 0)
-      return
-
-    const entries = await idbGetAll('tracks')
-    const doomed  = entries
-      .map((entry: unknown) =>
-        (entry as { value: TrackDTO }).value)
-      .filter(track =>
-        isUnderRoots(track.path, roots))
-
-    await Promise.all(doomed.map(track =>
-      idbDelete('tracks', track.id)))
-  }
-
-  /** See {@link DataSource.forgetTracks}. */
-  async forgetTracks (trackIds: readonly string[]): Promise<void> {
-    await Promise.all(trackIds.map(id =>
-      idbDelete('tracks', id)))
-  }
-
-  subscribe (l: DataListener): Disposable {
-    this.listeners.add(l)
-    return new Disposable(() => {
-      this.listeners.delete(l)
-    })
-  }
+  /** Replaced by each scan, which aborts whatever the last one was doing. */
+  private scanning = new AbortController()
 
   private emit (event: DataEvent): void {
     for (const listener of this.listeners)
       listener(event)
   }
 
-  private async sourceToFile (source: TrackSource): Promise<File> {
-    if (source.kind === 'file')
-      return source.file
-    return await source.handle.getFile()
+  /** The folder's name, or `Music (2)` when there is a `Music` already. */
+  private async uniqueRootId (name: string): Promise<string> {
+    const taken = new Set([
+      ...this.folders.keys(),
+      ...(await idbGetAll<StoredRoot>('roots')).map(root =>
+        root.id),
+    ])
+
+    let id = name
+    for (let n = 2; taken.has(id); n++)
+      id = `${name} (${n})`
+    return id
   }
 
-  async readBytes (trackId: string): Promise<ArrayBuffer> {
-    const source = this.getTrackSource(trackId)
-    if (!source)
-      throw new Error(`No file source found for trackId: ${trackId}`)
+  private async openRoot (rootId: string, ask = false): Promise<WebFolder | null> {
+    const open = this.folders.get(rootId)
+    if (open)
+      return open
 
-    const file = await this.sourceToFile(source)
-    return await file.arrayBuffer()
+    const stored = await idbGet<StoredRoot>('roots', rootId)
+    if (!stored || !await canRead(stored.handle, ask))
+      return null
+
+    const folder = folderFromHandle(stored.handle)
+    this.folders.set(rootId, folder)
+    return folder
   }
 
-  async readMetadata (trackId: string): Promise<AudioMetadata> {
-    const source = this.getTrackSource(trackId)
-    if (!source)
-      throw new Error(`No file source found for trackId: ${trackId}`)
+  private async scanRoots (rootIds: readonly string[], signal: AbortSignal): Promise<void> {
+    this.emit({ type: 'scan-start' })
 
-    const file = await this.sourceToFile(source)
+    const known = new Map((await idbGetAll<StoredTrack>('tracks')).map(stored =>
+      [ stored.track.id, stored ]))
+    const seen                = new Set<string>()
+    const readRoots: string[] = []
+    const patch: TrackDTO[]   = []
 
-    const mm       = await import('music-metadata')
-    const metadata = await mm.parseBlob(file)
-
-    return {
-      title:       metadata.common.title,
-      artist:      metadata.common.artist,
-      album:       metadata.common.album,
-      year:        metadata.common.year,
-      genre:       metadata.common.genre?.[0],
-      trackNumber: metadata.common.track?.no ?? undefined,
-      duration:    metadata.format.duration ?? 0,
-      format:      metadata.format.container?.toLowerCase(),
-      bitrate:     metadata.format.bitrate,
-      sampleRate:  metadata.format.sampleRate,
-      channels:    metadata.format.numberOfChannels
-    }
-  }
-
-  /**
-   * The browser build keeps whole DTOs in IndexedDB rather than a column store,
-   * so art was never split out of the row here — this just reads it back. The
-   * `size` distinction is an Electron-side downscale and has no equivalent.
-   */
-  async readArtwork (trackId: string): Promise<string | null> {
-    const track = await idbGet('tracks', trackId) as TrackDTO | undefined
-    return track?.albumArt ?? null
-  }
-
-  /**
-   * The browser build has no host-side Python process or SQLite cache.
-   * Keeping this explicit lets the shared player report analysis as unavailable
-   * without pretending a browser-tab calculation was persisted.
-   */
-  async analyzeTrack (): Promise<null> {
-    return null
-  }
-
-  async upsertTrack (track: TrackDTO): Promise<void> {
-    await idbSet('tracks', track.id, track)
-  }
-
-  async deleteTrack (trackId: string): Promise<void> {
-    await idbDelete('tracks', trackId)
-    this.trackSourceMap.delete(trackId)
-  }
-
-  /**
-   * Re-request permissions for stored handle-based roots and prune Firefox
-   * (file-list) roots that cannot survive a reload. Called on first user gesture.
-   */
-  async init (): Promise<readonly string[]> {
-    const rootEntries               = await idbGetAll('roots')
-    const verifiedRootIds: string[] = []
-    const firefoxRootsPruned        = rootEntries.filter(entry =>
-      (entry as { value: RootEntry }).value.kind === 'files').length
-
-    for (const entry of rootEntries) {
-      const value = (entry as { value: RootEntry }).value
-
-      if (value.kind === 'files') {
-        // No durable handle — must be re-picked. Drop silently.
-        await this.removeRoot(value.id)
-        continue
-      }
-
-      if (!('showDirectoryPicker' in window)) {
-        // Stored a handle in a previous session, but this browser can't use it.
-        await this.removeRoot(value.id)
-        continue
-      }
-
-      const { id, label, handle } = value
-      try {
-        const fh = handle as FileSystemDirectoryHandle & { queryPermission?: (options: { mode: string }) => Promise<PermissionState> }
-
-        const queriedPermission = fh.queryPermission
-          ? await fh.queryPermission({ mode: 'read' })
-          : undefined
-        const initialPermission: PermissionState = queriedPermission ?? 'prompt'
-
-        const fr         = handle as FileSystemDirectoryHandle & { requestPermission?: (options: { mode: string }) => Promise<PermissionState> }
-        const permission = initialPermission !== 'granted' && fr.requestPermission
-          ? await fr.requestPermission({ mode: 'read' })
-          : initialPermission
-
-        if (permission === 'granted')
-          verifiedRootIds.push(id)
-        else {
-          console.log(`WebFsDataSource: root "${label}" permission denied, removing`)
-          await this.removeRoot(id)
-        }
-      }
-      catch (error) {
-        console.warn(`WebFsDataSource: failed to verify root "${label}":`, error)
-        await this.removeRoot(id)
-      }
+    const flush = () => {
+      this.emit({ type: 'scan-progress', seen: seen.size })
+      if (patch.length > 0)
+        this.emit({ type: 'patch', tracks: patch.splice(0), removed: []})
     }
 
-    if (firefoxRootsPruned > 0)
-      console.info(`WebFsDataSource: pruned ${firefoxRootsPruned} folder(s) that need to be re-added (browser does not persist directory access).`)
+    for (const rootId of rootIds) {
+      const folder = await this.openRoot(rootId)
+      if (!folder)
+        continue
+      readRoots.push(rootId)
 
-    if (verifiedRootIds.length > 0)
-      this.scan(verifiedRootIds)
+      await forEachConcurrent(folder.files(), PARSE_CONCURRENCY, async ([ relativePath, file ]) => {
+        if (signal.aborted)
+          return
 
-    return verifiedRootIds
+        const id = `${rootId}/${relativePath}`
+        seen.add(id)
+
+        const previous = known.get(id)
+        if (previous?.modified === file.lastModified)
+          return
+
+        patch.push(await this.readFile(id, file, previous))
+        if (patch.length >= PATCH_SIZE)
+          flush()
+      })
+    }
+
+    if (signal.aborted)
+      return
+    flush()
+
+    // A root that could not be opened says nothing about its files.
+    const removed = [ ...known.keys() ].filter(id =>
+      !seen.has(id) && isWithinAny(id, readRoots))
+
+    if (removed.length > 0) {
+      await this.forgetTracks(removed)
+      this.emit({ type: 'patch', tracks: [], removed })
+    }
+    this.emit({ type: 'scan-done', totalCount: seen.size })
   }
+
+  private async readFile (id: string, file: File, previous: StoredTrack | undefined): Promise<TrackDTO> {
+    const { tags, picture } = await readTags({ path: id, file })
+
+    const track: TrackDTO = {
+      ...tags,
+      id,
+      path:    id,
+      size:    file.size,
+      addedAt: previous?.track.addedAt ?? Date.now(),
+      ...picture ? { artId: await this.storeArtwork(picture) } : {},
+    }
+
+    await idbSet('tracks', id, { track, modified: file.lastModified } satisfies StoredTrack)
+    return toListRow(track)
+  }
+
+  private async storeArtwork (image: Blob): Promise<string> {
+    const artId = await contentHash(image)
+    await idbSet('artwork', artId, image)
+    return artId
+  }
+
+  subscribe (listener: DataListener): Subscription {
+    this.listeners.add(listener)
+    return disposable(() =>
+      this.listeners.delete(listener))
+  }
+
+  async addRoot (): Promise<string | null> {
+    const folder = await pickFolder()
+    if (!folder)
+      return null
+
+    const id = await this.uniqueRootId(folder.name)
+    this.folders.set(id, folder)
+    if (folder.handle)
+      await idbSet('roots', id, { id, handle: folder.handle } satisfies StoredRoot)
+    return id
+  }
+
+  /**
+   * Renew access to last session's folders. Has to be called from inside a user
+   * gesture, which is the only time a browser will ask.
+   */
+  async resume (): Promise<void> {
+    const roots  = await idbGetAll<StoredRoot>('roots')
+    const closed = roots.filter(({ id }) =>
+      !this.folders.has(id))
+
+    for (const { id } of closed)
+      await this.openRoot(id, true)
+
+    if (closed.length > 0)
+      this.scan(roots.map(root =>
+        root.id))
+  }
+
+  load (): void {
+    idbGetAll<StoredTrack>('tracks')
+      .then(stored =>
+        this.emit({ type:   'hydrate-batch',
+          tracks: stored.map(({ track }) =>
+            toListRow(track)) }))
+      .catch((error: unknown) =>
+        this.emit({ type: 'error', message: String(error) }))
+      .finally(() =>
+        this.emit({ type: 'hydrate-done' }))
+  }
+
+  scan (rootIds: readonly string[]): void {
+    this.scanning.abort()
+    this.scanning = new AbortController()
+
+    this.scanRoots(rootIds, this.scanning.signal).catch((error: unknown) =>
+      this.emit({ type: 'error', message: error instanceof Error ? error.message : String(error) }))
+  }
+
+  async forgetRoots (roots: readonly string[], remaining: readonly string[]): Promise<void> {
+    const stored = await idbGetAll<StoredTrack>('tracks')
+
+    await idbDelete('roots', roots)
+    await this.forgetTracks(stored
+      .map(({ track }) =>
+        track.id)
+      .filter(id =>
+        isWithinAny(id, roots) && !isWithinAny(id, remaining)))
+
+    for (const root of roots)
+      this.folders.delete(root)
+  }
+
+  async forgetTracks (trackIds: readonly string[]): Promise<void> {
+    await Promise.all(([ 'tracks', 'waveforms', 'analysis' ] as const).map(store =>
+      idbDelete(store, trackIds)))
+  }
+
+  /** An object URL over a `File` is a reference to the disk, not a copy of it. */
+  async openMedia (trackId: string): Promise<MediaHandle> {
+    const [ rootId, ...rest ] = trackId.split('/')
+    const folder              = await this.openRoot(rootId ?? '')
+    if (!folder)
+      throw new Error('this folder needs to be opened again')
+
+    const url = URL.createObjectURL(await folder.file(rest.join('/')))
+    return { url,
+      dispose: () =>
+        URL.revokeObjectURL(url) }
+  }
+
+  artworkUrl (artId: string): Promise<string | null> {
+    const known = this.covers.get(artId)
+    if (known)
+      return known
+
+    const url = idbGet<Blob>('artwork', artId).then(image =>
+      image ? URL.createObjectURL(image) : null)
+    this.covers.set(artId, url)
+    return url
+  }
+
+  async readTrack (trackId: string): Promise<TrackDTO | null> {
+    return (await idbGet<StoredTrack>('tracks', trackId))?.track ?? null
+  }
+
+  async updateTrack (trackId: string, patch: TrackPatch): Promise<void> {
+    const stored = await idbGet<StoredTrack>('tracks', trackId)
+    if (stored)
+      await idbSet('tracks', trackId, { ...stored, track: { ...stored.track, ...patch }})
+  }
+
+  async setArtwork (trackId: string, image: Blob | null): Promise<string | null> {
+    const artId = image && await this.storeArtwork(image)
+    await this.updateTrack(trackId, { artId: artId ?? undefined })
+    return artId
+  }
+
+  async readWaveform (trackId: string): Promise<Float32Array | null> {
+    return await idbGet<Float32Array>('waveforms', trackId) ?? null
+  }
+
+  async saveWaveform (trackId: string, bars: Float32Array): Promise<void> {
+    await idbSet('waveforms', trackId, bars)
+  }
+
+  async analyzeTrack (trackId: string): Promise<TrackAnalysis | null> {
+    return await idbGet<TrackAnalysis>('analysis', trackId) ?? null
+  }
+
+  async saveAnalysis (trackId: string, analysis: TrackAnalysis): Promise<void> {
+    await idbSet('analysis', trackId, analysis)
+  }
+}
+
+async function contentHash (image: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-1', await image.arrayBuffer())
+  return Array.from(new Uint8Array(digest), byte =>
+    byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** List rows leave the lyrics out, exactly as the SQLite reader's do. */
+function toListRow ({ lyrics: _, ...track }: TrackDTO): TrackDTO {
+  return track
 }

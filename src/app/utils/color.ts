@@ -1,20 +1,3 @@
-/**
- * Colour maths shared by the appearance and ambient-palette hooks.
- *
- * The app derives its accent from album artwork, which means the accent is no
- * longer something a designer picked against a known background — it's whatever
- * the record happens to be. A cover that is almost entirely black will hand back
- * an "accent" nobody can see. `contrastLift` is the floor that stops that.
- *
- * Everything here is sRGB. The rest of the stylesheet mixes in OKLab via
- * `color-mix()`, which is better, but `color-mix()` is not available to script
- * without a layout round-trip — and a perceptually exact lift is not what this
- * is for. It only has to guarantee legibility.
- */
-
-/** A colour as 0–255 channels. */
-export type Rgb = readonly [number, number, number]
-
 /** WCAG's sRGB→linear crossover point. */
 const LINEAR_CUTOFF = 0.03928
 
@@ -38,9 +21,26 @@ const LIFT_MAX_ITER = 16
 /** Above this luminance a background counts as light, so accents darken. */
 const LIGHT_BG_LUMINANCE = 0.4
 
-const HEX_SHORT = 3
-const HEX_FULL  = 6
+const HEX_SHORT   = 3
+const HEX_FULL    = 6
 const CHANNEL_MAX = 255
+
+/**
+ * Colour maths shared by the appearance and ambient-palette hooks.
+ *
+ * The app derives its accent from album artwork, which means the accent is no
+ * longer something a designer picked against a known background — it's whatever
+ * the record happens to be. A cover that is almost entirely black will hand back
+ * an "accent" nobody can see. `contrastLift` is the floor that stops that.
+ *
+ * Everything here is sRGB. The rest of the stylesheet mixes in OKLab via
+ * `color-mix()`, which is better, but `color-mix()` is not available to script
+ * without a layout round-trip — and a perceptually exact lift is not what this
+ * is for. It only has to guarantee legibility.
+ */
+
+/** A colour as 0–255 channels. */
+export type Rgb = readonly [number, number, number]
 
 /**
  * Parses `#rgb`, `#rrggbb`, `rgb(r g b)` and `rgb(r, g, b)`.
@@ -52,7 +52,7 @@ export function parseColor (value: string): Rgb | null {
   const input = value.trim()
 
   if (input.startsWith('#')) {
-    const hex = input.slice(1)
+    const hex  = input.slice(1)
     const full = hex.length === HEX_SHORT
       ? hex.split('').map(c =>
         c + c)
@@ -68,7 +68,7 @@ export function parseColor (value: string): Rgb | null {
     return Number.isNaN(r + g + b) ? null : [ r, g, b ]
   }
 
-  const match = /^rgba?\(([^)]+)\)$/i.exec(input)
+  const match = (/^rgba?\(([^)]+)\)$/i).exec(input)
   if (!match)
     return null
 
@@ -77,7 +77,9 @@ export function parseColor (value: string): Rgb | null {
     .map(Number)
 
   return parts.length === 3 && parts.every(n =>
-    !Number.isNaN(n)) ? [ parts[0], parts[1], parts[2] ] : null
+    !Number.isNaN(n))
+    ? [ parts[0], parts[1], parts[2] ]
+    : null
 }
 
 /** Serialises back to the space-separated `rgb()` form the stylesheet uses. */

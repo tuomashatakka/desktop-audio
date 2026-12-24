@@ -1,3 +1,20 @@
+export const DEFAULT_CUSTOM_THEME: CustomTheme = {
+  version:         2,
+  name:            'Custom Theme',
+  background:      '#1a1a2e',
+  foreground:      '#eeeeee',
+  accent:          '#e94560',
+  borderIntensity: 0.35,
+  hoverIntensity:  0.45,
+  focusIntensity:  0.6,
+}
+
+const HEX_COLOR = /^#[\da-f]{6}$/iu
+
+export const CUSTOM_THEME_VARIABLES = Object.keys(
+  resolveCustomTheme(DEFAULT_CUSTOM_THEME)
+)
+
 /**
  * A compact custom-theme recipe.
  *
@@ -15,19 +32,6 @@ export interface CustomTheme {
   readonly hoverIntensity:  number
   readonly focusIntensity:  number
 }
-
-export const DEFAULT_CUSTOM_THEME: CustomTheme = {
-  version:         2,
-  name:            'Custom Theme',
-  background:      '#1a1a2e',
-  foreground:      '#eeeeee',
-  accent:          '#e94560',
-  borderIntensity: 0.35,
-  hoverIntensity:  0.45,
-  focusIntensity:  0.6,
-}
-
-const HEX_COLOR = /^#[\da-f]{6}$/iu
 
 function record (value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -106,7 +110,3 @@ export function resolveCustomTheme (theme: CustomTheme): Record<string, string> 
     '--wf-played':       t.accent,
   }
 }
-
-export const CUSTOM_THEME_VARIABLES = Object.keys(
-  resolveCustomTheme(DEFAULT_CUSTOM_THEME)
-)

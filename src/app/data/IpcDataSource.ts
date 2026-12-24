@@ -1,126 +1,92 @@
-// IpcDataSource.ts - DataSource adapter that wraps window.electronAPI calls
-// Preserves current Electron behaviour exactly
-
-import type { DisposableCollection } from 'disposable-events'
-import type { DataSource, DataEvent, DataListener, AudioMetadata, TrackDTO, ArtworkSize } from './DataSource'
-import { collectUnsubscribes } from '../utils/events'
+/**
+ * The Electron data source: SQLite and the scanner on the other side of
+ * `window.electronAPI`, audio and covers over `media://`.
+ *
+ * A track's id is its path, which is what makes both URL forms derivable here
+ * without asking the main process anything.
+ */
+import type { ElectronAPI } from '../../global'
+import type { TrackAnalysis, TrackPatch } from '../services/types'
+import { disposable } from '../utils/events'
 import { noop } from '../utils/noop'
-import type { TrackAnalysis } from '../services/types'
+import type { DataListener, DataSource, MediaHandle, Subscription, TrackDTO } from './DataSource'
 
 
 export class IpcDataSource implements DataSource {
-  private readonly _ipc = window.electronAPI
-  private trackIdToPath = new Map<string, string>()
+  private readonly ipc: ElectronAPI
+
+  constructor (ipc: ElectronAPI | undefined = window.electronAPI) {
+    if (!ipc)
+      throw new Error('IpcDataSource needs the Electron preload bridge')
+    this.ipc = ipc
+  }
 
   async addRoot (): Promise<string | null> {
-    const path = await (this._ipc?.selectDirectory() as Promise<string | null> ?? Promise.resolve(null))
-    if (!path)
-      return null
-    return path
+    return await this.ipc.selectDirectory()
+  }
+
+  load (): void {
+    this.ipc.loadLibrary()
   }
 
   scan (rootIds: readonly string[]): void {
-    // Fire and forget - results come via subscribe()
-    this._ipc?.scanLibrary([ ...rootIds ])
+    this.ipc.scanLibrary(rootIds)
   }
 
-  /**
-   * readBytes/readMetadata resolve a trackId through this map, so every path
-   * tracks enter the renderer by has to index them — not just live scans.
-   * Tracks restored from SQLite on startup come through load(), which used to
-   * skip this, leaving playback broken until the user triggered a rescan.
-   */
-  private indexPaths (tracks: readonly TrackDTO[]): void {
-    for (const t of tracks)
-      this.trackIdToPath.set(t.id, t.path)
+  async forgetRoots (roots: readonly string[], remaining: readonly string[]): Promise<void> {
+    if (roots.length > 0)
+      await this.ipc.forgetRoots(roots, remaining)
   }
 
-  /**
-   * Asks the main process to stream the cached library out of SQLite. Rows
-   * arrive on the hydrate channels wired up in {@link IpcDataSource.subscribe},
-   * so this returns nothing.
-   */
-  load (): void {
-    this._ipc?.loadLibrary()
-  }
-
-  /** See {@link DataSource.forgetRoots}. Deletes the rows on the writer thread. */
-  async forgetRoots (roots: readonly string[]): Promise<void> {
-    if (roots.length === 0)
-      return
-    await this._ipc?.forgetRoots([ ...roots ])
-  }
-
-  /** See {@link DataSource.forgetTracks}. */
   async forgetTracks (trackIds: readonly string[]): Promise<void> {
-    if (trackIds.length === 0)
-      return
-    await this._ipc?.forgetTracks([ ...trackIds ])
+    if (trackIds.length > 0)
+      await this.ipc.forgetTracks(trackIds)
   }
 
-  /**
-   * Relays scan and hydrate events. The four channel unsubscribes are gathered
-   * into one {@link DisposableCollection}, so the caller drops all of them
-   * with a single `dispose()` and cannot leak one by forgetting it.
-   */
-  subscribe (l: DataListener): DisposableCollection {
-    const relayTracks = (type: 'batch' | 'hydrate-batch') =>
-      (batch: unknown[]) => {
-        const tracks = batch as TrackDTO[]
-        this.indexPaths(tracks)
-        l({ type, tracks })
-      }
-
-    const unsubscribes = [
-      this._ipc?.onLibraryBatch(relayTracks('batch')) ?? noop,
-      this._ipc?.onLibraryDone(() =>
-        l({ type: 'done', totalCount: this.trackIdToPath.size })) ?? noop,
-      this._ipc?.onLibraryHydrateBatch(relayTracks('hydrate-batch')) ?? noop,
-      this._ipc?.onLibraryHydrateDone(() =>
-        l({ type: 'hydrate-done', totalCount: this.trackIdToPath.size })) ?? noop,
-      // Without this the `error` branch of every listener was unreachable under
-      // Electron: a worker that failed to spawn produced silence, not a fault.
-      this._ipc?.onLibraryError?.((message: string) =>
-        l({ type: 'error', message })) ?? noop,
-    ]
-
-    return collectUnsubscribes(...unsubscribes)
+  subscribe (listener: DataListener): Subscription {
+    return disposable(this.ipc.onLibraryEvent(listener))
   }
 
-  /** See {@link DataSource.readArtwork}. Cached main-side, per track and size. */
-  async readArtwork (trackId: string, size: ArtworkSize = 'thumb'): Promise<string | null> {
-    return await this._ipc?.getArtwork?.(trackId, size) ?? null
+  async openMedia (trackId: string): Promise<MediaHandle> {
+    return { url: `media://track/${encodeURIComponent(trackId)}`, dispose: noop }
   }
 
-  async readBytes (trackId: string): Promise<ArrayBuffer> {
-    const path = this.trackIdToPath.get(trackId)
-    if (!path)
-      throw new Error(`No path found for trackId: ${trackId}`)
-    return (this._ipc?.readFile(path) as Promise<ArrayBuffer>) ?? Promise.resolve(new ArrayBuffer(0))
+  artworkUrl (artId: string): string {
+    return `media://artwork/${artId}`
   }
 
-  async readMetadata (trackId: string): Promise<AudioMetadata> {
-    const path = this.trackIdToPath.get(trackId)
-    if (!path)
-      throw new Error(`No path found for trackId: ${trackId}`)
-    return (this._ipc?.getAudioMetadata(path) as Promise<AudioMetadata>) ??
-      Promise.resolve({ duration: 0 })
+  async readTrack (trackId: string): Promise<TrackDTO | null> {
+    return await this.ipc.readTrack(trackId)
+  }
+
+  async updateTrack (trackId: string, patch: TrackPatch, toFile = false): Promise<void> {
+    await this.ipc.updateTrack(trackId, patch, toFile)
+  }
+
+  async setArtwork (trackId: string, image: Blob | null, toFile = false): Promise<string | null> {
+    return await this.ipc.setArtwork(trackId, image && {
+      mime: image.type,
+      data: new Uint8Array(await image.arrayBuffer()),
+    }, toFile)
+  }
+
+  async readWaveform (trackId: string): Promise<Float32Array | null> {
+    const bytes = await this.ipc.readWaveform(trackId)
+
+    // Copied out, because a view into the transferred bytes is not guaranteed
+    // to start on the four-byte boundary a Float32Array needs.
+    return bytes ? new Float32Array(bytes.slice().buffer) : null
+  }
+
+  async saveWaveform (trackId: string, bars: Float32Array): Promise<void> {
+    await this.ipc.saveWaveform(trackId, new Uint8Array(bars.buffer, bars.byteOffset, bars.byteLength))
   }
 
   async analyzeTrack (trackId: string): Promise<TrackAnalysis | null> {
-    const path = this.trackIdToPath.get(trackId)
-    if (!path)
-      throw new Error(`No path found for trackId: ${trackId}`)
-
-    return await this._ipc?.analyzeTrack?.(trackId, path) ?? null
+    return await this.ipc.analyzeTrack(trackId)
   }
 
-  /** Awaits the write, so a failed save is a rejected promise and not silence. */
-  async upsertTrack (track: TrackDTO): Promise<void> {
-    await this._ipc?.upsertModel?.('track', track as unknown as Record<string, unknown>)
-  }
-
-  async deleteTrack (trackId: string): Promise<void> {
-    await this._ipc?.deleteModel?.('track', trackId)
+  async saveAnalysis (trackId: string, analysis: TrackAnalysis): Promise<void> {
+    await this.ipc.saveAnalysis(trackId, analysis)
   }
 }

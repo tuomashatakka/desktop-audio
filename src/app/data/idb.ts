@@ -1,79 +1,63 @@
-import type { TrackDTO } from './DataSource'
+/**
+ * IndexedDB as a handful of awaitable calls.
+ *
+ * One connection for the page's lifetime, values stored under explicit keys.
+ */
 
+const DB_NAME = 'desktop-audio'
 
-const DB_NAME    = 'desktop-audio'
-const DB_VERSION = 1
+/** 2 dropped the version-1 stores: they held no tags, art or durable ids. */
+const DB_VERSION = 2
 
-export interface DBSchema {
-  roots:  { key: string; value: { id: string; label: string; handle: FileSystemDirectoryHandle }}
-  tracks: { key: string; value: TrackDTO }
-}
+const STORES = [ 'roots', 'tracks', 'artwork', 'waveforms', 'analysis' ] as const
 
-export async function openDB (): Promise<IDBDatabase> {
+let connection: Promise<IDBDatabase> | null = null
+
+export type StoreName = typeof STORES[number]
+
+function settled<T> (request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    const req           = indexedDB.open(DB_NAME, DB_VERSION)
-    req.onupgradeneeded = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains('roots'))
-        db.createObjectStore('roots', { keyPath: 'key' })
-      if (!db.objectStoreNames.contains('tracks'))
-        db.createObjectStore('tracks', { keyPath: 'key' })
-    }
-    req.onsuccess = () =>
-      resolve(req.result)
-    req.onerror = () =>
-      reject(req.error)
+    request.onsuccess = () =>
+      resolve(request.result)
+    request.onerror = () =>
+      reject(request.error ?? new Error('IndexedDB request failed'))
   })
 }
 
-export async function idbGet (store: string, key: string): Promise<unknown> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx          = db.transaction(store, 'readonly')
-    const objectStore = tx.objectStore(store)
-    const req         = objectStore.get(key)
-    req.onsuccess     = () =>
-      resolve(req.result)
-    req.onerror = () =>
-      reject(req.error)
-  })
+function openDB (): Promise<IDBDatabase> {
+  const request = indexedDB.open(DB_NAME, DB_VERSION)
+
+  request.onupgradeneeded = () => {
+    const db = request.result
+    for (const name of Array.from(db.objectStoreNames))
+      db.deleteObjectStore(name)
+    for (const name of STORES)
+      db.createObjectStore(name)
+  }
+
+  return settled(request)
 }
 
-export async function idbSet (store: string, key: string, value: unknown): Promise<void> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx          = db.transaction(store, 'readwrite')
-    const objectStore = tx.objectStore(store)
-    const req         = objectStore.put({ key, value })
-    req.onsuccess     = () =>
-      resolve()
-    req.onerror = () =>
-      reject(req.error)
-  })
+async function storeOf (name: StoreName, mode: IDBTransactionMode): Promise<IDBObjectStore> {
+  connection ??= openDB()
+  return (await connection).transaction(name, mode).objectStore(name)
 }
 
-export async function idbDelete (store: string, key: string): Promise<void> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx          = db.transaction(store, 'readwrite')
-    const objectStore = tx.objectStore(store)
-    const req         = objectStore.delete(key)
-    req.onsuccess     = () =>
-      resolve()
-    req.onerror = () =>
-      reject(req.error)
-  })
+export async function idbGet<T> (store: StoreName, key: string): Promise<T | undefined> {
+  return await settled((await storeOf(store, 'readonly')).get(key)) as T | undefined
 }
 
-export async function idbGetAll (store: string): Promise<unknown[]> {
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    const tx          = db.transaction(store, 'readonly')
-    const objectStore = tx.objectStore(store)
-    const req         = objectStore.getAll()
-    req.onsuccess     = () =>
-      resolve(req.result)
-    req.onerror = () =>
-      reject(req.error)
-  })
+export async function idbGetAll<T> (store: StoreName): Promise<T[]> {
+  return await settled((await storeOf(store, 'readonly')).getAll()) as T[]
+}
+
+export async function idbSet (store: StoreName, key: string, value: unknown): Promise<void> {
+  await settled((await storeOf(store, 'readwrite')).put(value, key))
+}
+
+/** Several deletes in one transaction. */
+export async function idbDelete (store: StoreName, keys: readonly string[]): Promise<void> {
+  const objects = await storeOf(store, 'readwrite')
+  await Promise.all(keys.map(key =>
+    settled(objects.delete(key))))
 }

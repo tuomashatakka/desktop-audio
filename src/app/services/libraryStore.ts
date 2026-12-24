@@ -1,0 +1,277 @@
+/**
+ * The library in memory, kept in step with a {@link DataSource}.
+ *
+ * Framework-free: it owns the track map, listens to the source's events and
+ * publishes immutable snapshots. Streams arrive far faster than anyone can read
+ * a list, so publishing is throttled — the first rows appear at once, the rest
+ * a few times a second.
+ */
+import type { DataEvent, DataSource, Subscription } from '../data/DataSource'
+import { isWithinAny, removedRoots } from '../utils/paths'
+import { createThrottle } from '../utils/schedule'
+import { buildFolderTree, openFolders, revealFolder, toggleFolder } from './folderTree'
+import type { FolderNode, Track, TrackPatch } from './types'
+
+
+const PUBLISH_INTERVAL_MS = 250
+
+/**
+ * How long a removed folder's tracks stay stored, in case that was a mistake.
+ * A little longer than the notice offering to undo it is on screen.
+ */
+const FORGET_AFTER_MS = 12_000
+
+export const EMPTY_LIBRARY: LibrarySnapshot = {
+  tracks:    [],
+  trackById: new Map(),
+  folders:   [],
+  hydrated:  false,
+  scanning:  false,
+  scanned:   0,
+}
+
+export interface LibrarySnapshot {
+  readonly tracks:    readonly Track[]
+  readonly trackById: ReadonlyMap<string, Track>
+  readonly folders:   readonly FolderNode[]
+
+  /** False until what was stored has been read back; an empty list means nothing before then. */
+  readonly hydrated: boolean
+
+  /** Whether a scan is running, and how many files it has been past so far. */
+  readonly scanning: boolean
+  readonly scanned:  number
+}
+
+interface LibraryStoreOptions {
+  readonly onError?: (message: string) => void
+}
+
+export class LibraryStore {
+  private snapshot: LibrarySnapshot = EMPTY_LIBRARY
+  private tracks = new Map<string, Track>()
+
+  /** Whether tracks came or went since the last publish, and so did folders. */
+  private placesChanged = false
+
+  /** `null` until settings are final; see {@link LibraryStore.setRoots}. */
+  private roots: readonly string[] | null = null
+
+  /** Folders just removed, and the timers that will forget what was in them. */
+  private readonly doomed = new Map<string, ReturnType<typeof setTimeout>>()
+
+  private readonly listeners = new Set<() => void>()
+  private readonly publisher = createThrottle(() =>
+    this.publishTracks(), PUBLISH_INTERVAL_MS)
+
+  private readonly subscription: Subscription
+
+  readonly subscribe = (listener: () => void): () => void => {
+    this.listeners.add(listener)
+    return () =>
+      this.listeners.delete(listener)
+  }
+
+  readonly getSnapshot = (): LibrarySnapshot =>
+    this.snapshot
+
+  readonly rescan = (): void => {
+    if (this.roots && this.roots.length > 0)
+      this.data.scan(this.roots)
+  }
+
+  /** Edit tracks: on screen at once, on disk when the write lands. */
+  readonly updateTracks = async (trackIds: readonly string[], patch: TrackPatch, toFile = false): Promise<void> => {
+    const updated = new Map<string, Track>()
+
+    for (const id of trackIds) {
+      const track = this.tracks.get(id)
+      if (track)
+        updated.set(id, { ...track, ...patch })
+    }
+
+    this.merge([ ...updated.values() ])
+    this.publisher.flush()
+
+    await Promise.all(trackIds.map(id =>
+      this.data.updateTrack(id, patch, toFile)))
+  }
+
+  /** Replace or clear the cover of several tracks at once. */
+  readonly setArtwork = async (trackIds: readonly string[], image: Blob | null, toFile = false): Promise<void> => {
+    const updated = new Map<string, Track>()
+
+    for (const id of trackIds) {
+      const artId = await this.data.setArtwork(id, image, toFile)
+      const track = this.tracks.get(id)
+      if (track)
+        updated.set(id, { ...track, artId: artId ?? undefined })
+    }
+
+    this.merge([ ...updated.values() ])
+    this.publisher.flush()
+  }
+
+  readonly toggleFolder = (path: string): void =>
+    this.publish({ folders: toggleFolder(this.snapshot.folders, path) })
+
+  readonly revealFolder = (path: string): void => {
+    const folders = revealFolder(this.snapshot.folders, path)
+    if (folders !== this.snapshot.folders)
+      this.publish({ folders })
+  }
+
+  constructor (
+    private readonly data: DataSource,
+    private readonly options: LibraryStoreOptions = {}
+  ) {
+    this.subscription = data.subscribe(event =>
+      this.receive(event))
+  }
+
+  private publish (change: Partial<LibrarySnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...change }
+    for (const listener of this.listeners)
+      listener()
+  }
+
+  private publishTracks (change: Partial<LibrarySnapshot> = {}): void {
+    const tracks = [ ...this.tracks.values() ]
+
+    // The very first tree opens its roots; every later one opens what was open.
+    const open = this.snapshot.folders.length > 0 ? openFolders(this.snapshot.folders) : null
+
+    const folders = this.placesChanged
+      ? tracks.length > 0 ? buildFolderTree(this.roots ?? [], tracks, open) : []
+      : this.snapshot.folders
+
+    this.placesChanged = false
+    this.publish({ tracks, folders, trackById: new Map(this.tracks), ...change })
+  }
+
+  private receive (event: DataEvent): void {
+    switch (event.type) {
+      case 'hydrate-batch':
+        // A scan can overtake the hydrate, and what it says is newer.
+        this.merge(event.tracks.filter(track =>
+          !this.tracks.has(track.id)))
+        this.publisher.request()
+        break
+      case 'hydrate-done':
+        this.discardStrays()
+        this.publisher.cancel()
+        this.publishTracks({ hydrated: true })
+        break
+      case 'patch':
+        this.merge(event.tracks)
+        this.drop(event.removed)
+        this.publisher.request()
+        break
+      case 'scan-start':
+        this.publish({ scanning: true, scanned: 0 })
+        break
+      case 'scan-progress':
+        this.publish({ scanned: event.seen })
+        break
+      case 'scan-done':
+        this.publisher.cancel()
+        this.publishTracks({ scanning: false, scanned: event.totalCount })
+        break
+      case 'error':
+        this.publish({ scanning: false })
+        this.options.onError?.(event.message)
+        break
+    }
+  }
+
+  private merge (tracks: readonly Track[]): void {
+    for (const track of tracks) {
+      this.placesChanged ||= !this.tracks.has(track.id)
+      this.tracks.set(track.id, track)
+    }
+  }
+
+  private drop (trackIds: readonly string[]): void {
+    for (const id of trackIds)
+      this.placesChanged = this.tracks.delete(id) || this.placesChanged
+  }
+
+  /**
+   * Let go of stored tracks no configured folder covers any more, and forget
+   * them — unless that is *every* track. Then the folders and the paths are
+   * more likely speaking different languages than the user is to have emptied
+   * their library, so what is stored stays stored.
+   */
+  private discardStrays (): void {
+    const { roots } = this
+    if (!roots || roots.length === 0)
+      return
+
+    const strays = [ ...this.tracks.keys() ].filter(id =>
+      !isWithinAny(id, roots))
+    const isEverything = strays.length === this.tracks.size
+    this.drop(strays)
+
+    const forgotten = strays.filter(id =>
+      !isWithinAny(id, [ ...this.doomed.keys() ]))
+    if (forgotten.length > 0 && !isEverything)
+      this.report(this.data.forgetTracks(forgotten))
+  }
+
+  private report (work: Promise<unknown>): void {
+    work.catch((error: unknown) =>
+      this.options.onError?.(error instanceof Error ? error.message : String(error)))
+  }
+
+  /** Forget what a removed folder held, unless it comes back first. */
+  private doom (root: string): void {
+    this.doomed.set(root, setTimeout(() => {
+      this.doomed.delete(root)
+      this.report(this.data.forgetRoots([ root ], this.roots ?? []))
+    }, FORGET_AFTER_MS))
+  }
+
+  /** Whether `root` was about to be forgotten; it no longer is. */
+  private reprieve (root: string): boolean {
+    clearTimeout(this.doomed.get(root))
+    return this.doomed.delete(root)
+  }
+
+  /**
+   * The folders the library is made of. The first call loads what is stored;
+   * each one after that lets go of what disappeared and scans what is left.
+   */
+  setRoots (roots: readonly string[]): void {
+    const removed   = removedRoots(this.roots, roots)
+    const returning = roots.filter(root =>
+      this.reprieve(root))
+    const isFirst = this.roots === null
+    this.roots    = [ ...roots ]
+
+    // With no folders there is nothing to show, whatever is still stored.
+    if (isFirst && roots.length === 0)
+      this.publish({ hydrated: true })
+    else if (isFirst || returning.length > 0)
+      this.data.load()
+
+    if (removed.length > 0) {
+      this.placesChanged = true
+      this.drop([ ...this.tracks.keys() ].filter(id =>
+        isWithinAny(id, removed) && !isWithinAny(id, roots)))
+      this.publisher.flush()
+
+      for (const root of removed)
+        this.doom(root)
+    }
+
+    this.rescan()
+  }
+
+  dispose (): void {
+    for (const timer of this.doomed.values())
+      clearTimeout(timer)
+    this.publisher.cancel()
+    this.subscription.dispose()
+    this.listeners.clear()
+  }
+}

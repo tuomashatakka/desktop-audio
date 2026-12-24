@@ -1,0 +1,49 @@
+/**
+ * Library search.
+ *
+ * Every word has to match somewhere, in any order and any field, so
+ * `radiohead kid 2000` finds the album. Case and accents are folded away on
+ * both sides — `bjork` finds Björk — and a track's searchable text is built
+ * once and remembered against the track object itself, so an edited track (a new
+ * object) is re-indexed and a forgotten one is collected.
+ */
+import type { Track } from '../services/types'
+
+
+const haystacks = new WeakMap<Track, string>()
+
+/** Combining marks, left behind when an accented letter is decomposed. */
+const MARKS = /\p{M}+/gu
+
+export function fold (text: string): string {
+  return text.normalize('NFD').replace(MARKS, '')
+    .toLowerCase()
+}
+
+function haystackOf (track: Track): string {
+  const known = haystacks.get(track)
+  if (known !== undefined)
+    return known
+
+  const text = fold([
+    track.title, track.artist, track.album, track.albumArtist, track.composer,
+    track.genre, track.year, track.grouping, track.comment, track.path,
+  ].filter(Boolean).join('\n'))
+
+  haystacks.set(track, text)
+  return text
+}
+
+/** The tracks matching every word of `query`, in the order they were given. */
+export function searchTracks<T extends Track> (tracks: readonly T[], query: string): readonly T[] {
+  const words = fold(query).split(/\s+/)
+    .filter(Boolean)
+
+  return words.length === 0
+    ? tracks
+    : tracks.filter(track => {
+      const text = haystackOf(track)
+      return words.every(word =>
+        text.includes(word))
+    })
+}

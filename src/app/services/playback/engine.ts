@@ -1,0 +1,687 @@
+/**
+ * The playback engine: two decks, a queue, and the audio graph behind them.
+ *
+ *     deck A ─ fader ─┐
+ *                     ├─ DSP chain ─ analyser ─ volume ─ speakers
+ *     deck B ─ fader ─┘
+ *
+ * No React. The provider subscribes to it, and so could anything else.
+ *
+ * - **State and time are published separately.** Everything about playback
+ *   changes when the user does something; the position changes four times a
+ *   second, forever. Folding the two together re-rendered the whole library
+ *   four times a second for as long as anything was playing.
+ * - **The analyser sits after the DSP chain** so the spectrum shows what is
+ *   coming out, and **volume sits after the analyser** so turning it down
+ *   neither flattens the picture nor changes what the compressor and limiter
+ *   hear.
+ * - **What the elements report is the truth.** `isPlaying` flips optimistically
+ *   when asked, and is corrected by the element's own events.
+ */
+import type { MediaHandle } from '../../data/DataSource'
+import { createDspChain, DEFAULT_DSP } from '../dspChain'
+import type { DspChain, DspSettings, DynamicsModule } from '../dspChain'
+import type { Track } from '../types'
+import { Deck } from './deck'
+import {
+  createQueue, currentOf, EMPTY_QUEUE, neighbour,
+  withAppended, withMoved, withNext, withoutTracks, withShuffle,
+} from './queue'
+import type { PlayQueue, RepeatMode, Step } from './queue'
+
+
+/** How many played tracks {@link PlaybackState.history} keeps. */
+const MAX_HISTORY = 200
+
+/** "Previous" restarts the track once it is this far in, as everywhere else. */
+const RESTART_AFTER_S = 3
+
+/** How long before the end the next track is opened on the other deck. */
+const PRELOAD_AHEAD_S = 20
+
+/**
+ * `timeupdate` is too coarse to end a track by. Inside this window the handover
+ * is put on a timer instead, so it lands on the last sample.
+ */
+const HANDOVER_WINDOW_S = 0.6
+
+/** How long a pause lasts before the audio device is given back. */
+const SUSPEND_AFTER_MS = 10_000
+
+/** A crossfade never eats more than this share of the track it starts from. */
+const MAX_FADE_SHARE = 1 / 3
+
+/** Ramp for a volume change: too quick to hear, too slow to click. */
+const VOLUME_RAMP_S = 0.015
+
+/**
+ * 4096 puts a bin at ~10.8 Hz (44.1 kHz), which is what lets the spectrum panel
+ * name the note under a peak rather than guess at it.
+ */
+const FFT_SIZE = 4096
+
+const INITIAL_STATE: PlaybackState = {
+  currentTrack: null,
+  isPlaying:    false,
+  isLoading:    false,
+  duration:     0,
+  queue:        [],
+  queueIndex:   -1,
+  history:      [],
+  analyzer:     null,
+}
+
+/** Everything about playback except where in the track it is. */
+export interface PlaybackState {
+  readonly currentTrack: Track | null
+  readonly isPlaying:    boolean
+  readonly isLoading:    boolean
+  readonly duration:     number
+
+  /** The list playback is walking, and where in it we are (`-1` = nowhere). */
+  readonly queue:      readonly Track[]
+  readonly queueIndex: number
+
+  /**
+   * Tracks that have started playing, most recent first. A replay moves the
+   * track back to the front instead of duplicating it, which makes the list
+   * read as "what I have been playing" rather than as a log.
+   */
+  readonly history:  readonly Track[]
+  readonly analyzer: AnalyserNode | null
+}
+
+/** Enough of a session to pick it up where it was left. */
+export interface PlaybackSession {
+  readonly tracks:   readonly Track[]
+  readonly index:    number
+  readonly position: number
+  readonly history:  readonly Track[]
+}
+
+interface EngineOptions {
+  readonly openMedia: (trackId: string) => Promise<MediaHandle>
+
+  /** Told about a track that would not play, before it is skipped. */
+  readonly onFailure?: (track: Track, reason: string) => void
+}
+
+type Listener = () => void
+
+export class PlaybackEngine {
+  private state: PlaybackState = INITIAL_STATE
+  private time = 0
+  private queue: PlayQueue = EMPTY_QUEUE
+
+  private active = new Deck()
+  private standby = new Deck()
+
+  private context: AudioContext | null = null
+  private chain:   DspChain | null = null
+  private output:  GainNode | null = null
+
+  private repeat: RepeatMode = 'none'
+  private shuffle = false
+  private crossfade = 0
+  private volume = 1
+  private dsp:    DspSettings = DEFAULT_DSP
+
+  private handoverTimer: ReturnType<typeof setTimeout> | undefined
+  private suspendTimer:  ReturnType<typeof setTimeout> | undefined
+
+  /** Tracks in a row that would not play; stops a dead queue from spinning. */
+  private failures = 0
+
+  private readonly stateListeners = new Set<Listener>()
+  private readonly timeListeners = new Set<Listener>()
+  private readonly seekListeners = new Set<Listener>()
+  private readonly teardown: Listener[]
+
+  readonly subscribe = (listener: Listener): Listener => {
+    this.stateListeners.add(listener)
+    return () =>
+      this.stateListeners.delete(listener)
+  }
+
+  readonly subscribeTime = (listener: Listener): Listener => {
+    this.timeListeners.add(listener)
+    return () =>
+      this.timeListeners.delete(listener)
+  }
+
+  /** Only jumps, not the ordinary passage of time. */
+  readonly subscribeSeek = (listener: Listener): Listener => {
+    this.seekListeners.add(listener)
+    return () =>
+      this.seekListeners.delete(listener)
+  }
+
+  readonly getState = (): PlaybackState =>
+    this.state
+
+  readonly getTime = (): number =>
+    this.time
+
+  /** Replace the queue and start at `startIndex`. */
+  readonly playQueue = (tracks: readonly Track[], startIndex = 0): void => {
+    if (tracks.length === 0)
+      return
+
+    this.failures = 0
+    this.setQueue(createQueue(tracks, startIndex, this.shuffle))
+    void this.open(this.queue.index)
+  }
+
+  /** Play one track on its own — a queue of one, honestly. */
+  readonly play = (track: Track): void =>
+    this.playQueue([ track ])
+
+  /** Jump to a track that is already queued, leaving the queue as it is. */
+  readonly jumpTo = (trackId: string): void => {
+    const index = this.queue.tracks.findIndex(track =>
+      track.id === trackId)
+    if (index >= 0)
+      void this.open(index)
+  }
+
+  readonly pause = (): void => {
+    clearTimeout(this.handoverTimer)
+    this.publish({ isPlaying: false })
+    this.active.audio.pause()
+    // Mid-crossfade there are two of them sounding.
+    this.standby.audio.pause()
+    this.suspendWhenIdle()
+  }
+
+  readonly resume = (): void => {
+    if (!this.state.currentTrack)
+      return
+
+    // Nothing on the deck means it failed, or was restored from last time.
+    if (this.active.trackId === null) {
+      void this.open(this.queue.index)
+      return
+    }
+
+    this.openGraph()
+    this.publish({ isPlaying: true })
+    void this.start()
+  }
+
+  readonly toggle = (): void =>
+    this.state.isPlaying ? this.pause() : this.resume()
+
+  readonly stop = (): void => {
+    clearTimeout(this.handoverTimer)
+    this.active.release()
+    this.standby.release()
+    this.queue = { ...this.queue, index: -1 }
+    this.publishTime(0)
+    this.publish({ isPlaying: false, isLoading: false, currentTrack: null, queueIndex: -1, duration: 0 })
+    this.suspendWhenIdle()
+  }
+
+  readonly seek = (time: number): void => {
+    clearTimeout(this.handoverTimer)
+
+    const target = Math.max(0, Math.min(time, this.state.duration || time))
+    this.active.seek(target)
+    this.publishTime(target)
+    for (const listener of this.seekListeners)
+      listener()
+  }
+
+  readonly seekBy = (seconds: number): void => {
+    if (this.state.currentTrack)
+      this.seek(this.time + seconds)
+  }
+
+  readonly next = (): void => {
+    this.failures = 0
+    this.advance(1)
+  }
+
+  readonly previous = (): void => {
+    this.failures = 0
+    if (this.time > RESTART_AFTER_S || !this.advance(-1))
+      this.seek(0)
+  }
+
+  readonly enqueue = (tracks: readonly Track[]): void =>
+    this.requeue(queue =>
+      withAppended(queue, tracks), tracks)
+
+  readonly enqueueNext = (tracks: readonly Track[]): void =>
+    this.requeue(queue =>
+      withNext(queue, tracks), tracks)
+
+  readonly removeFromQueue = (trackIds: readonly string[]): void => {
+    const doomed  = new Set(trackIds)
+    const current = this.state.currentTrack?.id
+    const next    = current && doomed.has(current) ? neighbour(this.queue, 1, 'none') : null
+    const heir    = next === null
+      ? undefined
+      : this.queue.tracks.slice(next).find(track =>
+        !doomed.has(track.id))
+
+    this.setQueue(withoutTracks(this.queue, doomed))
+    if (!current || !doomed.has(current))
+      return
+
+    // The current track went with them: carry on with what came after it.
+    if (heir && this.state.isPlaying)
+      this.jumpTo(heir.id)
+    else
+      this.stop()
+  }
+
+  readonly moveInQueue = (trackIds: readonly string[], beforeId: string | null): void =>
+    this.setQueue(withMoved(this.queue, trackIds, beforeId))
+
+  /** Keep only what is playing. */
+  readonly clearQueue = (): void => {
+    const { currentTrack } = this.state
+    this.setQueue(createQueue(currentTrack ? [ currentTrack ] : [], 0, this.shuffle))
+  }
+
+  /**
+   * Take in the library's current copies of the tracks this holds, so an edited
+   * title or cover shows up in the player and the queue as well.
+   */
+  readonly refreshTracks = (library: ReadonlyMap<string, Track>): void => {
+    const refresh = (tracks: readonly Track[]) => {
+      const next = tracks.map(track =>
+        library.get(track.id) ?? track)
+      return next.some((track, i) =>
+        track !== tracks[i])
+        ? next
+        : tracks
+    }
+
+    const queue            = refresh(this.queue.tracks)
+    const history          = refresh(this.state.history)
+    const { currentTrack } = this.state
+    const current          = currentTrack && (library.get(currentTrack.id) ?? currentTrack)
+
+    if (queue === this.queue.tracks && history === this.state.history && current === currentTrack)
+      return
+
+    this.queue = { ...this.queue, tracks: queue }
+    this.publish({ queue, history, currentTrack: current })
+  }
+
+  /** Put a previous session's queue back, paused where it was. */
+  readonly restore = ({ tracks, index, position, history }: PlaybackSession): void => {
+    if (this.state.currentTrack || tracks.length === 0)
+      return
+
+    this.queue  = createQueue(tracks, index, this.shuffle)
+
+    const track = currentOf(this.queue)
+    if (!track)
+      return
+
+    this.publishTime(position)
+    this.publish({
+      queue:        tracks,
+      queueIndex:   this.queue.index,
+      currentTrack: track,
+      duration:     track.duration,
+      history,
+    })
+
+    this.active.load(track.id, this.options.openMedia)
+      .then(loaded => {
+        if (loaded)
+          this.active.seek(position)
+      })
+      .catch(() =>
+        this.active.release())
+  }
+
+  readonly setRepeat = (repeat: RepeatMode): void => {
+    this.repeat            = repeat
+    this.active.audio.loop = repeat === 'one'
+  }
+
+  readonly setShuffle = (shuffle: boolean): void => {
+    this.shuffle = shuffle
+    this.queue   = withShuffle(this.queue, shuffle)
+  }
+
+  readonly setCrossfade = (seconds: number): void => {
+    this.crossfade = seconds
+  }
+
+  readonly setVolume = (volume: number): void => {
+    this.volume = Math.max(0, Math.min(1, volume))
+    this.output?.gain.setTargetAtTime(this.level, this.context?.currentTime ?? 0, VOLUME_RAMP_S)
+  }
+
+  readonly setDsp = (dsp: DspSettings): void => {
+    this.dsp = dsp
+    this.chain?.apply(dsp)
+  }
+
+  /** Gain reduction one dynamics module is applying right now, in dB (≤ 0). */
+  readonly reductionOf = (module: DynamicsModule): number =>
+    this.chain?.reductionOf(module) ?? 0
+
+  constructor (private readonly options: EngineOptions) {
+    this.teardown = [ this.active, this.standby ].map(deck =>
+      this.listenTo(deck))
+  }
+
+  private publish (change: Partial<PlaybackState>): void {
+    this.state = { ...this.state, ...change }
+    for (const listener of this.stateListeners)
+      listener()
+  }
+
+  private publishTime (time: number): void {
+    this.time = time
+    for (const listener of this.timeListeners)
+      listener()
+  }
+
+  /** Replace the queue and everything in the state that mirrors it. */
+  private setQueue (queue: PlayQueue): void {
+    this.queue = queue
+    this.publish({
+      queue:        queue.tracks,
+      queueIndex:   queue.index,
+      currentTrack: currentOf(queue) ?? this.state.currentTrack,
+    })
+  }
+
+  /** Built on the first play, and once: a context may not start before a gesture. */
+  private openGraph (): void {
+    if (!this.context) {
+      // `playback` asks for the largest comfortable buffer. Nothing here is
+      // played live, and a bigger one rides out whatever the machine is doing.
+      const context  = new AudioContext({ latencyHint: 'playback' })
+      const analyzer = context.createAnalyser()
+      const chain    = createDspChain(context)
+      const output   = context.createGain()
+
+      analyzer.fftSize  = FFT_SIZE
+      output.gain.value = this.level
+
+      chain.apply(this.dsp)
+      chain.output.connect(analyzer)
+      analyzer.connect(output)
+      output.connect(context.destination)
+
+      for (const deck of [ this.active, this.standby ])
+        deck.connect(context, chain.input)
+
+      this.context = context
+      this.chain   = chain
+      this.output  = output
+      this.publish({ analyzer })
+    }
+
+    clearTimeout(this.suspendTimer)
+    if (this.context.state === 'suspended')
+      void this.context.resume()
+  }
+
+  /** A running graph keeps the sound card open and a core awake, for silence. */
+  private suspendWhenIdle (): void {
+    clearTimeout(this.suspendTimer)
+    this.suspendTimer = setTimeout(() => {
+      if (!this.state.isPlaying)
+        void this.context?.suspend()
+    }, SUSPEND_AFTER_MS)
+  }
+
+  /** Loudness is roughly the square of amplitude, so the slider is squared. */
+  private get level (): number {
+    return this.volume ** 2
+  }
+
+  private listenTo (deck: Deck): Listener {
+    const whenActive = (handler: Listener) =>
+      () => {
+        if (deck === this.active)
+          handler()
+      }
+
+    const handlers: Readonly<Record<string, Listener>> = {
+      timeupdate: () =>
+        this.tick(),
+      durationchange: () => {
+        if (Number.isFinite(deck.audio.duration))
+          this.publish({ duration: deck.audio.duration })
+      },
+      playing: () => {
+        this.failures = 0
+        this.publish({ isPlaying: true, isLoading: false })
+      },
+      waiting: () =>
+        this.publish({ isLoading: true }),
+      canplay: () =>
+        this.publish({ isLoading: false }),
+
+      // Someone other than this class paused it — the OS taking the audio
+      // device away, for one. `ended` pauses too, and has its own handler; and
+      // letting go of the last file pauses it while the next one is loading.
+      pause: () => {
+        if (!deck.audio.ended && !this.state.isLoading && deck.trackId !== null)
+          this.publish({ isPlaying: false })
+      },
+      ended: () => {
+        if (!this.handOver(0) && !this.advance(1))
+          this.finish()
+      },
+      error: () => {
+        if (deck.trackId !== null)
+          this.fail(new Error('its format is not one this app can play'))
+      },
+    }
+
+    const bound = Object.entries(handlers).map(([ type, handler ]) =>
+      [ type, whenActive(handler) ] as const)
+
+    for (const [ type, handler ] of bound)
+      deck.audio.addEventListener(type, handler)
+
+    return () => {
+      for (const [ type, handler ] of bound)
+        deck.audio.removeEventListener(type, handler)
+    }
+  }
+
+  private tick (): void {
+    const { audio } = this.active
+    this.publishTime(this.active.position)
+
+    const remaining = audio.duration - this.active.position
+    if (!Number.isFinite(remaining) || audio.loop)
+      return
+
+    const fade = Math.min(this.crossfade, audio.duration * MAX_FADE_SHARE)
+    if (remaining < Math.max(PRELOAD_AHEAD_S, fade * 2))
+      this.prepareNext()
+
+    clearTimeout(this.handoverTimer)
+    if (fade > 0 && remaining <= fade)
+      this.handOver(remaining)
+    else if (remaining < HANDOVER_WINDOW_S && this.state.isPlaying)
+      this.handoverTimer = setTimeout(() =>
+        this.handOver(0), remaining * 1000)
+  }
+
+  private nextTrack (): Track | null {
+    const index = neighbour(this.queue, 1, this.repeat)
+    return index === null ? null : this.queue.tracks[index] ?? null
+  }
+
+  /** Open whatever comes next on the idle deck. Safe to call on every tick. */
+  private prepareNext (): void {
+    const next = this.nextTrack()
+
+    // A queue of one on repeat is already on the active deck.
+    if (!next || next.id === this.standby.trackId || next.id === this.active.trackId)
+      return
+
+    this.standby.load(next.id, this.options.openMedia).catch(() => {
+      // Left for the real load to report, if playback ever gets there.
+      this.standby.release()
+    })
+  }
+
+  /** Make the prepared deck the playing one. `false` if none was prepared. */
+  private handOver (fadeSeconds: number): boolean {
+    clearTimeout(this.handoverTimer)
+
+    const next = this.nextTrack()
+    if (!next || this.standby.trackId !== next.id || !this.standby.ready)
+      return false
+
+    const outgoing = this.active
+    this.active    = this.standby
+    this.standby   = outgoing
+
+    // The outgoing track is left to play out its last milliseconds, or fade.
+    if (fadeSeconds > 0) {
+      this.active.ramp(0, 1, fadeSeconds)
+      outgoing.ramp(1, 0, fadeSeconds)
+    }
+    else
+      this.active.setLevel(1)
+
+    this.enter(this.queue.tracks.indexOf(next))
+    this.publish({ duration: Number.isFinite(this.active.audio.duration) ? this.active.audio.duration : next.duration })
+    void this.start()
+    return true
+  }
+
+  /** Record `index` as the current track, for the queue and the history. */
+  private enter (index: number): void {
+    const track = this.queue.tracks[index]
+    if (!track)
+      return
+
+    this.queue = { ...this.queue, index }
+    this.publishTime(0)
+    this.publish({
+      currentTrack: track,
+      queueIndex:   index,
+      queue:        this.queue.tracks,
+      duration:     track.duration,
+      history:      [ track, ...this.state.history.filter(played =>
+        played.id !== track.id) ].slice(0, MAX_HISTORY),
+    })
+  }
+
+  /** Load and start one track of the queue from cold. */
+  private async open (index: number): Promise<void> {
+    const track = this.queue.tracks[index]
+    if (!track)
+      return
+
+    clearTimeout(this.handoverTimer)
+    this.enter(index)
+    this.publish({ isPlaying: true, isLoading: true })
+    this.openGraph()
+
+    // Already waiting on the other deck — "next" near the end of a track.
+    if (this.standby.trackId === track.id && this.standby.ready) {
+      const outgoing = this.active
+      this.active    = this.standby
+      this.standby   = outgoing
+      outgoing.release()
+      this.active.setLevel(1)
+      await this.start()
+      return
+    }
+
+    this.standby.release()
+    this.active.setLevel(1)
+
+    try {
+      // Pausing while a file is still opening has to stick.
+      if (await this.active.load(track.id, this.options.openMedia) && this.state.isPlaying)
+        await this.start()
+    }
+    catch (error) {
+      this.fail(error)
+    }
+  }
+
+  private async start (): Promise<void> {
+    const { audio } = this.active
+    audio.loop      = this.repeat === 'one'
+
+    try {
+      await audio.play()
+    }
+    catch (error) {
+      if (!isAbort(error))
+        this.fail(error)
+    }
+  }
+
+  /** Report the current track and carry on with the next one. */
+  private fail (error: unknown): void {
+    const { currentTrack } = this.state
+
+    // The element's `error` event and the rejected `play()` are one failure
+    // reported twice; releasing the deck is what makes the second one moot.
+    if (!currentTrack || this.active.trackId === null)
+      return
+    this.active.release()
+
+    this.options.onFailure?.(currentTrack, error instanceof Error ? error.message : String(error))
+    this.publish({ isPlaying: false, isLoading: false })
+
+    // Once round the queue without a sound means there is nothing to find.
+    if (++this.failures < this.queue.tracks.length)
+      this.advance(1)
+  }
+
+  /** Playback ran off the end: stop where the queue began to be read from. */
+  private finish (): void {
+    this.publish({ isPlaying: false, isLoading: false })
+    this.publishTime(0)
+    this.suspendWhenIdle()
+  }
+
+  private advance (step: Step): boolean {
+    const index = neighbour(this.queue, step, this.repeat)
+    if (index === null)
+      return false
+
+    void this.open(index)
+    return true
+  }
+
+  /** Change what is queued; nothing playing yet means it starts playing. */
+  private requeue (change: (queue: PlayQueue) => PlayQueue, tracks: readonly Track[]): void {
+    if (!this.state.currentTrack) {
+      this.playQueue(tracks)
+      return
+    }
+    this.setQueue(change(this.queue))
+  }
+
+  dispose (): void {
+    clearTimeout(this.handoverTimer)
+    clearTimeout(this.suspendTimer)
+    for (const release of this.teardown)
+      release()
+    this.active.release()
+    this.standby.release()
+    this.chain?.dispose()
+    void this.context?.close()
+    this.stateListeners.clear()
+    this.timeListeners.clear()
+    this.seekListeners.clear()
+  }
+}
+
+/** `play()` rejects with this when a newer load or a pause got there first. */
+function isAbort (error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}

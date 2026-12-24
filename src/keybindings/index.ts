@@ -2,7 +2,7 @@ export { DEFAULT_KEYBINDINGS } from './defaults'
 
 export { actionForEvent, formatShortcut, shortcutFromEvent } from './keyboard'
 
-export { createKeybindingStore, localStorageAdapter } from './store'
+export { createKeybindingStore } from './store'
 
 export type { KeybindingStore } from './store'
 
@@ -12,11 +12,3 @@ export type {
   KeybindingStorage,
   KeyEventLike,
 } from './types'
-
-import { createKeybindingStore, localStorageAdapter } from './store'
-
-
-const STORAGE_KEY = 'desktop-audio-keybindings'
-
-/** Shared app instance; the package itself can also create isolated stores. */
-export const keybindingStore = createKeybindingStore(localStorageAdapter(STORAGE_KEY))

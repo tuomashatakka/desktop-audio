@@ -1,11 +1,17 @@
 export type KeybindingAction =
-  | 'next-track' |
-  'previous-track' |
-  'edit-tags' |
+  | 'edit-tags' |
+  'mute' |
+  'next-track' |
   'open-library' |
   'open-player' |
   'open-settings' |
   'play-pause' |
+  'previous-track' |
+  'search' |
+  'seek-backward' |
+  'seek-forward' |
+  'shuffle' |
+  'toggle-lyrics' |
   'toggle-sidebar' |
   'volume-down' |
   'volume-up'

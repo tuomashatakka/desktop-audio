@@ -1,53 +1,49 @@
 /**
- * Thin helpers over `disposable-events` for DOM subscriptions.
+ * Subscriptions that end the same way they began: in one place.
  *
- * The pattern they replace — bind N listeners, then hand-write the matching N
- * `removeEventListener` calls in a cleanup closure — is where listener leaks
- * come from: the two lists drift, or one line is forgotten. A `DisposableEvent`
- * binds and unbinds in one place, and a `DisposableCollection` releases a whole
- * group at once, so `useEffect` cleanup is always the same single call.
- *
- * Note these do not take `AddEventListenerOptions`; a listener that needs
- * `once`, `capture` or `passive` still uses the native API directly.
+ * Binding N listeners and hand-writing the matching N removals in a cleanup is
+ * where listener leaks come from — the two lists drift, or a line is forgotten.
+ * `AbortSignal` is the platform's own answer: every listener bound with one
+ * signal goes when it aborts. These wrap it in the `dispose()` everything else
+ * here uses.
  */
-import { Disposable, DisposableCollection, DisposableEvent } from 'disposable-events'
 
+/** Something to let go of. Disposing twice is the same as disposing once. */
+export interface Subscription {
+  dispose (): void
+}
 
 /** Event type → handler, for {@link listenAll}. */
-export type EventHandlers = Record<string, EventListener>
+export type EventHandlers = Readonly<Record<string, (event: Event) => void>>
+
+/** Turns a release function into a {@link Subscription} that runs it once. */
+export function disposable (release: () => void): Subscription {
+  let disposed = false
+
+  return {
+    dispose: () => {
+      if (disposed)
+        return
+      disposed = true
+      release()
+    },
+  }
+}
+
+/** Binds several listeners on one target; dispose the result to remove them all. */
+export function listenAll (target: EventTarget, handlers: EventHandlers): Subscription {
+  const controller = new AbortController()
+
+  for (const [ type, handler ] of Object.entries(handlers))
+    target.addEventListener(type, handler, { signal: controller.signal })
+
+  return { dispose: () =>
+    controller.abort() }
+}
 
 /** Binds one listener; dispose the result to remove it. */
-export function listen (
-  target: EventTarget,
-  type: string,
-  handler: EventListener
-): DisposableEvent {
-  return new DisposableEvent({ target, type, handler })
-}
-
-/**
- * Binds several listeners on one target and returns a single handle that
- * removes all of them.
- */
-export function listenAll (
-  target: EventTarget,
-  handlers: EventHandlers
-): DisposableCollection {
-  return new DisposableCollection(
-    ...Object.entries(handlers).map(([ type, handler ]) =>
-      listen(target, type, handler))
-  )
-}
-
-/**
- * Gathers plain unsubscribe callbacks — the shape the preload bridge exposes,
- * which cannot hand class instances across `contextBridge` — into one handle.
- */
-export function collectUnsubscribes (...unsubscribes: (() => void)[]): DisposableCollection {
-  return new DisposableCollection(
-    ...unsubscribes.map(unsubscribe =>
-      new Disposable(unsubscribe))
-  )
+export function listen (target: EventTarget, type: string, handler: (event: Event) => void): Subscription {
+  return listenAll(target, { [type]: handler })
 }
 
 /**
@@ -62,11 +58,11 @@ export function collectUnsubscribes (...unsubscribes: (() => void)[]): Disposabl
  *
  * Waiting the gesture out is what lets a pointer-opened menu stay up. A
  * keyboard-triggered menu (Shift+F10 or the Menu key) reports `buttons === 0`
- * and has no gesture to wait for, so it opens immediately.
+ * and has no gesture to wait for, so it opens immediately — as it does on
+ * platforms that only fire `contextmenu` once the button is already up.
  *
  * jsdom implements no light dismiss, so **no component test can catch a
- * regression here** — it needs a real window. This is how the column menu and
- * the playlist menu both shipped dead.
+ * regression here** — it needs a real window; see `tests/e2e`.
  */
 export function afterPointerRelease (buttons: number, show: () => void): void {
   if (buttons === 0) {
@@ -74,8 +70,6 @@ export function afterPointerRelease (buttons: number, show: () => void): void {
     return
   }
 
-  // `once` is why this is the native API rather than `listen` — see the note
-  // in this module's docstring.
   window.addEventListener('pointerup', () =>
     show(), { once: true })
 }
