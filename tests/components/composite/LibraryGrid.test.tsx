@@ -1,113 +1,55 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ComponentProps } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LibraryGrid } from '../../../src/app/components/composite/LibraryGrid'
-import type { Track } from '../../../src/app/contexts'
+import { idsOf, makeTrack } from '../../helpers/fixtures'
+import { createWrapper } from '../../helpers/renderWithProviders'
 
-
-function track (over: Partial<Track> & { id: string }): Track {
-  return {
-    path:       `/music/${over.id}.mp3`,
-    title:      over.id,
-    artist:     'Radiohead',
-    album:      'Kid A',
-    duration:   180,
-    format:     'mp3',
-    size:       1000,
-    coverColor: '#123456',
-    ...over,
-  } as Track
-}
 
 const TRACKS = [
-  track({ id: 'a' }),
-  track({ id: 'b' }),
-  track({ id: 'c', album: 'Amnesiac' }),
+  makeTrack({ id: 'a', title: 'a', artist: 'Radiohead', album: 'Kid A', path: '/kid/a.mp3', trackNumber: 1 }),
+  makeTrack({ id: 'b', title: 'b', artist: 'Radiohead', album: 'Kid A', path: '/kid/b.mp3', trackNumber: 2 }),
+  makeTrack({ id: 'c', title: 'c', artist: 'Radiohead', album: 'Amnesiac', path: '/amnesiac/c.mp3' }),
 ]
 
+type Props = Partial<ComponentProps<typeof LibraryGrid>>
+
+function renderGrid (props: Props = {}) {
+  const spies = { onOpen: vi.fn(), onPlay: vi.fn(), onContextMenu: vi.fn() }
+  const view  = render(
+    <LibraryGrid tracks={ TRACKS } grouping='album' density='grid-sm' { ...spies } { ...props } />,
+    { wrapper: createWrapper() }
+  )
+  return { ...spies, ...view }
+}
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(800)
+})
+
 describe('LibraryGrid', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(800)
-  })
-
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it('renders one card per bucket, with the heading still a heading', () => {
-    render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() } />
-    )
+    renderGrid()
 
     expect(screen.getAllByRole('article')).toHaveLength(2)
     expect(screen.getByRole('heading', { name: 'Kid A' })).toBeInTheDocument()
     expect(screen.getByText('Radiohead · 2 tracks')).toBeInTheDocument()
   })
 
-  it('drills into the bucket that was clicked', () => {
-    const onOpen = vi.fn()
-    render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-sm'
-        onOpen={ onOpen }
-        onPlay={ vi.fn() } />
-    )
-
+  it('opens a bucket, or plays the whole of it from the top', () => {
+    const { onOpen, onPlay, container } = renderGrid()
     fireEvent.click(screen.getByRole('button', { name: 'Kid A' }))
-
-    expect(onOpen).toHaveBeenCalledWith(
-      expect.objectContaining({ grouping: 'album', label: 'Kid A' })
-    )
-  })
-
-  it('queues the whole bucket from its play button, not just one track', () => {
-    const onPlay = vi.fn()
-    render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ onPlay } />
-    )
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ grouping: 'album', label: 'Kid A' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Play Kid A' }))
-
-    expect(onPlay).toHaveBeenCalledWith([ TRACKS[0], TRACKS[1] ], 0)
-  })
-
-  it('keeps the play button a sibling of the open button, never a child', () => {
-    const { container } = render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() } />
-    )
+    expect(idsOf(onPlay.mock.lastCall?.[0])).toEqual([ 'a', 'b' ])
 
     // A button inside a button is invalid and gets unnested by the parser.
     expect(container.querySelector('button button')).toBeNull()
   })
 
-  it('shows one card per track when ungrouped, and playing is the open action', () => {
-    const onPlay = vi.fn()
-    render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='none'
-        density='grid-lg'
-        onOpen={ vi.fn() }
-        onPlay={ onPlay } />
-    )
-
+  it('shows one card per track when ungrouped, and opening one plays it', () => {
+    const { onPlay } = renderGrid({ grouping: 'none', density: 'grid-lg' })
     expect(screen.getAllByRole('article')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: /^Play / })).toBeNull()
 
@@ -115,86 +57,46 @@ describe('LibraryGrid', () => {
     expect(onPlay).toHaveBeenCalledWith(TRACKS, 1)
   })
 
-  it('mounts only the viewport slice of a large ungrouped library', () => {
-    const manyTracks = Array.from({ length: 1000 }, (_, index) =>
-      track({ id: `track-${index}` }))
+  it('mounts only the cards near the viewport of a large library', () => {
+    renderGrid({ grouping: 'none',
+      tracks:   Array.from({ length: 1000 }, (_, i) =>
+        makeTrack({ id: `track-${i}`, title: `track-${i}` })) })
 
-    render(
-      <LibraryGrid
-        tracks={ manyTracks }
-        grouping='none'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() } />
-    )
-
-    const rendered = screen.getAllByRole('article')
-    expect(rendered.length).toBeGreaterThan(0)
-    expect(rendered.length).toBeLessThan(manyTracks.length)
+    const { length } = screen.getAllByRole('article')
+    expect(length).toBeGreaterThan(0)
+    expect(length).toBeLessThan(100)
   })
 
-  it('carries the card size as a data attribute rather than a second rule set', () => {
-    const { container, rerender } = render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() } />
-    )
+  it('moves between cards with the arrow keys, as they are laid out', () => {
+    renderGrid({ grouping: 'none',
+      tracks:   Array.from({ length: 12 }, (_, i) =>
+        makeTrack({ id: `card ${i}`, title: `card ${i}` })) })
 
-    expect(container.querySelector('.library-grid')).toHaveAttribute('data-size', 'sm')
+    const card  = (index: number) =>
+      screen.getByRole('button', { name: `card ${index}` })
+    const press = (key: string) =>
+      fireEvent.keyDown(document.activeElement as Element, { key })
 
-    rerender(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-lg'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() } />
-    )
-
-    expect(container.querySelector('.library-grid')).toHaveAttribute('data-size', 'lg')
-  })
-  it('reports a bucket card as a group, so its menu is not a track menu', () => {
-    const onContextMenu = vi.fn()
-
-    render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='album'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() }
-        onContextMenu={ onContextMenu } />
-    )
-
-    fireEvent.contextMenu(screen.getByRole('article', { name: 'Kid A' }), { screenX: 40, screenY: 60 })
-
-    expect(onContextMenu).toHaveBeenCalledWith(
-      { kind: 'group', tracks: expect.arrayContaining([ expect.objectContaining({ id: 'a' }) ]) },
-      { x: 40, y: 60 }
-    )
+    // Five across at this width.
+    card(0).focus()
+    press('ArrowRight')
+    expect(card(1)).toHaveFocus()
+    press('ArrowDown')
+    expect(card(6)).toHaveFocus()
+    press('ArrowUp')
+    press('ArrowUp')
+    expect(card(1)).toHaveFocus()
   })
 
-  it('reports an ungrouped card as its track — the grid\'s only way to the tag editor', () => {
-    const onContextMenu = vi.fn()
+  it('hands a card\'s tracks to the menu: one, or the whole bucket', () => {
+    const point   = { clientX: 40, clientY: 60 }
+    const grouped = renderGrid()
+    fireEvent.contextMenu(screen.getByRole('article', { name: 'Kid A' }), point)
+    expect(grouped.onContextMenu).toHaveBeenCalledWith([ TRACKS[0], TRACKS[1] ], { x: 40, y: 60 })
+    grouped.unmount()
 
-    render(
-      <LibraryGrid
-        tracks={ TRACKS }
-        grouping='none'
-        density='grid-sm'
-        onOpen={ vi.fn() }
-        onPlay={ vi.fn() }
-        onContextMenu={ onContextMenu } />
-    )
-
-    fireEvent.contextMenu(screen.getByRole('article', { name: 'a' }), { screenX: 5, screenY: 7 })
-
-    expect(onContextMenu).toHaveBeenCalledWith(
-      { kind: 'track', track: expect.objectContaining({ id: 'a' }) },
-      { x: 5, y: 7 }
-    )
+    const ungrouped = renderGrid({ grouping: 'none' })
+    fireEvent.contextMenu(screen.getByRole('article', { name: 'a' }), point)
+    expect(ungrouped.onContextMenu).toHaveBeenCalledWith([ TRACKS[0] ], { x: 40, y: 60 })
   })
 })

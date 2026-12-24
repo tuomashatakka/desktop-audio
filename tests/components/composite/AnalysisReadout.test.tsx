@@ -1,26 +1,13 @@
-import { render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  AnalysisReadout,
-  chordAt,
-  firstAfter,
-  meterOf,
-  queuedChords,
+  AnalysisReadout, chordAt, firstAfter, meterOf, queuedChords,
 } from '../../../src/app/components/composite/AnalysisReadout'
+import { usePlaybackEngine } from '../../../src/app/contexts'
+import type { TrackAnalysisState } from '../../../src/app/hooks/useTrackAnalysis'
+import type { PlaybackEngine } from '../../../src/app/services/playback/engine'
 import type { BeatMarker, ChordSegment, TrackAnalysis } from '../../../src/app/services/types'
-
-
-/** `count` beats in `meter`-beat bars, as the resolver reports them. */
-function beatGrid (count: number, meter: number): BeatMarker[] {
-  return Array.from({ length: count }, (_, i) => ({
-    time:     i * 0.5,
-    strength: 1,
-    source:   'beat' as const,
-    downbeat: i % meter === 0,
-    bar:      Math.floor(i / meter),
-    beat:     i % meter,
-  }))
-}
+import { renderWithProviders } from '../../helpers/renderWithProviders'
 
 
 const chords: readonly ChordSegment[] = [
@@ -39,14 +26,59 @@ const analysis: TrackAnalysis = {
   warnings: [],
 }
 
-const READY = {
+const READY: TrackAnalysisState = {
   analysis,
-  status:    'ready' as const,
-  error:     null,
-  isPlaying: false,
-  showChord: true,
-  showKey:   true,
+  status:     'ready',
+  error:      null,
+  progress:   null,
+  startedAt:  null,
+  estimateMs: null,
 }
+
+interface Options {
+  readonly open?:      boolean
+  readonly isPlaying?: boolean
+  readonly at?:        number
+  readonly state?:     Partial<TrackAnalysisState>
+}
+
+/** `count` beats in `meter`-beat bars, as the resolver reports them. */
+function beatGrid (count: number, meter: number): BeatMarker[] {
+  return Array.from({ length: count }, (_, i) => ({
+    time:     i * 0.5,
+    strength: 1,
+    source:   'beat' as const,
+    downbeat: i % meter === 0,
+    bar:      Math.floor(i / meter),
+    beat:     i % meter,
+  }))
+}
+
+function renderReadout ({ open = true, isPlaying = false, at = 6, state }: Options = {}) {
+  let engine: PlaybackEngine | null = null
+
+  function Probe () {
+    engine = usePlaybackEngine()
+    return null
+  }
+
+  const view = renderWithProviders(
+    <>
+      <Probe />
+      <AnalysisReadout showChord showKey open={ open } isPlaying={ isPlaying } state={{ ...READY, ...state }} />
+    </>
+  )
+  const seek = (time: number) =>
+    act(() =>
+      engine?.seek(time))
+
+  seek(at)
+  return { ...view, seek }
+}
+
+const textsOf = (container: Element, selector: string) =>
+  Array.from(container.querySelectorAll(selector), element =>
+    element.textContent)
 
 describe('chordAt', () => {
   it('finds the chord sounding at a moment', () => {
@@ -59,14 +91,14 @@ describe('chordAt', () => {
   })
 
   it('reports no chord before the first and past the last', () => {
-    expect(chordAt([ { ...chords[0]!, start: 2, end: 5 } ], 0)).toBe(-1)
+    expect(chordAt([{ ...chords[0]!, start: 2, end: 5 }], 0)).toBe(-1)
     expect(chordAt(chords, 25)).toBe(-1)
   })
 })
 
 describe('firstAfter', () => {
   it('finds what is coming when nothing is sounding yet', () => {
-    expect(firstAfter([ { ...chords[0]!, start: 2, end: 5 } ], 0)).toBe(0)
+    expect(firstAfter([{ ...chords[0]!, start: 2, end: 5 }], 0)).toBe(0)
   })
 
   it('reports none once every chord has started', () => {
@@ -112,135 +144,78 @@ describe('meterOf', () => {
 
 describe('AnalysisReadout', () => {
   it('stays out of the accessibility tree until the analysis view is open', () => {
-    render(<AnalysisReadout open={ false } currentTime={ 6 } { ...READY } />)
-
+    renderReadout({ open: false })
     expect(screen.queryByRole('region', { name: 'Audio analysis' })).toBeNull()
   })
 
-  it('reads the key and the tempo', () => {
-    render(<AnalysisReadout open currentTime={ 6 } { ...READY } />)
-
+  it('reads out the key, the tempo, and the meter when the beats carry one', () => {
+    const { container, unmount } = renderReadout()
+    expect(textsOf(container, '.readout-label')).toEqual([ 'Key', 'Tempo', 'Chord' ])
     expect(screen.getByText('A minor')).toBeInTheDocument()
     expect(screen.getByText(/120\.0/)).toBeInTheDocument()
-  })
+    unmount()
 
-  /*
-   * `Key`, `Tempo`, `Meter` and `Chord` share one label voice and one gutter
-   * (`--readout-label-w`), so the four values line up down a single column
-   * whatever type size the chord lane itself is set at.
-   */
-  it('labels every value in the shared gutter', () => {
-    const { container } = render(<AnalysisReadout open currentTime={ 6 } { ...READY } />)
-
-    const labels = [ ...container.querySelectorAll('.readout-label') ]
-
-    expect(labels.map(el =>
-      el.textContent)).toEqual([ 'Key', 'Tempo', 'Chord' ])
-  })
-
-  it('adds the meter when the beat grid carries one', () => {
-    const { container } = render(
-      <AnalysisReadout
-        open
-        currentTime={ 6 }
-        { ...READY }
-        analysis={{ ...analysis, beats: beatGrid(16, 4) }} />
-    )
-
-    expect(container.querySelector('.track-meta')).toHaveTextContent('4/4')
-
-    const labels = [ ...container.querySelectorAll('.track-meta .readout-label') ]
-    expect(labels.map(el =>
-      el.textContent)).toEqual([ 'Key', 'Tempo', 'Meter' ])
-  })
-
-  it('captions the chord lane in that same gutter', () => {
-    const { container } = render(<AnalysisReadout open currentTime={ 6 } { ...READY } />)
-
-    const caption = container.querySelector('.chord-ribbon figcaption')
-
-    expect(caption).toHaveTextContent('Chord')
-    expect(caption).toHaveClass('readout-label')
+    const metered = renderReadout({ state: { analysis: { ...analysis, beats: beatGrid(16, 4) }}})
+    expect(textsOf(metered.container, '.track-meta .readout-label')).toEqual([ 'Key', 'Tempo', 'Meter' ])
+    expect(metered.container.querySelector('.track-meta')).toHaveTextContent('4/4')
   })
 
   it('pins the sounding chord and queues what is coming', () => {
-    const { container } = render(<AnalysisReadout open currentTime={ 6 } { ...READY } />)
-
+    const { container, seek } = renderReadout()
     expect(container.querySelector('[data-state="current"]')).toHaveTextContent('F')
     expect(container.querySelector('[data-state="past"]')).toHaveTextContent('Am')
+    expect(textsOf(container, '.chord-queue .chord')).toEqual([ 'C' ])
 
-    const queued = [ ...container.querySelectorAll('.chord-queue .chord') ]
-      .map(el =>
-        el.textContent)
-
-    expect(queued).toEqual([ 'C' ])
+    seek(12)
+    expect(container.querySelector('[data-state="current"]')).toHaveTextContent('C')
+    expect(textsOf(container, '.chord-queue .chord')).toEqual([])
   })
 
-  /**
-   * Distance from the anchor is time until the chord plays, and the arithmetic
-   * is CSS's: each chord carries its own start and the lane carries `--now`.
-   */
-  it('positions each queued chord at its own start time', () => {
-    const { container } = render(<AnalysisReadout open currentTime={ 6 } { ...READY } />)
+  // Distance from the anchor is time until a chord plays. An hour in, that is
+  // measured from the last whole minute: from the start of the track it would
+  // be a quarter of a million pixels.
+  it('places chords by their start time, near a moving origin', () => {
+    const late: readonly ChordSegment[] = [
+      { ...chords[0] as ChordSegment, start: 3600, end: 3605 },
+      { ...chords[1] as ChordSegment, start: 3605, end: 3610 },
+    ]
+    const { container } = renderReadout({ at: 3602, state: { analysis: { ...analysis, chords: late }}})
+    const lane          = container.querySelector<HTMLElement>('.chord-lane')
 
-    const queued = container.querySelector<HTMLElement>('.chord-queue .chord')
-    expect(queued?.style.getPropertyValue('--at')).toBe('10.000')
+    expect(container.querySelector<HTMLElement>('.chord-queue .chord')?.style.getPropertyValue('--at')).toBe('5.000')
+    expect(lane?.style.translate).toContain('-2.000')
   })
 
-  /*
-   * The player is mounted twice and this block is in both, so an ungated loop
-   * ran permanently in the footer bar for a ribbon only the overlay can show —
-   * and it re-subscribed four times a second, because `currentTime` is in its
-   * dependency list on purpose (each tick re-anchors the interpolation).
-   */
-  describe('animation ownership', () => {
-    afterEach(() => {
-      vi.unstubAllGlobals()
+  describe('the moving lane', () => {
+    // The player is mounted twice, and only one of them can ever show this.
+    it('animates only while it is on screen and playing', () => {
+      const animate = vi.spyOn(Element.prototype, 'animate')
+      renderReadout({ isPlaying: false }).unmount()
+      renderReadout({ open: false, isPlaying: true }).unmount()
+      expect(animate).not.toHaveBeenCalled()
+
+      renderReadout({ isPlaying: true })
+      expect(animate).toHaveBeenCalled()
     })
 
-    it('schedules no frames while closed', () => {
-      const raf = vi.fn()
-      vi.stubGlobal('requestAnimationFrame', raf)
+    it('starts over when the audio jumps, not when it merely carries on', () => {
+      const { seek } = renderReadout({ isPlaying: true })
+      const animate  = vi.spyOn(Element.prototype, 'animate')
+      seek(6.01)
+      expect(animate).not.toHaveBeenCalled()
 
-      render(<AnalysisReadout open={ false } currentTime={ 6 } { ...READY } isPlaying />)
-
-      expect(raf).not.toHaveBeenCalled()
+      seek(14)
+      expect(animate).toHaveBeenCalledOnce()
     })
+  })
 
-    it('schedules frames once open and playing', () => {
-      const raf = vi.fn()
-      vi.stubGlobal('requestAnimationFrame', raf)
-
-      render(<AnalysisReadout open currentTime={ 6 } { ...READY } isPlaying />)
-
-      expect(raf).toHaveBeenCalled()
-    })
-
-    // The one synchronous write still runs either way, so a ribbon that has
-    // never animated is still in the right place the moment it appears.
-    it('positions the lane even while closed', () => {
-      const { container } = render(
-        <AnalysisReadout open={ false } currentTime={ 6 } { ...READY } isPlaying />
-      )
-
-      expect(container.querySelector<HTMLElement>('.chord-queue')?.style
-        .getPropertyValue('--now')).toBe('6.000')
-    })
+  it('shows how far along it is', () => {
+    renderReadout({ state: { analysis: null, status: 'loading', progress: 0.4, startedAt: Date.now() }})
+    expect(screen.getByRole('progressbar', { name: 'Analysing audio' })).toHaveAttribute('value', '0.4')
   })
 
   it('says so when the analysis could not be resolved', () => {
-    render(
-      <AnalysisReadout
-        open
-        currentTime={ 0 }
-        analysis={ null }
-        status='error'
-        error='the analyzer returned an invalid harmony result'
-        isPlaying={ false }
-        showChord
-        showKey />
-    )
-
-    expect(screen.getByRole('status')).toHaveTextContent(/invalid harmony result/)
+    renderReadout({ state: { analysis: null, status: 'error', error: 'the audio is empty' }})
+    expect(screen.getByRole('status')).toHaveTextContent(/the audio is empty/)
   })
 })

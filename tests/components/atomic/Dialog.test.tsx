@@ -5,9 +5,9 @@ import { Dialog } from '../../../src/app/components/atomic/Dialog'
 
 describe('Dialog', () => {
   it('keeps a native dialog mounted and controls its open state', () => {
-    const onClose = vi.fn()
+    const onClose      = vi.fn()
     const { rerender } = render(
-      <Dialog open={false} title='Create playlist' onClose={onClose}>
+      <Dialog open={ false } title='Create playlist' onClose={ onClose }>
         <p>Dialog content</p>
       </Dialog>
     )
@@ -16,7 +16,7 @@ describe('Dialog', () => {
     expect(dialog).not.toHaveAttribute('open')
 
     rerender(
-      <Dialog open title='Create playlist' onClose={onClose}>
+      <Dialog open title='Create playlist' onClose={ onClose }>
         <p>Dialog content</p>
       </Dialog>
     )
@@ -30,12 +30,17 @@ describe('Dialog', () => {
   it('gives separate dialogs unique accessible title relationships', () => {
     render(
       <>
-        <Dialog open title='First dialog' onClose={noop}><p>First</p></Dialog>
-        <Dialog open title='Second dialog' onClose={noop}><p>Second</p></Dialog>
+        <Dialog open title='First dialog' onClose={ noop }>
+          <p>First</p>
+        </Dialog>
+
+        <Dialog open title='Second dialog' onClose={ noop }>
+          <p>Second</p>
+        </Dialog>
       </>
     )
 
-    const first = screen.getByRole('dialog', { name: 'First dialog' })
+    const first  = screen.getByRole('dialog', { name: 'First dialog' })
     const second = screen.getByRole('dialog', { name: 'Second dialog' })
     expect(first.getAttribute('aria-labelledby')).not.toBe(second.getAttribute('aria-labelledby'))
   })

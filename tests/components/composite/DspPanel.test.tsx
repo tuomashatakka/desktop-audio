@@ -5,7 +5,7 @@ import { DEFAULT_DSP, EQ_BANDS } from '../../../src/app/services/dspChain'
 import type { DspSettings } from '../../../src/app/services/dspChain'
 
 
-const updateDsp = vi.fn()
+const updateDsp   = vi.fn()
 const reductionOf = vi.fn(() => 0)
 
 let dsp: DspSettings = DEFAULT_DSP
@@ -14,7 +14,7 @@ let dsp: DspSettings = DEFAULT_DSP
 vi.mock('../../../src/app/contexts', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/app/contexts')>(),
   useSettings: () => ({ dsp, updateDsp }),
-  useAudio: () => ({ reductionOf }),
+  useAudio:    () => ({ reductionOf }),
 }))
 
 /** What the change function passed to `updateDsp` produces, applied to `dsp`. */
@@ -30,12 +30,16 @@ describe('DspPanel', () => {
   })
 
   it('is a named region, like the other player panels', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
     expect(screen.getByRole('region', { name: 'Audio processing' })).toBeInTheDocument()
   })
 
   it('gives every band its own fader, labelled by frequency', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     expect(screen.getAllByRole('slider')).toHaveLength(EQ_BANDS.length + 6)
     expect(screen.getByRole('slider', { name: '1.2k Hz' })).toBeInTheDocument()
@@ -43,7 +47,9 @@ describe('DspPanel', () => {
   })
 
   it('offers exactly the knobs each dynamics module has', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     for (const name of [ 'Threshold', 'Ratio', 'Attack', 'Ceiling' ])
       expect(screen.getByRole('slider', { name })).toBeInTheDocument()
@@ -56,7 +62,9 @@ describe('DspPanel', () => {
   })
 
   it('bypasses a module through a switch, not a checkbox that says "on"', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     const eq = screen.getByRole('switch', { name: 'Equaliser enabled' })
     expect(eq).not.toBeChecked()
@@ -66,14 +74,18 @@ describe('DspPanel', () => {
   })
 
   it('routes a fader to the band it belongs to', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     fireEvent.change(screen.getByRole('slider', { name: '500 Hz' }), { target: { value: '7' }})
     expect(lastResult().eq.gains[7]).toBe(7)
   })
 
   it('routes a knob to its own parameter', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     fireEvent.change(screen.getByRole('slider', { name: 'Ratio' }), { target: { value: '12' }})
     expect(lastResult().compressor.ratio).toBe(12)
@@ -84,7 +96,9 @@ describe('DspPanel', () => {
       ...DEFAULT_DSP,
       eq: { on: true, gains: EQ_BANDS.map(() => 5) },
     }
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Flat' }))
 
@@ -95,14 +109,18 @@ describe('DspPanel', () => {
   })
 
   it('locks a bypassed module’s controls but still shows its curve', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     const eqGroup = screen.getByRole('group', { name: /Equaliser/ })
     expect(within(eqGroup).getByRole('slider', { name: '80 Hz' })).toBeDisabled()
   })
 
   it('meters gain reduction for both dynamics modules', () => {
-    render(<DspPanel />)
+    render(
+      <DspPanel />
+    )
 
     expect(screen.getByLabelText('Compressor gain reduction')).toBeInTheDocument()
     expect(screen.getByLabelText('Limiter gain reduction')).toBeInTheDocument()

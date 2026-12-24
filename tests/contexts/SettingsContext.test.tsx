@@ -1,275 +1,136 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
-import { SettingsProvider, useSettings } from '../../src/app/contexts/SettingsContext'
+import { act, renderHook } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { useSettings } from '../../src/app/contexts'
 import { EQ_BANDS, withEqGain } from '../../src/app/services/dspChain'
-import { DataProvider } from '../../src/app/data/DataContext'
-import { HostProvider } from '../../src/app/data/HostContext'
-import type { DataSource } from '../../src/app/data/DataSource'
-import type { HostBridge } from '../../src/app/data/HostBridge'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../../src/app/services/settings'
+import { flushStorage, readStoredJson } from '../../src/app/utils/storage'
+import { fakeHost } from '../helpers/fakeData'
+import { renderHookWithProviders } from '../helpers/renderWithProviders'
 
-const mockDataSource: DataSource = {
-  addRoot: vi.fn().mockResolvedValue(null),
-  removeRoot: vi.fn().mockResolvedValue(undefined),
-  listRoots: vi.fn().mockResolvedValue([]),
-  getMusicDir: vi.fn().mockResolvedValue(null),
-  scan: vi.fn(),
-  load: vi.fn().mockResolvedValue([]),
-  subscribe: vi.fn().mockReturnValue(() => {}),
-  readBytes: vi.fn().mockResolvedValue(new ArrayBuffer(0)),
-  readMetadata: vi.fn().mockResolvedValue({ duration: 0 }),
-  upsertTrack: vi.fn().mockResolvedValue(undefined),
-  deleteTrack: vi.fn().mockResolvedValue(undefined),
-}
 
-const mockHost: HostBridge = {
-  minimizeWindow:      vi.fn(),
-  maximizeWindow:      vi.fn(),
-  closeWindow:         vi.fn(),
-  isMaximized:         vi.fn().mockResolvedValue(false),
-  onMediaPlayPause:    vi.fn().mockReturnValue(() => {}),
-  onMediaNext:         vi.fn().mockReturnValue(() => {}),
-  onMediaPrev:         vi.fn().mockReturnValue(() => {}),
-  showContextMenu:     vi.fn(),
-  hideContextMenu:     vi.fn(),
-  onContextMenuAction: vi.fn().mockReturnValue(() => {}),
-  updateMediaState:    vi.fn(),
-  onMediaSeek:         vi.fn().mockReturnValue(() => {}),
-  selectDirectory:     vi.fn().mockResolvedValue(null),
-  getMusicDir:         vi.fn().mockResolvedValue(null),
-}
+const KEY = 'desktop-audio-settings'
 
-function wrapWithData (ui: React.ReactNode) {
-  return (
-    <HostProvider value={mockHost}>
-      <DataProvider value={mockDataSource}>
-        {ui}
-      </DataProvider>
-    </HostProvider>
-  )
-}
-
-const localStorageMock = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  clear: vi.fn(),
-  removeItem: vi.fn(),
-}
-
-function TestConsumer () {
-  const {
-    libraryPaths,
-    theme,
-    volume,
-    repeatMode,
-    dsp,
-    addLibraryPath,
-    removeLibraryPath,
-    setTheme,
-    setVolume,
-    setRepeatMode,
-    updateDsp,
-  } = useSettings()
-
-  return (
-    <div>
-      <span data-testid='paths'>{libraryPaths.join(',')}</span>
-      <span data-testid='theme'>{theme}</span>
-      <span data-testid='volume'>{volume.toString()}</span>
-      <span data-testid='repeat'>{repeatMode}</span>
-      <span data-testid='eq-count'>{dsp.eq.gains.length}</span>
-      <span data-testid='eq-gains'>{dsp.eq.gains.join(',')}</span>
-      <span data-testid='comp-threshold'>{dsp.compressor.threshold.toString()}</span>
-      <button onClick={() => addLibraryPath('/music')}>addPath</button>
-      <button onClick={() => removeLibraryPath('/music')}>removePath</button>
-      <button onClick={() => setTheme('light')}>setTheme</button>
-      <button onClick={() => setVolume(0.5)}>setVolume</button>
-      <button onClick={() => setRepeatMode('all')}>setRepeat</button>
-      <button onClick={() => updateDsp(d => withEqGain(d, 0, 99))}>boostBand</button>
-    </div>
-  )
+async function renderSettings (musicDir: string | null = null) {
+  const host = fakeHost({ getMusicDir: vi.fn(async () =>
+    musicDir) })
+  const hook = renderHookWithProviders(useSettings, { host, firstRun: true })
+  // The first run asks the host where music lives.
+  await act(async () => {})
+  return { host, ...hook }
 }
 
 describe('SettingsContext', () => {
-  beforeEach(() => {
-    vi.stubGlobal('localStorage', localStorageMock)
-    localStorageMock.getItem.mockReturnValue(null)
-    localStorageMock.setItem.mockClear()
-    vi.stubGlobal('electronAPI', {
-      getMusicLibraryPath: vi.fn().mockResolvedValue(null),
+  it('starts from the defaults, in the system\'s music folder', async () => {
+    const { result } = await renderSettings('/home/me/Music')
+
+    expect(result.current).toMatchObject({ ...DEFAULT_SETTINGS, libraryPaths: [ '/home/me/Music' ], ready: true })
+  })
+
+  it('starts empty when there is no such folder', async () => {
+    const { result } = await renderSettings()
+    expect(result.current).toMatchObject({ libraryPaths: [], ready: true })
+  })
+
+  it('does not ask again once there are settings, even with no folders in them', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ libraryPaths: []}))
+
+    const { host, result } = await renderSettings('/home/me/Music')
+
+    expect(host.getMusicDir).not.toHaveBeenCalled()
+    expect(result.current.libraryPaths).toEqual([])
+  })
+
+  it('adds each folder once, and removes it', async () => {
+    const { result } = await renderSettings()
+    act(() => {
+      result.current.addLibraryPath('/a')
+      result.current.addLibraryPath('/a')
+      result.current.addLibraryPath('/b')
+      result.current.removeLibraryPath('/a')
     })
+    expect(result.current.libraryPaths).toEqual([ '/b' ])
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('provides default values', () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
-
-    expect(screen.getByTestId('paths')).toHaveTextContent('Music')
-    expect(screen.getByTestId('theme')).toHaveTextContent('dark')
-    expect(screen.getByTestId('volume')).toHaveTextContent('0.8')
-    expect(screen.getByTestId('repeat')).toHaveTextContent('none')
-  })
-
-  it('addLibraryPath adds path to list', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
-
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('addPath').click()
+  it('keeps numbers within their bounds', async () => {
+    const { result } = await renderSettings()
+    act(() => {
+      result.current.setVolume(7)
+      result.current.setFontScale(0.1)
+      result.current.setCrossfade(-3)
     })
-
-    expect(screen.getByTestId('paths')).toHaveTextContent('/music')
+    expect(result.current).toMatchObject({ volume: 1, fontScale: 0.8, crossfade: 0 })
   })
 
-  it('addLibraryPath does not duplicate paths', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
+  it('unmutes when the volume is moved', async () => {
+    const { result } = await renderSettings()
+    act(() =>
+      result.current.setMuted(true))
+    act(() =>
+      result.current.setVolume(0.4))
+    expect(result.current).toMatchObject({ volume: 0.4, muted: false })
+  })
 
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('addPath').click()
-      screen.getByText('addPath').click()
+  it('lets two DSP writes in one tick build on each other, within range', async () => {
+    const { result } = await renderSettings()
+    act(() => {
+      result.current.updateDsp(dsp =>
+        withEqGain(dsp, 0, 99))
+      result.current.updateDsp(dsp =>
+        withEqGain(dsp, 1, -2))
     })
-
-    expect(screen.getByTestId('paths')).toHaveTextContent('/music')
+    expect(result.current.dsp.eq.gains.slice(0, 3)).toEqual([ 12, -2, 0 ])
   })
 
-  it('removeLibraryPath removes path from list', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
-
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('addPath').click()
-      screen.getByText('removePath').click()
+  it('writes one snapshot for a whole burst of changes', async () => {
+    const { result } = await renderSettings()
+    const write      = vi.spyOn(localStorage, 'setItem')
+    act(() => {
+      for (let i = 0; i < 100; i++)
+        result.current.setVolume(i / 100)
     })
+    flushStorage()
 
-    expect(screen.getByTestId('paths')).toHaveTextContent('')
+    expect(write.mock.calls.filter(([ key ]) =>
+      key === KEY)).toHaveLength(1)
+    expect(readStoredJson(KEY)).toMatchObject({ volume: 0.99 })
   })
 
-  it('setTheme updates theme', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
+  it('has to be used inside its provider', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() =>
+      renderHook(useSettings)).toThrow('useSettings must be used within SettingsProvider')
+  })
+})
 
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('setTheme').click()
-    })
-
-    expect(screen.getByTestId('theme')).toHaveTextContent('light')
+describe('normalizeSettings', () => {
+  it.each([ null, 'nonsense', 42, []])('makes the defaults out of %j', stored => {
+    expect(normalizeSettings(stored)).toEqual(DEFAULT_SETTINGS)
   })
 
-  it('setVolume clamps volume between 0 and 1', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
-
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('setVolume').click()
-    })
-
-    expect(screen.getByTestId('volume')).toHaveTextContent('0.5')
+  it('falls back for junk and clamps what is out of range', () => {
+    expect(normalizeSettings({
+      theme:           'neon',
+      uiFont:          'comic',
+      monoFont:        42,
+      accentSource:    null,
+      uiDensity:       'huge',
+      fontScale:       99,
+      ambientStrength: -5,
+      libraryPaths:    [ '/a', 7 ],
+      compactSize:     { width: 'wide' },
+      muted:           'yes',
+    })).toEqual({ ...DEFAULT_SETTINGS, fontScale: 1.4, ambientStrength: 0, libraryPaths: [ '/a' ]})
   })
 
-  it('setRepeatMode updates repeat mode', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
+  /* A short `gains` array would silently leave the trailing bands unwritten. */
+  it('repairs a stored DSP slice rather than trusting it', () => {
+    const { dsp } = normalizeSettings({ dsp: { eq: { on: true, gains: [ 3, 4 ]}, compressor: { threshold: -900 }}})
 
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('setRepeat').click()
-    })
-
-    expect(screen.getByTestId('repeat')).toHaveTextContent('all')
+    expect(dsp.eq.gains).toHaveLength(EQ_BANDS.length)
+    expect(dsp.compressor.threshold).toBe(-60)
   })
 
-  it('repairs a stored DSP slice rather than trusting it', async () => {
-    // The hydrate spread is shallow, so a stored `dsp` replaces the whole
-    // default subtree — a short `gains` array would silently leave the trailing
-    // bands unwritten, and an out-of-range threshold would reach the node.
-    localStorageMock.getItem.mockReturnValue(JSON.stringify({
-      dsp: { eq: { on: true, gains: [ 3, 4 ]}, compressor: { threshold: -900 }},
-    }))
-
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
-
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-    })
-
-    expect(screen.getByTestId('eq-count')).toHaveTextContent(String(EQ_BANDS.length))
-    expect(screen.getByTestId('comp-threshold')).toHaveTextContent('-60')
-  })
-
-  it('clamps what a DSP update tries to store', async () => {
-    render(
-      wrapWithData(
-        <SettingsProvider>
-          <TestConsumer />
-        </SettingsProvider>
-      )
-    )
-
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 10))
-      screen.getByText('boostBand').click()
-    })
-
-    // +99 dB is not a fader position anyone can reach; normalisation happens on
-    // the way in regardless of who is calling.
-    expect(screen.getByTestId('eq-gains')).toHaveTextContent(/^12,0,/)
-  })
-
-  it('throws error when useSettings is used outside provider', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    
-    expect(() => render(<TestConsumer />)).toThrow('useSettings must be used within SettingsProvider')
-    
-    consoleError.mockRestore()
+  it('drops what this build does not know', () => {
+    expect(normalizeSettings({ defaultDensity: 'compact' })).not.toHaveProperty('defaultDensity')
   })
 })

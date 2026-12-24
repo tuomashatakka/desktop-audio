@@ -21,13 +21,11 @@ describe('eqResponseDb', () => {
       expect(db).toBeCloseTo(0, 10)
   })
 
-  /*
-   * Ground truth, not a regression baseline: an RBJ peaking filter's magnitude
-   * at its own centre frequency is exactly the gain it was given. If this drifts
-   * the coefficients are wrong, whatever the curve looks like.
-   */
+  // Ground truth, not a regression baseline: an RBJ peaking filter's magnitude
+  // at its own centre frequency is exactly the gain it was given. If this drifts
+  // the coefficients are wrong, whatever the curve looks like.
   it('hits a peaking band’s gain exactly at its centre', () => {
-    const index = indexOfHz(1250)
+    const index  = indexOfHz(1250)
     const [ db ] = eqResponseDb(gainsWith({ [index]: 6 }), [ 1250 ])
 
     expect(db).toBeCloseTo(6, 6)
@@ -44,12 +42,10 @@ describe('eqResponseDb', () => {
       expect(db).toBeCloseTo(-(cut[i] ?? 0), 6))
   })
 
-  /*
-   * The reason the curve is evaluated rather than interpolated through the
-   * fader values. At Q 1.4 the bands overlap deliberately (see `BAND_Q`), so
-   * two neighbours at +6 sum to more than +6 between them — a spline through
-   * the gains would draw a dip the chain does not play.
-   */
+  // The reason the curve is evaluated rather than interpolated through the
+  // fader values. At Q 1.4 the bands overlap deliberately (see `BAND_Q`), so
+  // two neighbours at +6 sum to more than +6 between them — a spline through
+  // the gains would draw a dip the chain does not play.
   it('sums overlapping neighbours above either band alone', () => {
     const low  = indexOfHz(500)
     const high = indexOfHz(800)

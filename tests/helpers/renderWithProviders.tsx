@@ -1,46 +1,59 @@
-import { render, RenderOptions } from '@testing-library/react'
-import { HostProvider } from '../../src/app/data/HostContext'
-import { DataProvider } from '../../src/app/data'
-import { UIProvider } from '../../src/app/contexts'
-import { SettingsProvider } from '../../src/app/contexts'
-import { LibraryProvider } from '../../src/app/contexts'
-import { AudioProvider } from '../../src/app/contexts'
-import type { HostBridge } from '../../src/app/data/HostBridge'
-import type { DataSource } from '../../src/app/data/DataSource'
-import { makeMockHost } from './makeMockHost'
-import { makeMockDataSource } from './makeMockData'
+import { render, renderHook } from '@testing-library/react'
+import type { RenderHookOptions, RenderOptions } from '@testing-library/react'
+import type { ComponentProps, ReactNode } from 'react'
+import {
+  AudioProvider, LibraryProvider, NowPlayingProvider, SettingsProvider, UIProvider,
+} from '../../src/app/contexts'
+import { DataProvider, HostProvider } from '../../src/app/data'
+import type { DataSource, HostBridge } from '../../src/app/data'
+import { fakeData, fakeHost } from './fakeData'
 
-interface WrapperProps {
-  children: React.ReactNode
-  host?: HostBridge
-  data?: DataSource
+
+interface ProviderOptions {
+  readonly host?: HostBridge
+  readonly data?: DataSource
+
+  /** Leave storage as it is, so the app asks where music lives, as on day one. */
+  readonly firstRun?: boolean
+
+  /** Slices of the UI context to pin, by way of `UIProvider`'s own `value`. */
+  readonly ui?: ComponentProps<typeof UIProvider>['value']
 }
 
-export function renderWithProviders(
-  ui: React.ReactElement,
-  { host, data, ...renderOptions }: { host?: HostBridge; data?: DataSource } & Omit<RenderOptions, 'wrapper'> = {}
-) {
-  const mockHost = host || makeMockHost()
-  const mockData = data || makeMockDataSource()
-  
-  const AllProviders = ({ children }: WrapperProps) => (
-    <HostProvider value={mockHost}>
-      <DataProvider value={mockData}>
-        <UIProvider>
-          <SettingsProvider>
+/** The whole provider stack in the order `renderer.tsx` mounts it. */
+type ProvidersProps = { readonly children: ReactNode }
+
+export function createWrapper ({ host = fakeHost(), data = fakeData(), firstRun = false, ui }: ProviderOptions = {}) {
+  if (!firstRun && localStorage.getItem('desktop-audio-settings') === null)
+    localStorage.setItem('desktop-audio-settings', '{}')
+
+  return function Providers ({ children }: ProvidersProps) {
+    return <HostProvider value={ host }>
+      <DataProvider value={ data }>
+        <SettingsProvider>
+          <UIProvider value={ ui }>
             <LibraryProvider>
               <AudioProvider>
-                {children}
+                <NowPlayingProvider>{children}</NowPlayingProvider>
               </AudioProvider>
             </LibraryProvider>
-          </SettingsProvider>
-        </UIProvider>
+          </UIProvider>
+        </SettingsProvider>
       </DataProvider>
     </HostProvider>
-  )
-
-  return render(ui, { wrapper: AllProviders as React.ComponentType<{}>, ...renderOptions })
+  }
 }
 
-// Re-export mock creators for convenience
-export { makeMockHost, makeMockDataSource }
+export function renderWithProviders (
+  element: ReactNode,
+  { host, data, firstRun, ui, ...options }: ProviderOptions & Omit<RenderOptions, 'wrapper'> = {}
+) {
+  return render(element, { wrapper: createWrapper({ host, data, firstRun, ui }), ...options })
+}
+
+export function renderHookWithProviders<Result, Props> (
+  hook: (props: Props) => Result,
+  { host, data, firstRun, ui, ...options }: ProviderOptions & Omit<RenderHookOptions<Props>, 'wrapper'> = {}
+) {
+  return renderHook(hook, { wrapper: createWrapper({ host, data, firstRun, ui }), ...options })
+}

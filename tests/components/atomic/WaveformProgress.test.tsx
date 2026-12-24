@@ -7,15 +7,14 @@ describe('WaveformProgress', () => {
   it('uses an SVG waveform and a native range input', () => {
     const { container } = render(
       <WaveformProgress
-        currentTime={25}
-        duration={100}
-        bars={new Float32Array([ 0.25, 0.5, 1 ])}
-        onSeek={noop}
-      />
+        currentTime={ 25 }
+        duration={ 100 }
+        bars={ new Float32Array([ 0.25, 0.5, 1 ]) }
+        onSeek={ noop } />
     )
 
     const slider = screen.getByRole('slider', { name: 'Seek' })
-    const svg = container.querySelector('svg.waveform-svg')
+    const svg    = container.querySelector('svg.waveform-svg')
     const played = container.querySelector('line.waveform-line.waveform-played')
 
     expect(slider).toHaveAttribute('type', 'range')
@@ -31,10 +30,9 @@ describe('WaveformProgress', () => {
   it('starts as an SVG line until waveform data is available', () => {
     const { container } = render(
       <WaveformProgress
-        currentTime={25}
-        duration={100}
-        onSeek={noop}
-      />
+        currentTime={ 25 }
+        duration={ 100 }
+        onSeek={ noop } />
     )
 
     expect(container.querySelector('.waveform-progress')).not.toHaveAttribute('data-loaded')
@@ -48,12 +46,11 @@ describe('WaveformProgress', () => {
         currentTime={ 0 }
         duration={ 100 }
         barCount={ 100 }
-        markers={[
+        markers={ [
           { time: 25, strength: 0.7, source: 'beat', downbeat: false, bar: 1, beat: 1 },
           { time: 50, strength: 1, source: 'section', downbeat: true, bar: 2, beat: 0 },
-        ]}
-        onSeek={ noop }
-      />
+        ] }
+        onSeek={ noop } />
     )
 
     expect(container.querySelector('.waveform-beats:not(.waveform-downbeats)'))
@@ -66,10 +63,9 @@ describe('WaveformProgress', () => {
     const onSeek = vi.fn()
     render(
       <WaveformProgress
-        currentTime={0}
-        duration={120}
-        onSeek={onSeek}
-      />
+        currentTime={ 0 }
+        duration={ 120 }
+        onSeek={ onSeek } />
     )
 
     fireEvent.change(screen.getByRole('slider', { name: 'Seek' }), {
@@ -82,10 +78,9 @@ describe('WaveformProgress', () => {
   it('disables seeking until a track duration is available', () => {
     render(
       <WaveformProgress
-        currentTime={0}
-        duration={0}
-        onSeek={noop}
-      />
+        currentTime={ 0 }
+        duration={ 0 }
+        onSeek={ noop } />
     )
 
     expect(screen.getByRole('slider', { name: 'Seek' })).toBeDisabled()

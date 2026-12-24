@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useColumnConfig, DEFAULT_COLUMNS } from '../../src/app/hooks/useColumnConfig'
+import { flushStorage } from '../../src/app/utils/storage'
 
 
 const STORAGE_KEY = 'desktop-audio-column-config'
@@ -10,10 +11,6 @@ const keys = (columns: readonly { key: string }[]) =>
     column.key)
 
 describe('useColumnConfig', () => {
-  beforeEach(() => {
-    localStorage.clear()
-  })
-
   it('shows only the visible columns, in order, as the grid template', () => {
     const { result } = renderHook(() =>
       useColumnConfig())
@@ -24,7 +21,8 @@ describe('useColumnConfig', () => {
     expect(result.current.gridTemplate).toBe(
       DEFAULT_COLUMNS.filter(column =>
         column.visible).map(column =>
-        column.width).join(' '))
+        column.width)
+        .join(' '))
   })
 
   it('toggles a column and persists the change as part of making it', () => {
@@ -35,6 +33,7 @@ describe('useColumnConfig', () => {
       result.current.toggleColumn('year'))
 
     expect(keys(result.current.visible)).toContain('year')
+    flushStorage()
     expect(localStorage.getItem(STORAGE_KEY)).toContain('"year"')
   })
 

@@ -4,12 +4,12 @@ import { SegmentedControl } from '../../../src/app/components/atomic/SegmentedCo
 import type { SegmentedOption } from '../../../src/app/components/atomic/SegmentedControl'
 
 
-type Mode = 'list' | 'grid'
-
 const OPTIONS: readonly SegmentedOption<Mode>[] = [
   { value: 'list', label: 'List', icon: 'density-normal' },
   { value: 'grid', label: 'Grid', icon: 'grid-sm' },
 ]
+
+type Mode = 'list' | 'grid'
 
 describe('SegmentedControl', () => {
   it('is a real radio group, named by its legend', () => {

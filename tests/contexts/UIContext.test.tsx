@@ -1,205 +1,126 @@
-import { render, screen, act } from '@testing-library/react'
-import { UIProvider, useUI } from '../../src/app/contexts/UIContext'
+import { act, renderHook } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { UIProvider, useUI } from '../../src/app/contexts'
+import { flushStorage } from '../../src/app/utils/storage'
 
 
-function TestConsumer () {
-  const {
-    overlay,
-    selectedGroup,
-    sidebarOpen,
-    selectedFolderPath,
-    editingTrackId,
-    sidebarWidth,
-    openOverlay,
-    closeOverlay,
-    toggleSidebar,
-    selectFolder,
-    selectGroup,
-    setEditingTrack,
-    setSidebarWidth,
-  } = useUI()
-
-  return (
-    <div>
-      <span data-testid='overlay'>{overlay ?? 'null'}</span>
-      <span data-testid='group'>{selectedGroup?.label ?? 'null'}</span>
-      <span data-testid='sidebar'>{sidebarOpen.toString()}</span>
-      <span data-testid='folder'>{selectedFolderPath ?? 'null'}</span>
-      <span data-testid='editing'>{editingTrackId ?? 'null'}</span>
-      <span data-testid='sidebar-width'>{sidebarWidth}</span>
-      <button onClick={() => openOverlay('player')}>openOverlay</button>
-      <button onClick={closeOverlay}>closeOverlay</button>
-      <button onClick={() => selectGroup({ grouping: 'album', key: 'k', label: 'Kid A' })}>selectGroup</button>
-      <button onClick={toggleSidebar}>toggleSidebar</button>
-      <button onClick={() => selectFolder('/test/path')}>selectFolder</button>
-      <button onClick={() => setEditingTrack('track-1')}>setEditingTrack</button>
-      <button onClick={() => setSidebarWidth(width => width + 1_000)}>widenSidebar</button>
-    </div>
-  )
-}
+const renderUI = () =>
+  renderHook(useUI, { wrapper: UIProvider })
 
 describe('UIContext', () => {
-  it('provides default values', () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    expect(screen.getByTestId('overlay')).toHaveTextContent('null')
-    expect(screen.getByTestId('group')).toHaveTextContent('null')
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('false')
-    expect(screen.getByTestId('folder')).toHaveTextContent('null')
-    expect(screen.getByTestId('editing')).toHaveTextContent('null')
-    expect(screen.getByTestId('sidebar-width')).toHaveTextContent('220')
+  it('starts on the whole library, with nothing over it', () => {
+    expect(renderUI().result.current).toMatchObject({
+      overlay:            null,
+      selectedFolderPath: null,
+      selectedGroup:      null,
+      sidebarOpen:        false,
+      sidebarWidth:       220,
+      density:            'normal',
+      grouping:           'none',
+      sort:               null,
+    })
   })
 
-  it('opens and closes one overlay at a time', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
+  it('has one overlay open at a time', () => {
+    const { result } = renderUI()
+    act(() =>
+      result.current.openOverlay('player'))
+    act(() =>
+      result.current.editTracks([ 'a', 'b' ]))
+    expect(result.current).toMatchObject({ overlay: 'tag-editor', editingTrackIds: [ 'a', 'b' ]})
 
-    await act(async () => {
-      screen.getByText('openOverlay').click()
-    })
-    expect(screen.getByTestId('overlay')).toHaveTextContent('player')
-
-    await act(async () => {
-      screen.getByText('closeOverlay').click()
-    })
-    expect(screen.getByTestId('overlay')).toHaveTextContent('null')
+    act(() =>
+      result.current.closeOverlay())
+    expect(result.current.overlay).toBeNull()
   })
 
-  it('a group narrows within the folder instead of replacing it', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
+  describe('scoping the library', () => {
+    const scope = { grouping: 'album', key: 'k', label: 'Kid A' } as const
 
-    await act(async () => {
-      screen.getByText('selectFolder').click()
-    })
-    await act(async () => {
-      screen.getByText('selectGroup').click()
-    })
+    // An album card counted inside a folder must open the same set it
+    // advertised, not that album across the whole library.
+    it('a group narrows within the folder instead of replacing it', () => {
+      const { result } = renderUI()
+      act(() =>
+        result.current.selectFolder('/music'))
+      act(() =>
+        result.current.selectGroup(scope))
 
-    // Both survive: an album card counted inside a folder must open the same
-    // set it advertised, not that album across the whole library.
-    expect(screen.getByTestId('group')).toHaveTextContent('Kid A')
-    expect(screen.getByTestId('folder')).toHaveTextContent('/test/path')
-  })
-
-  it('picking a different folder drops the drilled-into group', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    await act(async () => {
-      screen.getByText('selectGroup').click()
-    })
-    await act(async () => {
-      screen.getByText('selectFolder').click()
+      expect(result.current).toMatchObject({ selectedFolderPath: '/music', selectedGroup: scope })
     })
 
     // The bucket may not exist under the new folder, so it cannot survive.
-    expect(screen.getByTestId('folder')).toHaveTextContent('/test/path')
-    expect(screen.getByTestId('group')).toHaveTextContent('null')
-  })
+    it('picking a different folder drops the drilled-into group', () => {
+      const { result } = renderUI()
+      act(() =>
+        result.current.selectGroup(scope))
+      act(() =>
+        result.current.selectFolder('/music'))
 
-  it('toggleSidebar toggles sidebar state', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('false')
-
-    await act(async () => {
-      screen.getByText('toggleSidebar').click()
+      expect(result.current).toMatchObject({ selectedFolderPath: '/music', selectedGroup: null })
     })
 
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('true')
+    it('a playlist or the queue replaces everything', () => {
+      const { result } = renderUI()
+      act(() =>
+        result.current.selectFolder('/music'))
+      act(() =>
+        result.current.selectPlaylist('p'))
+      expect(result.current).toMatchObject({ selectedFolderPath: null, selectedPlaylistId: 'p' })
+
+      act(() =>
+        result.current.selectList('queue'))
+      expect(result.current).toMatchObject({ selectedPlaylistId: null, selectedList: 'queue' })
+    })
   })
 
-  it('selectFolder updates selected folder path', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
+  describe('what is remembered', () => {
+    it('comes back after a restart', () => {
+      const first = renderUI()
+      act(() => {
+        first.result.current.setDensity('grid-lg')
+        first.result.current.setGrouping('album')
+        first.result.current.setSort({ key: 'year', dir: 'desc' })
+        first.result.current.setSidebarWidth(width =>
+          width + 80)
+        first.result.current.toggleSidebar()
+      })
+      first.unmount()
+      flushStorage()
 
-    await act(async () => {
-      screen.getByText('selectFolder').click()
+      expect(renderUI().result.current).toMatchObject({
+        density:      'grid-lg',
+        grouping:     'album',
+        sort:         { key: 'year', dir: 'desc' },
+        sidebarWidth: 300,
+        sidebarOpen:  true,
+      })
     })
 
-    expect(screen.getByTestId('folder')).toHaveTextContent('/test/path')
-  })
-
-  it('setEditingTrack updates editing track and opens the tag-editor overlay', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    await act(async () => {
-      screen.getByText('setEditingTrack').click()
+    it('keeps the sidebar within bounds', () => {
+      const { result } = renderUI()
+      act(() =>
+        result.current.setSidebarWidth(5000))
+      expect(result.current.sidebarWidth).toBe(400)
     })
 
-    expect(screen.getByTestId('editing')).toHaveTextContent('track-1')
-    expect(screen.getByTestId('overlay')).toHaveTextContent('tag-editor')
-  })
+    it('is carried over from the keys an older build used', () => {
+      localStorage.setItem('desktop-audio-density', 'compact')
+      localStorage.setItem('desktop-audio-sidebar-width', '318')
 
-  it('clamps and persists sidebar width updates', async () => {
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    await act(async () => {
-      screen.getByText('widenSidebar').click()
+      expect(renderUI().result.current).toMatchObject({ density: 'compact', sidebarWidth: 318 })
     })
 
-    expect(screen.getByTestId('sidebar-width')).toHaveTextContent('400')
-    expect(localStorage.setItem).toHaveBeenLastCalledWith('desktop-audio-sidebar-width', '400')
+    it('survives being nonsense', () => {
+      localStorage.setItem('desktop-audio-view', JSON.stringify({ density: 'huge', sidebarWidth: 'wide', sort: {}}))
+
+      expect(renderUI().result.current).toMatchObject({ density: 'normal', sidebarWidth: 220, sort: null })
+    })
   })
 
-  it('clamps a corrupt stored sidebar width before exposing it', () => {
-    localStorage.setItem('desktop-audio-sidebar-width', 'not-a-number')
-
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    expect(screen.getByTestId('sidebar-width')).toHaveTextContent('220')
-  })
-
-  it('restores a persisted sidebar width on mount', () => {
-    localStorage.setItem('desktop-audio-sidebar-width', '318')
-
-    render(
-      <UIProvider>
-        <TestConsumer />
-      </UIProvider>
-    )
-
-    expect(screen.getByTestId('sidebar-width')).toHaveTextContent('318')
-  })
-
-  it('throws error when useUI is used outside provider', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-
-    expect(() => render(<TestConsumer />)).toThrow('useUI must be used within UIProvider')
-
-    consoleError.mockRestore()
+  it('has to be used inside its provider', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() =>
+      renderHook(useUI)).toThrow('useUI must be used within UIProvider')
   })
 })

@@ -49,6 +49,7 @@ describe('findPeaks', () => {
       for (let i = near - 3; i <= near + 3; i++) {
         if (i < 0 || i >= bins.length)
           continue
+
         const falloff = Math.max(0, 1 - Math.abs(i - centre) / 3)
         bins[i]       = Math.max(bins[i], Math.round(level * falloff))
       }

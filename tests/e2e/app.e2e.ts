@@ -1,0 +1,253 @@
+/**
+ * What only a real window can prove: sound that plays, menus that stay open,
+ * layouts that have a way out, and an app that still answers while it works.
+ */
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { parseBuffer } from 'music-metadata'
+import { configure, expect, position, row, test } from './app'
+import { fillWithTracks } from './music'
+
+
+/** The longest either thread may go without getting round to anything else. */
+const MAX_STALL_MS = 200
+
+const rightClick = async (page: Page, title: string) =>
+  await row(page, title).click({ button: 'right' })
+
+const menuItem = (page: Page, name: string | RegExp) =>
+  page.locator('.popover-panel:popover-open').getByRole('button', { name })
+
+/** Start `title` and get the player out of the way again. */
+async function play (page: Page, title: string): Promise<void> {
+  await row(page, title).dblclick()
+  await expect(page.locator('.player-overlay')).toHaveAttribute('open', '')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.player-overlay')).not.toHaveAttribute('open', '')
+}
+
+const resizeTo = async (app: ElectronApplication, width: number, height: number) =>
+  await app.evaluate(({ BrowserWindow }, size) =>
+    BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
+
+test.describe('the library', () => {
+  test('lists what is in the folder, by its tags, and finds things in it', async ({ running: { page }}) => {
+    await expect(row(page, 'First')).toContainText('Xylo')
+    await expect(row(page, 'Fifth')).toContainText('AIF')
+
+    await page.locator('.titlebar-search input').fill('yarrow quiet')
+    await expect(page.locator('.track-row')).toHaveCount(2)
+  })
+
+  test('comes back at once after a restart', async ({ running }) => {
+    const { app, page } = await running.restart()
+    await expect(page.locator('.track-row')).toHaveCount(5)
+    await app.close()
+  })
+
+  test('shows covers, once each however many tracks share one', async ({ running: { page }}) => {
+    const covers = page.locator('.track-row img')
+    await expect(covers.first()).toBeVisible()
+    await expect.poll(async () =>
+      await covers.evaluateAll(images =>
+        images.every(image =>
+          (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
+    expect(new Set(await covers.evaluateAll(images =>
+      images.map(image =>
+        (image as HTMLImageElement).src))).size).toBe(1)
+  })
+})
+
+test.describe('playback', () => {
+  test('plays, pauses and seeks', async ({ running: { page }}) => {
+    await play(page, 'First')
+    await expect.poll(async () =>
+      await position(page)).toBeGreaterThan(0.5)
+
+    await page.keyboard.press('Space')
+    await expect(page.locator('.app-player').getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+
+    const paused = await position(page)
+    await page.waitForTimeout(500)
+    expect(await position(page)).toBe(paused)
+
+    await page.keyboard.press('Shift+ArrowRight')
+    expect(await position(page)).toBeCloseTo(paused + 10, 0)
+  })
+
+  test('runs on into the next track', async ({ running: { page }}) => {
+    await page.getByRole('group', { name: 'Group tracks by' }).getByText('Album')
+      .click()
+    await play(page, 'Third')
+    await expect(page.locator('.app-player .track-title')).toHaveText('Fourth')
+    await expect.poll(async () =>
+      await position(page)).toBeGreaterThan(0.5)
+  })
+
+  // Chromium has no AIFF demuxer; the app dresses one up as WAV on the way.
+  test('plays AIFF', async ({ running: { page }}) => {
+    await play(page, 'Fifth')
+    await expect.poll(async () =>
+      await position(page)).toBeGreaterThan(0.5)
+    await expect(page.locator('.notice')).toHaveCount(0)
+  })
+
+  test('draws the waveform and names the chords without being told how', async ({ running: { page }}) => {
+    await row(page, 'First').dblclick()
+
+    const player = page.locator('.player-overlay')
+    await expect(player.locator('.waveform-progress')).toHaveAttribute('data-loaded', 'true')
+
+    await player.getByRole('button', { name: 'Show audio analysis' }).click()
+    await expect(player.locator('.track-meta')).toContainText('A', { timeout: 40_000 })
+  })
+
+  test('follows timed lyrics kept beside the file', async ({ running: { page }}) => {
+    await row(page, 'First').dblclick()
+
+    const player = page.locator('.player-overlay')
+    await player.getByRole('button', { name: 'Show lyrics' }).click()
+    await expect(player.getByRole('button', { name: 'One', exact: true })).toHaveAttribute('aria-current', 'true')
+
+    await player.getByRole('button', { name: 'Two', exact: true }).click()
+    await expect(player.getByRole('button', { name: 'Two', exact: true })).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('picks the session up where it was left', async ({ running }) => {
+    await play(running.page, 'Second')
+    await running.page.keyboard.press('Shift+ArrowRight')
+    await running.page.keyboard.press('Space')
+
+    const left = await position(running.page)
+
+    const { app, page } = await running.restart()
+    await expect(page.locator('.app-player .track-title')).toHaveText('Second')
+    expect(await position(page)).toBeCloseTo(left, 0)
+    await app.close()
+  })
+})
+
+// Light dismiss closes a popover opened during the right-click that asked for
+// it, before it has ever painted. jsdom has no light dismiss, so nothing but
+// this can tell a working menu from one that is dead in the app.
+test.describe('context menus', () => {
+  test('stay open after the click that opened them, and do what they say', async ({ running: { page }}) => {
+    await rightClick(page, 'First')
+    await page.waitForTimeout(300)
+    await menuItem(page, 'Add to playlist').click()
+    await menuItem(page, 'New playlist…').click()
+    await page.getByPlaceholder('Playlist name...').fill('Mix')
+    await page.keyboard.press('Enter')
+
+    await expect(page.getByRole('heading', { name: 'Mix' })).toBeVisible()
+    await expect(page.locator('.track-row')).toHaveCount(1)
+  })
+
+  test('open on column headers, at the pointer and on the screen', async ({ running: { page }}) => {
+    await page.locator('.track-column-header.col-format').click({ button: 'right' })
+
+    const panel = page.locator('.popover-panel:popover-open')
+    await expect(panel).toBeVisible()
+
+    const box    = await panel.boundingBox()
+    const window = await page.evaluate(() =>
+      ({ width: innerWidth, height: innerHeight }))
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(window.width)
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(window.height)
+
+    await panel.getByRole('checkbox', { name: 'Rating' }).check()
+    await expect(page.locator('.track-column-header.col-rating')).toBeVisible()
+  })
+})
+
+test.describe('tags', () => {
+  test('are edited in the library, and in the file when asked', async ({ running: { page }, sandbox }) => {
+    const file   = path.join(sandbox.music, 'Loud/01 First.wav')
+    const before = await readFile(file)
+
+    const rename = async (from: string, to: string) => {
+      await rightClick(page, from)
+      await menuItem(page, 'Edit tags').click()
+      await page.getByRole('textbox', { name: 'Title', exact: true }).fill(to)
+      await page.getByRole('button', { name: 'Save Changes' }).click()
+      await expect(row(page, to)).toHaveCount(1)
+    }
+
+    await rename('First', 'Renamed')
+    expect(await readFile(file)).toEqual(before)
+
+    await page.keyboard.press('Control+,')
+    await page.getByRole('checkbox', { name: /write tag edits/i }).check()
+    await page.keyboard.press('Escape')
+    await rename('Renamed', 'Written')
+    await expect.poll(async () =>
+      (await parseBuffer(await readFile(file))).common.title).toBe('Written')
+  })
+})
+
+// Only one control can resize the window, and below a certain height nothing
+// else is on screen. A layout that hides it is a room with no door.
+test('the window can be shrunk to a mini player and brought back', async ({ running: { app, page }}) => {
+  await play(page, 'First')
+
+  const player = page.locator('.app-player')
+
+  await row(page, 'First').click()
+  await page.locator('.app-player .window-size-toggle').click()
+  await expect.poll(async () =>
+    await page.evaluate(() =>
+      innerHeight)).toBeLessThan(400)
+
+  for (const [ width, height ] of [[ 560, 240 ], [ 400, 120 ], [ 300, 72 ]] as const) {
+    await resizeTo(app, width, height)
+    await expect(player.locator('.track-title')).toBeInViewport()
+    await expect(player.locator('.window-size-toggle')).toBeInViewport()
+  }
+
+  await player.locator('.window-size-toggle').click()
+  await expect.poll(async () =>
+    await page.evaluate(() =>
+      innerHeight)).toBeGreaterThan(500)
+})
+
+test('stays responsive while thousands of files are scanned', async ({ running: { app, page }, sandbox }) => {
+  test.slow()
+
+  const crowded = path.join(sandbox.root, 'crowded')
+  await fillWithTracks(crowded, 3000)
+
+  await app.evaluate(() => {
+    const { monitorEventLoopDelay } = process.getBuiltinModule('node:perf_hooks')
+    const monitor                   = monitorEventLoopDelay({ resolution: 5 })
+    monitor.enable()
+    Object.assign(globalThis, { stallMonitor: monitor })
+  })
+  await configure(page, crowded)
+  await page.evaluate(() => {
+    const stalls: number[] = []
+    let last               = performance.now()
+    setInterval(() => {
+      stalls.push(performance.now() - last)
+      last = performance.now()
+    }, 5)
+    Object.assign(globalThis, { stalls })
+  })
+
+  await expect(page.locator('.library-status')).toContainText('3,000 tracks', { timeout: 60_000 })
+  await page.getByRole('group', { name: 'Group tracks by' }).getByText('Album')
+    .click()
+  await page.locator('.track-scroll').hover()
+  for (let i = 0; i < 30; i++) {
+    await page.mouse.wheel(0, 1200)
+    await page.waitForTimeout(16)
+  }
+
+  const inPage = await page.evaluate(() =>
+    Math.max(...(globalThis as unknown as { stalls: number[] }).stalls))
+  const inMain = await app.evaluate(() =>
+    (globalThis as unknown as { stallMonitor: { max: number }}).stallMonitor.max / 1e6)
+
+  expect(inPage).toBeLessThan(MAX_STALL_MS)
+  expect(inMain).toBeLessThan(MAX_STALL_MS)
+})

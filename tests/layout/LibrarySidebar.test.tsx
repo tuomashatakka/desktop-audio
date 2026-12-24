@@ -1,113 +1,156 @@
-import { useEffect } from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { useAudio, useLibrary, useUI } from '../../src/app/contexts'
 import { LibrarySidebar } from '../../src/app/layout/LibrarySidebar'
-import { useLibrary } from '../../src/app/contexts'
-import { Track } from '../../src/app/models'
+import { noticeStore } from '../../src/app/services/notices'
 import { DND_MIME } from '../../src/app/utils/dnd'
 import type { DragPayload } from '../../src/app/utils/dnd'
+import { fakeData } from '../helpers/fakeData'
+import { idsOf, makeTrack } from '../helpers/fixtures'
 import { renderWithProviders } from '../helpers/renderWithProviders'
 
 
-function track (id: string, title: string, path: string): Track {
-  return Track.fromDTO({
-    id,
-    title,
-    path,
-    artist:     'Artist',
-    album:      'Album',
-    duration:   100,
-    format:     'mp3',
-    size:       1,
-    coverColor: '#000',
-  })
-}
+const LIBRARY = [ '/music/rock/one.mp3', '/music/rock/two.mp3', '/music/jazz/three.mp3' ].map(path =>
+  makeTrack({ id: path, path, title: path.split('/').at(-1) }))
 
-const library = [
-  track('/music/rock/one.mp3', 'One', '/music/rock/one.mp3'),
-  track('/music/rock/two.mp3', 'Two', '/music/rock/two.mp3'),
-  track('/music/jazz/three.mp3', 'Three', '/music/jazz/three.mp3'),
-]
+let app: AppType
 
-/** The sidebar resolves drops against the library, so it needs one. */
-function Seed () {
-  const { setTracks } = useLibrary()
+type AppType = { audio: ReturnType<typeof useAudio>; library: ReturnType<typeof useLibrary>; ui: ReturnType<typeof useUI> }
 
-  useEffect(() => {
-    setTracks(library)
-  }, [ setTracks ])
-
+function Probe () {
+  app = { audio: useAudio(), library: useLibrary(), ui: useUI() }
   return null
 }
 
-function fakeTransfer (payload: DragPayload) {
-  const data = new Map([[ DND_MIME, JSON.stringify(payload) ]])
-  return {
-    effectAllowed: 'none',
-    dropEffect:    'none',
-    get types () {
-      return [ ...data.keys() ]
-    },
-    setData: (type: string, value: string) => {
-      data.set(type, value)
-    },
-    getData: (type: string) =>
-      data.get(type) ?? '',
-  } as unknown as DataTransfer
+async function renderSidebar () {
+  localStorage.setItem('desktop-audio-settings', JSON.stringify({ libraryPaths: [ '/music' ]}))
+
+  const data = fakeData()
+  renderWithProviders(
+    <>
+      <Probe />
+      <LibrarySidebar />
+    </>, { data })
+  await act(async () => {
+    data.emit({ type: 'hydrate-batch', tracks: LIBRARY })
+    data.emit({ type: 'hydrate-done' })
+  })
 }
 
-const dropOn = (element: HTMLElement, payload: DragPayload) =>
-  fireEvent.drop(element, { dataTransfer: fakeTransfer(payload) })
+const dropOn = (element: Element, payload: DragPayload) =>
+  fireEvent.drop(element, { dataTransfer: {
+    types:   [ DND_MIME ],
+    getData: () =>
+      JSON.stringify(payload),
+  }})
 
-const playlistZone = () =>
+const button = (name: RegExp) =>
+  screen.getByRole('button', { name })
+
+const zone = () =>
   screen.getByRole('region', { name: 'Playlists' })
 
-describe('LibrarySidebar drops', () => {
-  beforeEach(() => {
-    localStorage.clear()
+describe('dropping on the sidebar', () => {
+  it('turns a folder on empty space into a playlist of its tracks, and shows it', async () => {
+    await renderSidebar()
+    dropOn(zone(), { kind: 'folder', path: '/music/rock', label: 'rock' })
+
+    expect(app.library.playlists).toMatchObject([{ name: 'rock' }])
+    expect(idsOf(app.library.playlists[0]?.tracks ?? [])).toEqual([ '/music/rock/one.mp3', '/music/rock/two.mp3' ])
+    expect(app.ui.selectedPlaylistId).toBe(app.library.playlists[0]?.id)
   })
 
-  it('turns a folder dropped on empty space into a playlist of its tracks', async () => {
-    renderWithProviders(<><Seed /><LibrarySidebar /></>)
+  it('adds tracks to the playlist they land on, once each', async () => {
+    await renderSidebar()
+    act(() => {
+      app.library.addPlaylist('Mix', { trackIds: [ '/music/rock/one.mp3' ]})
+    })
+    dropOn(button(/Mix/), { kind: 'tracks', trackIds: [ '/music/rock/one.mp3', '/music/jazz/three.mp3' ], label: '2 tracks' })
 
-    dropOn(playlistZone(), { kind: 'folder', path: '/music/rock', label: 'rock' })
-
-    // Named after what was dragged, holding the folder's two tracks.
-    const created = await screen.findByRole('button', { name: /rock/ })
-    expect(created).toHaveTextContent('2')
+    expect(button(/Mix/)).toHaveTextContent('2')
   })
 
-  it('adds dropped tracks to the playlist they landed on, skipping duplicates', async () => {
-    renderWithProviders(<><Seed /><LibrarySidebar /></>)
+  it('files a playlist in a folder, and lifts it back out', async () => {
+    await renderSidebar()
 
-    dropOn(playlistZone(), { kind: 'tracks', trackIds: [ '/music/rock/one.mp3' ], label: 'One' })
-
-    const playlist = await screen.findByRole('button', { name: /One/ })
-    expect(playlist).toHaveTextContent('1')
-
-    dropOn(playlist, {
-      kind:     'tracks',
-      trackIds: [ '/music/rock/one.mp3', '/music/jazz/three.mp3' ],
-      label:    '2 tracks',
+    let id = ''
+    act(() => {
+      app.library.addPlaylistFolder('Sets')
+      id = app.library.addPlaylist('Mix')
     })
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /One/ })).toHaveTextContent('2'))
+    const folderId = app.library.playlistFolders[0]?.id
+    dropOn(button(/Sets/), { kind: 'playlist', id, label: 'Mix' })
+    expect(app.library.playlists[0]?.folderId).toBe(folderId)
+
+    dropOn(zone(), { kind: 'playlist', id, label: 'Mix' })
+    expect(app.library.playlists[0]?.folderId).toBeNull()
+  })
+})
+
+describe('the sections', () => {
+  it('lead with what playback itself produces', async () => {
+    await renderSidebar()
+    await act(async () =>
+      app.audio.playQueue(LIBRARY))
+
+    expect(button(/Playback queue/)).toHaveTextContent('3')
+    fireEvent.click(button(/Last played/))
+    expect(app.ui.selectedList).toBe('history')
   })
 
-  it('adds a whole album bucket when its heading is dropped', async () => {
-    renderWithProviders(<><Seed /><LibrarySidebar /></>)
+  it('open the branch leading to a folder picked elsewhere', async () => {
+    await renderSidebar()
+    fireEvent.click(screen.getByRole('treeitem', { name: /music/ }))
+    expect(screen.queryByText('jazz')).toBeNull()
 
-    dropOn(playlistZone(), { kind: 'group', grouping: 'artist', key: 'Artist', label: 'Artist' })
+    act(() =>
+      app.ui.selectFolder('/music/jazz'))
+    expect(screen.getByText('jazz')).toBeInTheDocument()
+  })
+})
 
-    const created = await screen.findByRole('button', { name: /Artist/ })
-    expect(created).toHaveTextContent('3')
+describe('a playlist\'s own menu', () => {
+  const choose = (item: string) => {
+    fireEvent.contextMenu(button(/Mix/))
+    fireEvent.click(screen.getByRole('button', { name: item, hidden: true }))
+  }
+
+  async function withPlaylist () {
+    await renderSidebar()
+    act(() => {
+      app.library.addPlaylist('Mix', { trackIds: idsOf(LIBRARY) })
+    })
+  }
+
+  it('plays it, or adds it to the queue', async () => {
+    await withPlaylist()
+    choose('Play')
+    await act(async () => {})
+    expect(idsOf(app.audio.queue)).toEqual(idsOf(LIBRARY))
   })
 
-  it('offers the queue and the last-played list', () => {
-    renderWithProviders(<><Seed /><LibrarySidebar /></>)
+  it('renames it', async () => {
+    await withPlaylist()
+    choose('Rename')
 
-    expect(screen.getByRole('button', { name: /Playback queue/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Last played/ })).toBeInTheDocument()
+    const field = screen.getByPlaceholderText('Name…')
+    fireEvent.change(field, { target: { value: 'Better mix' }})
+    fireEvent.submit(field.closest('form') as HTMLFormElement)
+
+    expect(app.library.playlists[0]?.name).toBe('Better mix')
+  })
+
+  it('deletes it, and stops showing it', async () => {
+    await withPlaylist()
+    fireEvent.click(button(/Mix/))
+    choose('Delete')
+
+    expect(app.library.playlists).toEqual([])
+    expect(app.ui.selectedPlaylistId).toBeNull()
+
+    act(() =>
+      noticeStore.getSnapshot().at(-1)?.action?.onSelect())
+    expect(app.library.playlists).toMatchObject([{ name: 'Mix' }])
   })
 })

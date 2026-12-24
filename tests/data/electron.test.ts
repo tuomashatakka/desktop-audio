@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ElectronAPI } from '../../src/global'
+import { BrowserHost, ElectronHost, IpcDataSource } from '../../src/app/data'
+import type { DataEvent } from '../../src/app/data/DataSource'
+
+
+/** The preload bridge: every method a spy, events delivered by `emit`. */
+function fakeBridge () {
+  let deliver: ((event: DataEvent) => void) | null = null
+  const calls                                      = new Map<string, ReturnType<typeof vi.fn>>()
+
+  const ipc = new Proxy({} as ElectronAPI, {
+    get: (_target, method: string) => {
+      if (!calls.has(method))
+        calls.set(method, vi.fn())
+      return calls.get(method)
+    },
+  })
+
+  vi.mocked(ipc.onLibraryEvent).mockImplementation(listener => {
+    deliver = listener
+    return () => {
+      deliver = null
+    }
+  })
+
+  return { ipc,
+    emit: (event: DataEvent) =>
+      deliver?.(event) }
+}
+
+describe('IpcDataSource', () => {
+  it('relays library events until it is told to stop', () => {
+    const { ipc, emit } = fakeBridge()
+    const listener      = vi.fn()
+    const subscription  = new IpcDataSource(ipc).subscribe(listener)
+
+    emit({ type: 'hydrate-done' })
+    subscription.dispose()
+    subscription.dispose()
+    emit({ type: 'hydrate-done' })
+
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ type: 'hydrate-done' })
+  })
+
+  it('addresses audio and covers without asking anyone', async () => {
+    const { ipc } = fakeBridge()
+    const source  = new IpcDataSource(ipc)
+
+    expect((await source.openMedia('/music/100% #1? é.mp3')).url)
+      .toBe('media://track/%2Fmusic%2F100%25%20%231%3F%20%C3%A9.mp3')
+    expect(source.artworkUrl('abc')).toBe('media://artwork/abc')
+  })
+
+  /* `forgetRoots([])` reaching a `DELETE … WHERE` is not worth finding out about. */
+  it('does not bother the database with an empty list', async () => {
+    const { ipc } = fakeBridge()
+    const source  = new IpcDataSource(ipc)
+    await source.forgetRoots([], [])
+    await source.forgetTracks([])
+    await source.forgetTracks([ 'a' ])
+
+    expect(ipc.forgetRoots).not.toHaveBeenCalled()
+    expect(ipc.forgetTracks).toHaveBeenCalledExactlyOnceWith([ 'a' ])
+  })
+
+  it('leaves the file alone unless asked otherwise', async () => {
+    const { ipc } = fakeBridge()
+    const source  = new IpcDataSource(ipc)
+    await source.updateTrack('a', { title: 'New' })
+    await source.updateTrack('a', { title: 'New' }, true)
+
+    expect(vi.mocked(ipc.updateTrack).mock.calls).toEqual([
+      [ 'a', { title: 'New' }, false ],
+      [ 'a', { title: 'New' }, true ],
+    ])
+  })
+
+  it('sends a cover as bytes, and clearing one as nothing', async () => {
+    const { ipc }     = fakeBridge()
+    const source      = new IpcDataSource(ipc)
+    const image       = new Blob([], { type: 'image/png' })
+    image.arrayBuffer = async () =>
+      Uint8Array.from([ 1, 2 ]).buffer
+    await source.setArtwork('a', image)
+    await source.setArtwork('a', null)
+
+    expect(vi.mocked(ipc.setArtwork).mock.calls).toEqual([
+      [ 'a', { mime: 'image/png', data: Uint8Array.from([ 1, 2 ]) }, false ],
+      [ 'a', null, false ],
+    ])
+  })
+
+  /* Bytes can arrive as a view at any offset, and a Float32Array cannot. */
+  it('gets the same waveform back, however its bytes are aligned', async () => {
+    const { ipc } = fakeBridge()
+    const source  = new IpcDataSource(ipc)
+    const bars    = Float32Array.from([ 0.25, 0.5, 1 ])
+    await source.saveWaveform('a', bars)
+
+    const bytes = vi.mocked(ipc.saveWaveform).mock.calls[0]?.[1] as Uint8Array
+
+    const shifted = new Uint8Array(bytes.length + 1)
+    shifted.set(bytes, 1)
+    vi.mocked(ipc.readWaveform).mockResolvedValue(shifted.subarray(1))
+    expect(await source.readWaveform('a')).toEqual(bars)
+
+    vi.mocked(ipc.readWaveform).mockResolvedValue(null)
+    expect(await source.readWaveform('a')).toBeNull()
+  })
+
+  it('says what is missing when there is no bridge', () => {
+    expect(() =>
+      new IpcDataSource()).toThrow(/preload bridge/)
+    expect(() =>
+      new ElectronHost()).toThrow(/preload bridge/)
+  })
+})
+
+describe('the hosts', () => {
+  it('Electron\'s drives the window', () => {
+    const { ipc } = fakeBridge()
+    const host    = new ElectronHost(ipc)
+    host.setWindowSize(400, 72)
+    host.revealFile('/music/a.mp3')
+
+    expect(host.hasWindowControls).toBe(true)
+    expect(ipc.setWindowSize).toHaveBeenCalledWith(400, 72)
+    expect(ipc.revealFile).toHaveBeenCalledWith('/music/a.mp3')
+  })
+
+  it('the browser\'s admits there is none', async () => {
+    const host = new BrowserHost()
+
+    expect(host.hasWindowControls).toBe(false)
+    expect(host.minimizeWindow).not.toThrow()
+    expect(await host.getMusicDir()).toBeNull()
+    expect('revealFile' in host).toBe(false)
+  })
+})

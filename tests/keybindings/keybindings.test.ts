@@ -28,8 +28,8 @@ describe('keybindings package', () => {
   })
 
   it('persists customization, rejects conflicts, and resets atomically', () => {
-    const write = vi.fn()
-    const store = createKeybindingStore({ read: () => null, write })
+    const write    = vi.fn()
+    const store    = createKeybindingStore({ read: () => null, write })
     const listener = vi.fn()
     store.subscribe(listener)
 

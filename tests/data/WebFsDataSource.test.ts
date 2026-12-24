@@ -1,172 +1,213 @@
-import { describe, it, expect, vi } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebFsDataSource } from '../../src/app/data/WebFsDataSource'
-import type { DataEvent, TrackDTO } from '../../src/app/data/DataSource'
-import { idbGetAll } from '../../src/app/data/idb'
+import type { DataEvent } from '../../src/app/data/DataSource'
+import type { TagRequest } from '../../src/app/workers/tags.worker'
 
-vi.mock('../../src/app/data/idb', () => ({
-  idbGet:    vi.fn(),
-  idbSet:    vi.fn(),
-  idbDelete: vi.fn(),
-  idbGetAll: vi.fn(),
-}))
 
-// Mock IndexedDB
-function createMockIndexedDB() {
-  const stores: Map<string, Map<string, any>> = new Map()
-  
-  const mockDB = {
-    objectStoreNames: {
-      contains: vi.fn((name: string) => stores.has(name))
-    },
-    createObjectStore: vi.fn((name: string) => {
+const stores = vi.hoisted(() =>
+  new Map<string, Map<string, unknown>>())
+
+/** What a directory handle holds: files by last-modified time, folders by contents. */
+interface Tree {
+  [name: string]: number | Tree
+}
+
+vi.mock('../../src/app/data/idb', () => {
+  const of = (name: string) => {
+    if (!stores.has(name))
       stores.set(name, new Map())
-      return {
-        put: vi.fn(),
-        get: vi.fn(),
-        getAll: vi.fn(),
-        delete: vi.fn()
-      }
-    }),
-    transaction: vi.fn((storeName: string, mode: string) => {
-      const store = stores.get(storeName)
-      return {
-        objectStore: vi.fn(() => ({
-          put: vi.fn((data: any) => ({
-            onsuccess: null,
-            onerror: null
-          })),
-          get: vi.fn((key: string) => ({
-            result: store?.get(key),
-            onsuccess: null,
-            onerror: null
-          })),
-          getAll: vi.fn(() => ({
-            result: Array.from(store?.values() || []),
-            onsuccess: null,
-            onerror: null
-          })),
-          delete: vi.fn((key: string) => ({
-            onsuccess: null,
-            onerror: null
-          }))
-        })),
-        oncomplete: null,
-        onerror: null
-      }
-    })
+    return stores.get(name) as Map<string, unknown>
   }
-  
+
   return {
-    open: vi.fn((name: string, version: number) => {
-      const request: any = {
-        result: mockDB,
-        onupgradeneeded: null,
-        onsuccess: null,
-        onerror: null
+    idbGet: async (name: string, key: string) =>
+      of(name).get(key),
+    idbGetAll: async (name: string) =>
+      [ ...of(name).values() ],
+    idbSet: async (name: string, key: string, value: unknown) => {
+      of(name).set(key, value)
+    },
+    idbDelete: async (name: string, keys: readonly string[]) => {
+      for (const key of keys)
+        of(name).delete(key)
+    },
+  }
+})
+
+// Tags are read in a worker; what it would say is derived from the path here.
+vi.mock('../../src/app/workers/task', () =>
+  ({ createTaskClient: () =>
+    async ({ path }: TagRequest) =>
+      ({ tags: { title: path.split('/').at(-1), artist: 'Artist', album: 'Album', lyrics: 'la la' }, picture: null }) }))
+
+function directory (name: string, tree: Tree, permission: { state: PermissionState } = { state: 'granted' }): FileSystemDirectoryHandle {
+  const fileHandle = (fileName: string, lastModified: number) =>
+    ({
+      kind:    'file',
+      getFile: async () =>
+        new File([ 'x' ], fileName, { lastModified }),
+    })
+
+  return {
+    kind:            'directory',
+    name,
+    queryPermission: async () =>
+      permission.state,
+    requestPermission: async () => {
+      permission.state = 'granted'
+      return permission.state
+    },
+    entries: async function* () {
+      for (const [ child, value ] of Object.entries(tree))
+        yield [ child, typeof value === 'number' ? fileHandle(child, value) : directory(child, value) ]
+    },
+    getDirectoryHandle: async (child: string) =>
+      directory(child, tree[child] as Tree),
+    getFileHandle: async (child: string) =>
+      fileHandle(child, tree[child] as number),
+  } as unknown as FileSystemDirectoryHandle
+}
+
+function setUp () {
+  const events: DataEvent[] = []
+  const source              = new WebFsDataSource()
+  source.subscribe(event =>
+    events.push(event))
+
+  return {
+    source,
+
+    /** Runs a scan to its end and returns what it changed. */
+    scan: async (...roots: readonly string[]) => {
+      events.length = 0
+      source.scan(roots)
+      await vi.waitFor(() =>
+        expect(events.at(-1)?.type).toBe('scan-done'))
+
+      const patches = events.filter(event =>
+        event.type === 'patch')
+      return {
+        added: patches.flatMap(({ tracks }) =>
+          tracks.map(({ id }) =>
+            id)),
+        removed: patches.flatMap(({ removed }) =>
+          removed),
       }
-      // Simulate async
-      setTimeout(() => {
-        if (request.onsuccess) request.onsuccess()
-      }, 0)
-      return request
-    }),
-    deleteDatabase: vi.fn()
+    },
+    load: async () => {
+      events.length = 0
+      source.load()
+      await vi.waitFor(() =>
+        expect(events.at(-1)?.type).toBe('hydrate-done'))
+      return events.flatMap(event =>
+        event.type === 'hydrate-batch' ? event.tracks : [])
+    },
   }
 }
 
-// Mock File System Access API
-function createMockFileHandle(name: string, content: string = 'mock audio content') {
-  const mockFile = new File([content], name, { type: 'audio/mpeg' })  
-  return {
-    kind: 'file' as const,
-    name,
-    getFile: vi.fn().mockResolvedValue(mockFile)
-  }
-}
+const pick = (handle: FileSystemDirectoryHandle) =>
+  vi.stubGlobal('showDirectoryPicker', vi.fn(async () =>
+    handle))
+
+const refuse = (error: unknown) =>
+  vi.stubGlobal('showDirectoryPicker', vi.fn(async () => {
+    throw error
+  }))
+
+beforeEach(() => {
+  stores.clear()
+})
 
 describe('WebFsDataSource', () => {
-  // WebFsDataSource requires browser APIs (IndexedDB, File System Access API)
-  // that are complex to mock properly. Most tests are skipped.
-  
-  it('has required DataSource methods', () => {
-    const ds = new WebFsDataSource()
-    expect(typeof ds.addRoot).toBe('function')
-    expect(typeof ds.scan).toBe('function')
-    expect(typeof ds.load).toBe('function')
-    expect(typeof ds.subscribe).toBe('function')
-    expect(typeof ds.readBytes).toBe('function')
-    expect(typeof ds.readMetadata).toBe('function')
-    expect(typeof ds.upsertTrack).toBe('function')
-    expect(typeof ds.deleteTrack).toBe('function')
+  it('names tracks by root and path, and finds only audio', async () => {
+    pick(directory('Music', { 'a.mp3': 1, 'notes.txt': 1, 'Album': { 'b.flac': 1 }}))
+
+    const { source, scan } = setUp()
+
+    expect(await source.addRoot()).toBe('Music')
+    expect(await scan('Music')).toEqual({ added: [ 'Music/a.mp3', 'Music/Album/b.flac' ], removed: []})
   })
 
-  it('subscribe returns a disposable subscription', () => {
-    const ds = new WebFsDataSource()
-    const listener = vi.fn()
-    const subscription = ds.subscribe(listener)
+  it('tells two folders with the same name apart', async () => {
+    pick(directory('Music', {}))
 
-    expect(typeof subscription.dispose).toBe('function')
-    subscription.dispose()
-    // Disposal is idempotent by contract
-    expect(() => subscription.dispose()).not.toThrow()
+    const { source } = setUp()
+
+    expect(await source.addRoot()).toBe('Music')
+    expect(await source.addRoot()).toBe('Music (2)')
   })
 
-  it.skip('addRoot returns null when user cancels picker', async () => {
-    // This test requires proper File System Access API mocking
-  })
-  
-  it('yields between streamed hydrate batches', async () => {
-    const tracks = Array.from({ length: 401 }, (_, index): TrackDTO =>
-      ({
-        id:         `track-${index}`,
-        title:      `Track ${index}`,
-        artist:     'Artist',
-        album:      'Album',
-        duration:   180,
-        format:     'mp3',
-        size:       1024,
-        coverColor: '#123456',
-        path:       `/music/track-${index}.mp3`,
-      }))
-    vi.mocked(idbGetAll).mockResolvedValue(tracks.map((value, index) =>
-      ({ key: String(index), value })))
+  it('takes a cancelled picker for an answer', async () => {
+    refuse(new DOMException('cancelled', 'AbortError'))
+    expect(await setUp().source.addRoot()).toBeNull()
 
-    const events: DataEvent[] = []
-    const ds                  = new WebFsDataSource()
-    ds.subscribe(event =>
-      events.push(event))
-
-    ds.load()
-    await Promise.resolve()
-
-    expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ type: 'hydrate-batch', tracks: expect.arrayContaining([ tracks[0] ]) })
-
-    await waitFor(() =>
-      expect(events.at(-1)).toEqual({ type: 'hydrate-done', totalCount: tracks.length }))
-
-    expect(events.filter(event =>
-      event.type === 'hydrate-batch')).toHaveLength(3)
+    refuse(new Error('broken'))
+    await expect(setUp().source.addRoot()).rejects.toThrow('broken')
   })
 
-  it.skip('listRoots returns an array', async () => {
-    // This test requires proper IndexedDB mocking
+  it('reports only differences the second time', async () => {
+    const tree: Tree = { 'a.mp3': 1, 'b.mp3': 1, 'c.mp3': 1 }
+    pick(directory('Music', tree))
+
+    const { source, scan, load } = setUp()
+    await source.addRoot()
+    await scan('Music')
+    tree['b.mp3'] = 2
+    delete tree['c.mp3']
+
+    expect(await scan('Music')).toEqual({ added: [ 'Music/b.mp3' ], removed: [ 'Music/c.mp3' ]})
+
+    const rows = await load()
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).not.toHaveProperty('lyrics')
+    expect(await source.readTrack('Music/a.mp3')).toMatchObject({ lyrics: 'la la' })
   })
 
-  it.skip('removeRoot does not throw', async () => {
-    // This test requires proper IndexedDB mocking
+  /* Between visits a browser forgets the grant, not the folder. */
+  it('keeps tracks of a folder it may not read yet, and gets them back on a click', async () => {
+    type PermissionType = { state: PermissionState }
+
+    const permission: PermissionType = { state: 'granted' }
+    pick(directory('Music', { 'a.mp3': 1 }, permission))
+
+    const first = setUp()
+    await first.source.addRoot()
+    await first.scan('Music')
+
+    permission.state       = 'prompt'
+
+    const { source, scan } = setUp()
+    expect(await scan('Music')).toEqual({ added: [], removed: []})
+    await expect(source.openMedia('Music/a.mp3')).rejects.toThrow(/opened again/)
+
+    await source.resume()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () =>
+      'blob:a',
+    revokeObjectURL: vi.fn() }))
+    expect((await source.openMedia('Music/a.mp3')).url).toBe('blob:a')
   })
 
-  it.skip('deleteTrack does not throw', async () => {
-    // This test requires proper IndexedDB mocking
+  it('forgets a folder with everything known about it', async () => {
+    pick(directory('Music', { 'a.mp3': 1 }))
+
+    const { source, scan, load } = setUp()
+    await source.addRoot()
+    await scan('Music')
+    await source.saveWaveform('Music/a.mp3', new Float32Array(1))
+    await source.forgetRoots([ 'Music' ], [])
+
+    expect(await load()).toEqual([])
+    expect(await source.readWaveform('Music/a.mp3')).toBeNull()
   })
 
-  it.skip('readBytes throws for invalid track', async () => {
-    // This test requires proper IndexedDB and File System Access API mocking
-  })
+  it('stores edits, and clears what an edit clears', async () => {
+    pick(directory('Music', { 'a.mp3': 1 }))
 
-  it.skip('readMetadata throws for invalid track', async () => {
-    // This test requires proper IndexedDB and File System Access API mocking
+    const { source, scan } = setUp()
+    await source.addRoot()
+    await scan('Music')
+    await source.updateTrack('Music/a.mp3', { title: 'New', lyrics: undefined })
+
+    expect(await source.readTrack('Music/a.mp3')).toMatchObject({ title: 'New', artist: 'Artist', lyrics: undefined })
   })
 })

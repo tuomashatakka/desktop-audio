@@ -22,13 +22,15 @@ const GAINS = EQ_BANDS.map(() =>
 const BOX = { left: 0, top: 0, width: 1000, height: 260 }
 
 function renderCurve (onGain = vi.fn()) {
-  const view = render(<EqCurve gains={ GAINS } enabled analyzer={ null } onGain={ onGain } />)
+  const view = render(
+    <EqCurve gains={ GAINS } enabled analyzer={ null } onGain={ onGain } />
+  )
   const svg  = view.container.querySelector('svg')!
 
   vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(BOX as DOMRect)
 
   // jsdom has no pointer capture; the drag branch asks for it by name.
-  const captured = new Set<number>()
+  const captured        = new Set<number>()
   svg.setPointerCapture = (id: number) => {
     captured.add(id)
   }
@@ -63,6 +65,7 @@ describe('EqCurve', () => {
     const { svg, onGain } = renderCurve()
 
     fireEvent.pointerDown(svg, { button: 0, pointerId: 1, clientX: 500, clientY: 60 })
+
     const started = onGain.mock.calls[0]?.[0]
 
     // All the way across the axis, which used to re-target every band on the way.
@@ -78,6 +81,7 @@ describe('EqCurve', () => {
     const { container, svg, onGain } = renderCurve()
 
     fireEvent.pointerDown(svg, { button: 0, pointerId: 1, clientX: 500, clientY: 60 })
+
     const picked = focusedIndex(container)
     onGain.mockClear()
 
@@ -100,7 +104,7 @@ describe('EqCurve', () => {
   })
 
   it('does not edit while bypassed, but still moves the pick', () => {
-    const onGain = vi.fn()
+    const onGain        = vi.fn()
     const { container } = render(
       <EqCurve gains={ GAINS } enabled={ false } analyzer={ null } onGain={ onGain } />
     )

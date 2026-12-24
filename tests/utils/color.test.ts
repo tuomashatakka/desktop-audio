@@ -66,29 +66,29 @@ describe('contrastRatio', () => {
 describe('contrastLift', () => {
   it('lifts a near-black vibrant against a near-black background to meet the target', () => {
     const vibrant: [number, number, number] = [ 8, 6, 12 ]
-    const bg: [number, number, number] = [ 10, 10, 14 ]
-    const result = contrastLift(vibrant, bg)
+    const bg: [number, number, number]      = [ 10, 10, 14 ]
+    const result                            = contrastLift(vibrant, bg)
     expect(contrastRatio(result, bg)).toBeGreaterThanOrEqual(ACCENT_CONTRAST_TARGET)
   })
 
   it('returns the colour unchanged when it already clears the target', () => {
-    const white = [ 255, 255, 255 ] as const
-    const black = [ 0, 0, 0 ] as const
+    const white  = [ 255, 255, 255 ] as const
+    const black  = [ 0, 0, 0 ] as const
     const result = contrastLift(white, black)
     expect(result).toBe(white)
   })
 
   it('darkens on a light background (lower luminance than input)', () => {
-    const colour: [number, number, number] = [ 200, 200, 200 ]
+    const colour: [number, number, number]  = [ 200, 200, 200 ]
     const lightBg: [number, number, number] = [ 244, 244, 248 ]
-    const result = contrastLift(colour, lightBg)
+    const result                            = contrastLift(colour, lightBg)
     expect(relativeLuminance(result)).toBeLessThan(relativeLuminance(colour))
   })
 
   it('lightens on a dark background (higher luminance than input)', () => {
     const colour: [number, number, number] = [ 30, 30, 30 ]
     const darkBg: [number, number, number] = [ 10, 10, 14 ]
-    const result = contrastLift(colour, darkBg)
+    const result                           = contrastLift(colour, darkBg)
     expect(relativeLuminance(result)).toBeGreaterThan(relativeLuminance(colour))
   })
 })

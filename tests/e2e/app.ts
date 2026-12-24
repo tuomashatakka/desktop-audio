@@ -1,0 +1,99 @@
+/** Starting the app on a profile of its own, with a library already configured. */
+import path from 'node:path'
+import { _electron, expect, test as base } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { createSandbox } from './music'
+import type { Sandbox } from './music'
+
+
+const PROJECT_ROOT = path.join(__dirname, '..', '..')
+
+/**
+ * What a test machine lacks: user namespaces to build a sandbox from on Linux,
+ * someone to answer a keychain prompt on a Mac, and a sound card anywhere.
+ */
+export const LAUNCH_FLAGS = [
+  '--disable-audio-output',
+  '--use-mock-keychain',
+  ...process.platform === 'linux' ? [ '--no-sandbox' ] : [],
+]
+
+export const test = base.extend<Fixtures>({
+  sandbox: async ({}, provide) => {
+    const sandbox = await createSandbox()
+    await provide(sandbox)
+    await sandbox.cleanUp()
+  },
+
+  running: async ({ sandbox }, provide) => {
+    const running            = await start(sandbox)
+    const problems: string[] = []
+    running.page.on('pageerror', error =>
+      problems.push(String(error)))
+
+    await configure(running.page, sandbox.music)
+    await expect(running.page.locator('.track-row')).toHaveCount(5)
+    await provide(running)
+
+    await running.app.close().catch(() => {})
+    expect(problems).toEqual([])
+  },
+})
+
+export interface RunningApp {
+  readonly app:  ElectronApplication
+  readonly page: Page
+
+  /** Quit and start again on the same profile. */
+  readonly restart: () => Promise<RunningApp>
+}
+
+interface Fixtures {
+  readonly sandbox: Sandbox
+
+  /** The app with its library scanned and on screen. */
+  readonly running: RunningApp
+}
+
+async function launch ({ profile }: Sandbox): Promise<Pick<RunningApp, 'app' | 'page'>> {
+  const app  = await _electron.launch({ args: [ ...LAUNCH_FLAGS, `--user-data-dir=${profile}`, PROJECT_ROOT ]})
+  const page = await app.firstWindow()
+  await page.waitForSelector('.app-shell')
+
+  return { app, page }
+}
+
+async function start (sandbox: Sandbox): Promise<RunningApp> {
+  const { app, page } = await launch(sandbox)
+  // `close` waits for an exit that the app may beat it to.
+  const quit          = async () =>
+    await app.close().catch(() => {})
+
+  return { app,
+    page,
+    restart: async () => {
+      await quit()
+      return await start(sandbox)
+    } }
+}
+
+/** Point the app at `folder`, the way an earlier session would have left it. */
+export async function configure (page: Page, folder: string): Promise<void> {
+  // A first run writes its settings a moment after it starts, over anything
+  // that was put there before it had.
+  await page.waitForFunction(() =>
+    localStorage.getItem('desktop-audio-settings') !== null)
+  await page.evaluate(libraryPath =>
+    localStorage.setItem('desktop-audio-settings', JSON.stringify({ libraryPaths: [ libraryPath ]})), folder)
+  await page.reload()
+}
+
+export { expect }
+
+export const row = (page: Page, title: string) =>
+  page.locator('.track-row', { hasText: title })
+
+/** Seconds into the current track, as the player says. */
+export const position = async (page: Page): Promise<number> =>
+  await page.locator('.app-player .waveform-input').evaluate(input =>
+    (input as HTMLInputElement).valueAsNumber)

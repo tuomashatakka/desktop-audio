@@ -5,7 +5,9 @@ import { Fader, Knob } from '../../../src/app/components/atomic/ParamControl'
 
 describe('ParamControl', () => {
   it('is a real slider, named by its label alone', () => {
-    render(<Knob label='Threshold' value={ -18 } min={ -60 } max={ 0 } onChange={ vi.fn() } />)
+    render(
+      <Knob label='Threshold' value={ -18 } min={ -60 } max={ 0 } onChange={ vi.fn() } />
+    )
 
     // The readout lives inside the same <label>, so a content-derived name
     // would come out "Threshold −18 dB" and change on every drag.
@@ -15,7 +17,9 @@ describe('ParamControl', () => {
   })
 
   it('spells the value with its unit for assistive tech', () => {
-    render(<Knob label='Release' value={ 250 } min={ 10 } max={ 1000 } unit='ms' onChange={ vi.fn() } />)
+    render(
+      <Knob label='Release' value={ 250 } min={ 10 } max={ 1000 } unit='ms' onChange={ vi.fn() } />
+    )
 
     expect(screen.getByRole('slider', { name: 'Release' }))
       .toHaveAttribute('aria-valuetext', '250 ms')
@@ -35,7 +39,9 @@ describe('ParamControl', () => {
 
   it('reports changes as a number, not a string', () => {
     const onChange = vi.fn()
-    render(<Fader label='500 Hz' value={ 0 } min={ -12 } max={ 12 } step={ 0.5 } onChange={ onChange } />)
+    render(
+      <Fader label='500 Hz' value={ 0 } min={ -12 } max={ 12 } step={ 0.5 } onChange={ onChange } />
+    )
 
     fireEvent.change(screen.getByRole('slider', { name: '500 Hz' }), { target: { value: '-4.5' }})
     expect(onChange).toHaveBeenCalledWith(-4.5)
@@ -43,7 +49,9 @@ describe('ParamControl', () => {
 
   it('uses low-sensitivity vertical dragging and modifier-key precision', () => {
     const onChange = vi.fn()
-    render(<Knob label='Gain' value={ 0 } min={ -12 } max={ 12 } step={ 0.5 } onChange={ onChange } />)
+    render(
+      <Knob label='Gain' value={ 0 } min={ -12 } max={ 12 } step={ 0.5 } onChange={ onChange } />
+    )
 
     const slider = screen.getByRole('slider', { name: 'Gain' })
     Object.assign(slider, {
@@ -62,7 +70,9 @@ describe('ParamControl', () => {
 
   it('fine-tunes arrow keys while shift, command, or control is held', () => {
     const onChange = vi.fn()
-    render(<Knob label='Ratio' value={ 4 } min={ 1 } max={ 20 } step={ 0.1 } onChange={ onChange } />)
+    render(
+      <Knob label='Ratio' value={ 4 } min={ 1 } max={ 20 } step={ 0.1 } onChange={ onChange } />
+    )
 
     const slider = screen.getByRole('slider', { name: 'Ratio' })
     fireEvent.keyDown(slider, { key: 'ArrowUp', ctrlKey: true })
@@ -80,17 +90,21 @@ describe('ParamControl', () => {
   })
 
   it('marks each shape so one component can be painted two ways', () => {
-    const { container } = render(<>
-      <Knob label='A' value={ 0 } min={ 0 } max={ 1 } onChange={ vi.fn() } />
-      <Fader label='B' value={ 0 } min={ 0 } max={ 1 } onChange={ vi.fn() } />
-    </>)
+    const { container } = render(
+      <>
+        <Knob label='A' value={ 0 } min={ 0 } max={ 1 } onChange={ vi.fn() } />
+        <Fader label='B' value={ 0 } min={ 0 } max={ 1 } onChange={ vi.fn() } />
+      </>
+    )
 
     expect(container.querySelector('[data-shape="knob"]')).toBeInTheDocument()
     expect(container.querySelector('[data-shape="fader"]')).toBeInTheDocument()
   })
 
   it('disables the input rather than dropping it, so a bypassed curve still shows', () => {
-    render(<Fader label='80 Hz' value={ 6 } min={ -12 } max={ 12 } disabled onChange={ vi.fn() } />)
+    render(
+      <Fader label='80 Hz' value={ 6 } min={ -12 } max={ 12 } disabled onChange={ vi.fn() } />
+    )
 
     expect(screen.getByRole('slider', { name: '80 Hz' })).toBeDisabled()
   })

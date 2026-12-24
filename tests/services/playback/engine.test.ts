@@ -1,0 +1,432 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PlaybackEngine } from '../../../src/app/services/playback/engine'
+import type { MediaHandle } from '../../../src/app/data/DataSource'
+import { audioContexts, audioElements } from '../../helpers/fakeAudio'
+import type { FakeAudio } from '../../helpers/fakeAudio'
+import { idsOf, makeTrack } from '../../helpers/fixtures'
+
+
+const album = [ 'a', 'b', 'c' ].map(id =>
+  makeTrack({ id, title: id.toUpperCase(), duration: 100 }))
+
+const [ a, b, c ] = album as [ typeof album[0], typeof album[0], typeof album[0] ]
+
+const handle = (url: string): MediaHandle =>
+  ({ url, dispose: vi.fn() })
+
+function setUp (openMedia = async (id: string) =>
+  handle(id)) {
+  const onFailure = vi.fn()
+  const engine    = new PlaybackEngine({ openMedia, onFailure })
+
+  /** The deck a track is loaded on, or fails the test. */
+  const deckOf = (id: string): FakeAudio => {
+    const deck = audioElements.find(({ src }) =>
+      src === id)
+    expect(deck, `a deck holding ${id}`).toBeDefined()
+    return deck as FakeAudio
+  }
+
+  return { engine, onFailure, deckOf }
+}
+
+/** Lets the promises behind a load or a `play()` settle. */
+const settle = () =>
+  vi.advanceTimersByTimeAsync(0)
+
+const current = (engine: PlaybackEngine) =>
+  engine.getState().currentTrack?.id ?? null
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('playing', () => {
+  it('plays the track it is given, and says so', async () => {
+    const { engine, deckOf } = setUp()
+
+    engine.play(a)
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: true, isLoading: true })
+
+    await settle()
+    deckOf('a').become(101)
+    expect(deckOf('a').play).toHaveBeenCalledOnce()
+    expect(engine.getState()).toMatchObject({ isPlaying: true, isLoading: false, duration: 101 })
+  })
+
+  // Skipping through a list issues loads faster than they finish. The last one
+  // asked for used to lose to whichever happened to resolve last.
+  it('ends up on the last track asked for, whatever order loads finish in', async () => {
+    const pending            = new Map<string, (media: MediaHandle) => void>()
+    const { engine, deckOf } = setUp(id =>
+      new Promise(resolve => {
+        pending.set(id, resolve)
+      }))
+
+    engine.playQueue(album)
+    engine.next()
+    engine.next()
+
+    const stale = handle('a')
+    pending.get('c')?.(handle('c'))
+    await settle()
+    pending.get('a')?.(stale)
+    pending.get('b')?.(handle('b'))
+    await settle()
+
+    expect(current(engine)).toBe('c')
+    expect(deckOf('c').play).toHaveBeenCalledOnce()
+    expect(stale.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('publishes time to its own subscribers and leaves state subscribers alone', async () => {
+    const { engine, deckOf } = setUp()
+    engine.play(a)
+    await settle()
+    deckOf('a').become(100)
+
+    const onState = vi.fn()
+    const onTime  = vi.fn()
+    engine.subscribe(onState)
+    engine.subscribeTime(onTime)
+    deckOf('a').reach(12)
+
+    expect(engine.getTime()).toBe(12)
+    expect(onTime).toHaveBeenCalledOnce()
+    expect(onState).not.toHaveBeenCalled()
+  })
+
+  it('keeps a history, newest first, without repeats', async () => {
+    const { engine } = setUp()
+    engine.playQueue(album)
+    engine.jumpTo('b')
+    engine.jumpTo('a')
+    await settle()
+
+    expect(idsOf(engine.getState().history)).toEqual([ 'a', 'b' ])
+  })
+})
+
+describe('the end of a track', () => {
+  async function playing (setup: ReturnType<typeof setUp>, duration = 100) {
+    setup.engine.playQueue(album)
+    await settle()
+    setup.deckOf('a').become(duration)
+  }
+
+  it('has the next one open before this one is over, and swaps to it on time', async () => {
+    const setup              = setUp()
+    const { engine, deckOf } = setup
+    await playing(setup)
+
+    deckOf('a').reach(85)
+    await settle()
+
+    const next = deckOf('b')
+    next.become(100)
+    expect(next.play).not.toHaveBeenCalled()
+
+    deckOf('a').reach(99.5)
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(next.play).toHaveBeenCalledOnce()
+    expect(current(engine)).toBe('b')
+    // The outgoing deck finishing its last samples is not a second handover.
+    deckOf('a').finish()
+    expect(current(engine)).toBe('b')
+  })
+
+  it('still moves on when nothing was prepared', async () => {
+    const setup = setUp()
+    await playing(setup)
+
+    setup.deckOf('a').finish()
+    await settle()
+
+    expect(current(setup.engine)).toBe('b')
+    expect(setup.engine.getState().isPlaying).toBe(true)
+  })
+
+  it('stops after the last track, or goes round again', async () => {
+    const setup = setUp()
+    await playing(setup)
+    setup.engine.jumpTo('c')
+    await settle()
+    setup.deckOf('c').become(100)
+    setup.deckOf('c').finish()
+
+    expect(setup.engine.getState().isPlaying).toBe(false)
+    expect(setup.engine.getTime()).toBe(0)
+
+    setup.engine.setRepeat('all')
+    setup.engine.resume()
+    await settle()
+    setup.deckOf('c').finish()
+    await settle()
+    expect(current(setup.engine)).toBe('a')
+  })
+
+  it('leaves looping one track to the element', async () => {
+    const setup = setUp()
+    setup.engine.setRepeat('one')
+    await playing(setup)
+
+    expect(setup.deckOf('a').loop).toBe(true)
+    setup.deckOf('a').reach(99.9)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(current(setup.engine)).toBe('a')
+  })
+
+  it('crossfades by overlapping the two decks', async () => {
+    const setup              = setUp()
+    const { engine, deckOf } = setup
+    engine.setCrossfade(6)
+    await playing(setup)
+
+    deckOf('a').reach(90)
+    await settle()
+    deckOf('b').become(100)
+    deckOf('a').reach(94)
+    await settle()
+
+    expect(current(engine)).toBe('b')
+    expect(deckOf('a').paused).toBe(false)
+    expect(deckOf('b').paused).toBe(false)
+  })
+
+  it('never fades away more than a third of a short track', async () => {
+    const setup              = setUp()
+    const { engine, deckOf } = setup
+    engine.setCrossfade(12)
+    await playing(setup, 9)
+    deckOf('a').reach(1)
+    await settle()
+    deckOf('b').become(9)
+
+    deckOf('a').reach(5)
+    expect(current(engine)).toBe('a')
+    deckOf('a').reach(6.1)
+    expect(current(engine)).toBe('b')
+  })
+})
+
+describe('a track that will not play', () => {
+  it('is reported once and skipped', async () => {
+    const { engine, onFailure, deckOf } = setUp()
+    engine.playQueue(album)
+    await settle()
+
+    deckOf('a').fire('error')
+    await settle()
+
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(a, expect.any(String))
+    expect(current(engine)).toBe('b')
+  })
+
+  it('does not spin on a queue where nothing plays', async () => {
+    const { engine, onFailure } = setUp(async () => {
+      throw new Error('gone')
+    })
+    engine.setRepeat('all')
+    engine.playQueue(album)
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(onFailure).toHaveBeenCalledTimes(3)
+    expect(onFailure).toHaveBeenCalledWith(a, 'gone')
+    expect(engine.getState()).toMatchObject({ isPlaying: false, isLoading: false })
+  })
+})
+
+describe('the transport', () => {
+  it('pauses and resumes where it was', async () => {
+    const { engine, deckOf } = setUp()
+    engine.play(a)
+    await settle()
+
+    engine.toggle()
+    expect(engine.getState().isPlaying).toBe(false)
+    expect(deckOf('a').paused).toBe(true)
+
+    engine.toggle()
+    await settle()
+    expect(engine.getState().isPlaying).toBe(true)
+    expect(deckOf('a').load).not.toHaveBeenCalled()
+  })
+
+  it('gives the sound card back once a pause has lasted', async () => {
+    const { engine } = setUp()
+    engine.play(a)
+    await settle()
+    engine.pause()
+
+    const [ context ] = audioContexts
+
+    expect(context?.state).toBe('running')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(context?.state).toBe('suspended')
+
+    engine.resume()
+    await settle()
+    expect(context?.state).toBe('running')
+  })
+
+  it('restarts the track, or goes back, depending on how far in it is', async () => {
+    const { engine, deckOf } = setUp()
+    engine.playQueue(album, 1)
+    await settle()
+    deckOf('b').become(100)
+    deckOf('b').reach(30)
+
+    engine.previous()
+    expect(current(engine)).toBe('b')
+    expect(engine.getTime()).toBe(0)
+
+    engine.previous()
+    await settle()
+    expect(current(engine)).toBe('a')
+  })
+
+  it('stays paused when paused before the file has opened', async () => {
+    const { engine, deckOf } = setUp()
+    engine.play(a)
+    engine.pause()
+    await settle()
+
+    expect(deckOf('a').play).not.toHaveBeenCalled()
+    expect(engine.getState().isPlaying).toBe(false)
+
+    engine.resume()
+    await settle()
+    expect(deckOf('a').play).toHaveBeenCalledOnce()
+  })
+
+  /* An element announces its position while opening, and until then that is 0. */
+  it('holds on to a jump made before the file has opened', async () => {
+    const { engine, deckOf } = setUp()
+    engine.play(a)
+    await settle()
+    engine.seek(30)
+    engine.seek(40)
+    deckOf('a').fire('timeupdate')
+    expect(engine.getTime()).toBe(40)
+
+    deckOf('a').become(100)
+    expect(deckOf('a').currentTime).toBe(40)
+    deckOf('a').reach(41)
+    expect(engine.getTime()).toBe(41)
+  })
+
+  it('keeps seeks inside the track and announces them', async () => {
+    const { engine, deckOf } = setUp()
+    const onSeek             = vi.fn()
+    engine.subscribeSeek(onSeek)
+    engine.play(a)
+    await settle()
+    deckOf('a').become(100)
+
+    engine.seek(500)
+    expect(deckOf('a').currentTime).toBe(100)
+    engine.seekBy(-30)
+    expect(engine.getTime()).toBe(70)
+    engine.seekBy(-300)
+    expect(engine.getTime()).toBe(0)
+    expect(onSeek).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('the queue', () => {
+  it('starts playing when something is queued on silence', async () => {
+    const { engine } = setUp()
+    engine.enqueue([ b, c ])
+    await settle()
+
+    expect(current(engine)).toBe('b')
+    expect(idsOf(engine.getState().queue)).toEqual([ 'b', 'c' ])
+  })
+
+  it('carries on with what follows when the current track is removed', async () => {
+    const { engine } = setUp()
+    engine.playQueue(album)
+    await settle()
+
+    engine.removeFromQueue([ 'a', 'b' ])
+    await settle()
+    expect(current(engine)).toBe('c')
+
+    engine.removeFromQueue([ 'c' ])
+    expect(engine.getState()).toMatchObject({ currentTrack: null, isPlaying: false, queue: []})
+  })
+
+  it('clears down to what is playing', () => {
+    const { engine } = setUp()
+    engine.playQueue(album, 1)
+    engine.clearQueue()
+
+    expect(idsOf(engine.getState().queue)).toEqual([ 'b' ])
+    expect(engine.getState().queueIndex).toBe(0)
+  })
+
+  it('takes in edited copies, and says nothing when there are none', () => {
+    const { engine } = setUp()
+    engine.playQueue(album)
+
+    const onState = vi.fn()
+    engine.subscribe(onState)
+
+    engine.refreshTracks(new Map(album.map(track =>
+      [ track.id, track ])))
+    expect(onState).not.toHaveBeenCalled()
+
+    engine.refreshTracks(new Map([[ 'a', { ...a, title: 'Edited' }]]))
+    expect(engine.getState().currentTrack?.title).toBe('Edited')
+    expect(engine.getState().queue[0]?.title).toBe('Edited')
+  })
+})
+
+describe('a restored session', () => {
+  it('comes back paused, and resumes from where it was left', async () => {
+    const { engine, deckOf } = setUp()
+    engine.restore({ tracks: album, index: 1, position: 42, history: [ a ]})
+    await settle()
+
+    expect(engine.getState()).toMatchObject({ currentTrack: b, queueIndex: 1, isPlaying: false, history: [ a ]})
+    expect(engine.getTime()).toBe(42)
+
+    deckOf('b').become(100)
+    expect(deckOf('b').currentTime).toBe(42)
+    expect(deckOf('b').play).not.toHaveBeenCalled()
+
+    engine.resume()
+    await settle()
+    expect(deckOf('b').play).toHaveBeenCalledOnce()
+  })
+
+  it('gives way to anything already playing', () => {
+    const { engine } = setUp()
+    engine.play(c)
+    engine.restore({ tracks: album, index: 0, position: 0, history: []})
+
+    expect(current(engine)).toBe('c')
+  })
+})
+
+describe('sound', () => {
+  it('sets the output gain, squared, and keeps it across the first play', async () => {
+    const { engine } = setUp()
+    engine.setVolume(0.5)
+    engine.play(a)
+    await settle()
+
+    const gains = audioContexts[0]?.gains ?? []
+    expect(gains.some(({ gain }) =>
+      gain.value === 0.25)).toBe(true)
+
+    engine.setVolume(2)
+    expect(gains.some(({ gain }) =>
+      gain.setTargetAtTime.mock.lastCall?.[0] === 1)).toBe(true)
+  })
+})

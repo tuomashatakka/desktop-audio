@@ -6,7 +6,11 @@ import { renderWithProviders } from '../helpers/renderWithProviders'
 
 describe('Titlebar', () => {
   it('keeps the sidebar control at the start of the titlebar', () => {
-    renderWithProviders(<Titlebar><span>Library context</span></Titlebar>)
+    renderWithProviders(
+      <Titlebar>
+        <span>Library context</span>
+      </Titlebar>
+    )
 
     const toggle = screen.getByRole('button', { name: 'Expand sidebar' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -17,7 +21,11 @@ describe('Titlebar', () => {
   })
 
   it('renders the context slot and no route navigation', () => {
-    renderWithProviders(<Titlebar><span>Library context</span></Titlebar>)
+    renderWithProviders(
+      <Titlebar>
+        <span>Library context</span>
+      </Titlebar>
+    )
 
     expect(screen.getByText('Library context')).toBeInTheDocument()
 
@@ -28,7 +36,9 @@ describe('Titlebar', () => {
   })
 
   it('keeps the window controls', () => {
-    renderWithProviders(<Titlebar />)
+    renderWithProviders(
+      <Titlebar />
+    )
 
     for (const name of [ 'Minimize', 'Maximize', 'Close' ])
       expect(screen.getByRole('button', { name })).toBeInTheDocument()

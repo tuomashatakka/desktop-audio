@@ -13,6 +13,14 @@ import { FolderTree } from '../../../src/app/components/composite/FolderTree'
 import type { FolderNode } from '../../../src/app/contexts'
 
 
+/** music ▸ { rock ▸ { live }, jazz }, with `rock` closed to start with. */
+const live  = node('Live', '/music/rock/live')
+const rock  = node('Rock', '/music/rock', [ live ])
+const jazz  = node('Jazz', '/music/jazz')
+const music = node('Music', '/music', [ rock, jazz ], true)
+
+type HarnessProps = { onSelect?: (path: string) => void }
+
 function node (
   name: string,
   path: string,
@@ -22,12 +30,6 @@ function node (
   return { id: path, name, path, children, expanded }
 }
 
-/** music ▸ { rock ▸ { live }, jazz }, with `rock` closed to start with. */
-const live = node('Live', '/music/rock/live')
-const rock = node('Rock', '/music/rock', [ live ])
-const jazz = node('Jazz', '/music/jazz')
-const music = node('Music', '/music', [ rock, jazz ], true)
-
 function toggleIn (folders: FolderNode[], path: string): FolderNode[] {
   return folders.map(folder =>
     folder.path === path
@@ -35,7 +37,7 @@ function toggleIn (folders: FolderNode[], path: string): FolderNode[] {
       : { ...folder, children: toggleIn(folder.children as FolderNode[], path) })
 }
 
-function Harness ({ onSelect = vi.fn() }: { onSelect?: (path: string) => void }) {
+function Harness ({ onSelect = vi.fn() }: HarnessProps) {
   const [ folders, setFolders ] = useState<FolderNode[]>([ music ])
 
   return <FolderTree
@@ -63,14 +65,18 @@ const focusedName = () =>
 
 describe('FolderTree keyboard navigation', () => {
   it('renders only the visible nodes — a closed branch contributes none', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     expect(names()).toEqual([ 'Music', 'Rock', 'Jazz' ])
     expect(screen.queryByRole('treeitem', { name: /Live/ })).not.toBeInTheDocument()
   })
 
   it('is a single tab stop', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     const stops = screen.getAllByRole('treeitem').filter(el =>
       el.getAttribute('tabindex') === '0')
@@ -78,7 +84,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('moves focus down and up the visible nodes', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     expect(focusedName()).toBe('Music')
 
@@ -93,7 +101,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('stops at the ends rather than wrapping', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.keyDown(tree(), { key: 'ArrowUp' })
     expect(focusedName()).toBe('Music')
@@ -106,7 +116,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('Home and End jump to the first and last visible node', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.keyDown(tree(), { key: 'End' })
     expect(focusedName()).toBe('Jazz')
@@ -116,7 +128,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('ArrowRight opens a closed node, then descends into it', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.keyDown(tree(), { key: 'ArrowDown' })
     expect(item(/Rock/)).toHaveAttribute('aria-expanded', 'false')
@@ -132,7 +146,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('ArrowLeft closes an open node', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     expect(item(/Music/)).toHaveAttribute('aria-expanded', 'true')
 
@@ -142,7 +158,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('ArrowLeft on a leaf climbs to the parent — closing the current parent', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.keyDown(tree(), { key: 'ArrowDown' })
     fireEvent.keyDown(tree(), { key: 'ArrowRight' })
@@ -160,7 +178,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('ArrowRight on a leaf does nothing', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.keyDown(tree(), { key: 'ArrowDown' })
     fireEvent.keyDown(tree(), { key: 'ArrowDown' })
@@ -173,7 +193,9 @@ describe('FolderTree keyboard navigation', () => {
 
   it('Enter selects the focused node', () => {
     const onSelect = vi.fn()
-    render(<Harness onSelect={ onSelect } />)
+    render(
+      <Harness onSelect={ onSelect } />
+    )
 
     fireEvent.keyDown(tree(), { key: 'ArrowDown' })
     fireEvent.keyDown(tree(), { key: 'Enter' })
@@ -183,7 +205,9 @@ describe('FolderTree keyboard navigation', () => {
 
   it('clicking the chevron toggles without selecting', () => {
     const onSelect = vi.fn()
-    render(<Harness onSelect={ onSelect } />)
+    render(
+      <Harness onSelect={ onSelect } />
+    )
 
     const chevron = item(/Rock/).querySelector('.disclosure')!
     fireEvent.click(chevron)
@@ -194,7 +218,9 @@ describe('FolderTree keyboard navigation', () => {
 
   it('clicking the row selects it', () => {
     const onSelect = vi.fn()
-    render(<Harness onSelect={ onSelect } />)
+    render(
+      <Harness onSelect={ onSelect } />
+    )
 
     fireEvent.click(item(/Jazz/))
 
@@ -206,7 +232,9 @@ describe('FolderTree keyboard navigation', () => {
   // moving the selection.
   it('clicking a row with children also expands it', () => {
     const onSelect = vi.fn()
-    render(<Harness onSelect={ onSelect } />)
+    render(
+      <Harness onSelect={ onSelect } />
+    )
 
     fireEvent.click(item(/Rock/))
 
@@ -218,7 +246,9 @@ describe('FolderTree keyboard navigation', () => {
   // The pair to the case above, and the one the reveal effect used to undo:
   // a second click on an open folder closes it again.
   it('clicking an open folder collapses it', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.click(item(/Rock/))
     expect(names()).toContain('Live')
@@ -230,7 +260,9 @@ describe('FolderTree keyboard navigation', () => {
   })
 
   it('clicking a leaf selects it without toggling anything', () => {
-    render(<Harness />)
+    render(
+      <Harness />
+    )
 
     fireEvent.click(item(/Jazz/))
 

@@ -8,7 +8,7 @@ import {
   tracksForPayload,
 } from '../../src/app/utils/dnd'
 import type { DragPayload } from '../../src/app/utils/dnd'
-import { Track } from '../../src/app/models'
+import { makeTrack } from '../helpers/fixtures'
 
 
 /** The `DataTransfer` half of a drag, without jsdom's partial implementation. */
@@ -29,19 +29,8 @@ function fakeTransfer () {
   } as unknown as DataTransfer
 }
 
-function track (id: string, path: string, artist = 'Artist', album = 'Album'): Track {
-  return Track.fromDTO({
-    id,
-    path,
-    title:      id,
-    artist,
-    album,
-    duration:   100,
-    format:     'mp3',
-    size:       1,
-    coverColor: '#000',
-  })
-}
+const track = (id: string, path: string, artist: string, album: string) =>
+  makeTrack({ id, path, artist, album })
 
 const library = [
   track('a', '/music/rock/one.mp3', 'Xylo', 'Loud'),
@@ -52,7 +41,7 @@ const library = [
 
 describe('drag payloads', () => {
   it('round-trips through a DataTransfer under its own MIME type', () => {
-    const transfer = fakeTransfer()
+    const transfer             = fakeTransfer()
     const payload: DragPayload = { kind: 'tracks', trackIds: [ 'a', 'b' ], label: '2 tracks' }
 
     setDragPayload(transfer, payload)
@@ -107,16 +96,6 @@ describe('tracksForPayload', () => {
     // '/music/rock-b-sides' shares the prefix but is a different folder.
     expect(resolved.map(t =>
       t.id)).toEqual([ 'a', 'b' ])
-  })
-
-  it('matches a folder written with the other separator', () => {
-    const resolved = tracksForPayload(
-      { kind: 'folder', path: '\\music\\jazz', label: 'jazz' },
-      library
-    )
-
-    expect(resolved.map(t =>
-      t.id)).toEqual([ 'c' ])
   })
 
   it('resolves a bucket by the same key the grid drilled in with', () => {

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { useHeightTier, CHROME_MAX_HEIGHT, COMPACT_MAX_HEIGHT, MINI_MAX_HEIGHT } from '../../src/app/hooks/useHeightTier'
 
+
 const ORIGINAL_HEIGHT = window.innerHeight
 
 function Probe () {
@@ -36,13 +37,18 @@ describe('useHeightTier', () => {
     [ 60, 'mini' ],
   ])('reports %ipx tall as the %s tier', (height, expected) => {
     setHeight(height)
-    render(<Probe />)
+    render(
+      <Probe />
+    )
     expect(screen.getByTestId('tier')).toHaveTextContent(expected)
   })
 
   it('updates as the window is resized across every threshold', () => {
     setHeight(800)
-    render(<Probe />)
+    render(
+      <Probe />
+    )
+
     const tier = screen.getByTestId('tier')
 
     expect(tier).toHaveTextContent('normal')

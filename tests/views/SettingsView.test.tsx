@@ -2,17 +2,23 @@ import { fireEvent, screen, within } from '@testing-library/react'
 import { SettingsView } from '../../src/app/views/SettingsView'
 import { describe, it, expect } from 'vitest'
 import { renderWithProviders } from '../helpers/renderWithProviders'
-import { keybindingStore } from '../../src/keybindings'
+import { keybindingStore } from '../../src/app/services/keybindings'
+import { flushStorage } from '../../src/app/utils/storage'
+
 
 describe('SettingsView', () => {
   it('renders settings view', () => {
-    renderWithProviders(<SettingsView />)
+    renderWithProviders(
+      <SettingsView />
+    )
 
     expect(screen.getByRole('heading', { name: /library/i })).toBeInTheDocument()
   })
 
   it('keeps every settings section mounted behind native hash navigation', () => {
-    renderWithProviders(<SettingsView />)
+    renderWithProviders(
+      <SettingsView />
+    )
 
     const navigation = screen.getByRole('navigation', { name: 'Settings sections' })
     expect(within(navigation).getByRole('link', { name: 'Library' })).toHaveAttribute('href', '#settings-library')
@@ -24,7 +30,9 @@ describe('SettingsView', () => {
 
   it('customizes, validates, and resets persisted keyboard shortcuts', () => {
     keybindingStore.reset()
-    renderWithProviders(<SettingsView />)
+    renderWithProviders(
+      <SettingsView />
+    )
 
     const nextTrack = screen.getByRole('textbox', { name: 'Next track (letter)' })
     fireEvent.keyDown(nextTrack, { key: 'x' })
@@ -38,24 +46,24 @@ describe('SettingsView', () => {
     expect(nextTrack).toHaveValue('N')
   })
 
-  it('keeps the custom theme editor mounted while toggling its visibility', () => {
-    renderWithProviders(<SettingsView />)
+  it('offers the theme editor while the custom theme is the one in use', () => {
+    renderWithProviders(
+      <SettingsView />
+    )
+    expect(screen.queryByRole('heading', { name: 'Custom theme' })).toBeNull()
 
-    const editorHeading = screen.getByRole('heading', { name: 'Custom theme', hidden: true })
-    const editor = editorHeading.parentElement
-    expect(editor).toHaveAttribute('hidden')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'custom' }})
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'custom' } })
-
-    expect(editor).not.toHaveAttribute('hidden')
     expect(screen.getByLabelText(/main background/i)).toHaveAttribute('type', 'color')
     expect(screen.getByRole('slider', { name: /border intensity/i })).toHaveValue('0.35')
     expect(screen.getByRole('slider', { name: /hover intensity/i })).toHaveValue('0.45')
     expect(screen.getByRole('slider', { name: /focus intensity/i })).toHaveValue('0.6')
   })
+
   it('offers the track table columns, sharing one config with the header menu', () => {
-    localStorage.removeItem('desktop-audio-column-config')
-    renderWithProviders(<SettingsView />)
+    renderWithProviders(
+      <SettingsView />
+    )
 
     const columns = screen.getByRole('group', { name: 'Track list columns' })
 
@@ -68,6 +76,7 @@ describe('SettingsView', () => {
 
     fireEvent.click(year)
     expect(year).toBeChecked()
+    flushStorage()
     expect(localStorage.getItem('desktop-audio-column-config')).toContain('"year"')
 
     fireEvent.click(within(columns).getByRole('button', { name: 'Reset Columns' }))

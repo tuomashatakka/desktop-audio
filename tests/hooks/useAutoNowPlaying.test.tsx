@@ -1,89 +1,77 @@
 /**
- * Opening Now Playing when playback starts on something new.
- *
  * Three cases sit right next to each other and only one of them should open the
- * overlay: pressing play on a different track (yes), resuming the one that was
- * paused (no), and the queue advancing on its own while you are already
- * listening (no). The hook is driven here through fake contexts rather than
- * through `AudioProvider`, because what is under test is the edge detection —
- * the audio graph has its own suite.
+ * overlay: pressing play on something new (yes), resuming what was paused (no),
+ * and the queue advancing while you are already listening (no).
  */
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { useAudio, useSettings, useUI } from '../../src/app/contexts'
 import { useAutoNowPlaying } from '../../src/app/hooks/useAutoNowPlaying'
+import { makeAlbum } from '../helpers/fixtures'
+import { renderHookWithProviders } from '../helpers/renderWithProviders'
 
 
-const openOverlay = vi.fn()
+const album = makeAlbum(3)
 
-let playback = { currentTrack: null as { id: string } | null, isPlaying: false }
+async function listening () {
+  const { result } = renderHookWithProviders(() => {
+    useAutoNowPlaying()
+    return { audio: useAudio(), ui: useUI(), settings: useSettings() }
+  })
+  const step = async (change: (app: typeof result.current) => void) =>
+    await act(async () =>
+      change(result.current))
 
-vi.mock('../../src/app/contexts', () => ({
-  useAudio: () =>
-    playback,
-  useUI: () =>
-    ({ openOverlay }),
-}))
-
-function Harness () {
-  useAutoNowPlaying()
-  return <output data-testid='ok'>ok</output>
-}
-
-/** Sets the playback state and lets the hook see the transition. */
-function play (state: { currentTrack: { id: string } | null; isPlaying: boolean }) {
-  playback = state
-  return render(<Harness />)
+  await step(({ audio }) =>
+    audio.playQueue(album))
+  return { result, step }
 }
 
 describe('useAutoNowPlaying', () => {
-  it('opens on a track that is not the one that was paused', () => {
-    openOverlay.mockClear()
+  it('opens when something new starts, and again for something else after a pause', async () => {
+    const { result, step } = await listening()
+    expect(result.current.ui.overlay).toBe('player')
 
-    const view = play({ currentTrack: { id: 'a' }, isPlaying: false })
-    expect(openOverlay).not.toHaveBeenCalled()
-
-    playback = { currentTrack: { id: 'b' }, isPlaying: true }
-    view.rerender(<Harness />)
-
-    expect(openOverlay).toHaveBeenCalledWith('player')
+    await step(({ ui, audio }) => {
+      ui.closeOverlay()
+      audio.pause()
+    })
+    await step(({ audio }) =>
+      audio.jumpTo('/music/3.mp3'))
+    expect(result.current.ui.overlay).toBe('player')
   })
 
-  it('stays out of the way when the paused track resumes', () => {
-    openOverlay.mockClear()
-
-    const view = play({ currentTrack: { id: 'a' }, isPlaying: true })
-    expect(openOverlay).toHaveBeenCalledTimes(1)
-
-    playback = { currentTrack: { id: 'a' }, isPlaying: false }
-    view.rerender(<Harness />)
-
-    playback = { currentTrack: { id: 'a' }, isPlaying: true }
-    view.rerender(<Harness />)
-
-    expect(openOverlay).toHaveBeenCalledTimes(1)
+  it('stays out of the way when what was paused resumes', async () => {
+    const { result, step } = await listening()
+    await step(({ ui, audio }) => {
+      ui.closeOverlay()
+      audio.pause()
+    })
+    await step(({ audio }) =>
+      audio.resume())
+    expect(result.current.ui.overlay).toBeNull()
   })
 
-  // The queue moving on is not a decision to look at anything.
-  it('stays out of the way when the queue auto-advances', () => {
-    openOverlay.mockClear()
+  it('stays out of the way when the queue moves on', async () => {
+    const { result, step } = await listening()
+    await step(({ ui }) =>
+      ui.closeOverlay())
+    await step(({ audio }) =>
+      audio.next())
 
-    const view = play({ currentTrack: { id: 'a' }, isPlaying: true })
-    openOverlay.mockClear()
-
-    playback = { currentTrack: { id: 'b' }, isPlaying: true }
-    view.rerender(<Harness />)
-
-    expect(openOverlay).not.toHaveBeenCalled()
-    expect(screen.getByTestId('ok')).toBeInTheDocument()
+    expect(result.current.audio.currentTrack?.id).toBe('/music/2.mp3')
+    expect(result.current.ui.overlay).toBeNull()
   })
 
-  it('does nothing with an empty player', () => {
-    openOverlay.mockClear()
-
-    const view = play({ currentTrack: null, isPlaying: false })
-    playback = { currentTrack: null, isPlaying: true }
-    view.rerender(<Harness />)
-
-    expect(openOverlay).not.toHaveBeenCalled()
+  it('stays out of the way of anyone who said so', async () => {
+    const { result, step } = await listening()
+    await step(({ settings, ui, audio }) => {
+      settings.setOpenPlayerOnPlay(false)
+      ui.closeOverlay()
+      audio.pause()
+    })
+    await step(({ audio }) =>
+      audio.jumpTo('/music/3.mp3'))
+    expect(result.current.ui.overlay).toBeNull()
   })
 })

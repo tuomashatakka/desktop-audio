@@ -1,160 +1,94 @@
-import { expect, afterEach, vi } from 'vitest'
+/**
+ * What jsdom leaves out, filled in once for every test.
+ *
+ * Only absences belong here. Anything a single suite wants to *control* —
+ * playback, the library — comes from `tests/helpers` instead.
+ */
 import { cleanup } from '@testing-library/react'
-import '@testing-library/jest-dom'
+import * as domMatchers from '@testing-library/jest-dom/matchers'
+import { afterEach, expect, vi } from 'vitest'
+import { flushStorage } from '../src/app/utils/storage'
+import { FakeAudio, FakeAudioContext, resetFakeAudio } from './helpers/fakeAudio'
 
-// Ensure Event constructor is available in jsdom environment
-if (typeof Event === 'undefined') {
-  globalThis.Event = class Event {
-    constructor(type: string) { this.type = type }
-    type: string
-    target: EventTarget | null = null
-    currentTarget: EventTarget | null = null
-    bubbles = false
-    cancelable = false
-    composed = false
-    defaultPrevented = false
-    eventPhase = 0
-    isTrusted = false
-    timeStamp = Date.now()
-    preventDefault() { this.defaultPrevented = true }
-    stopPropagation() {}
-    stopImmediatePropagation() {}
-    initEvent() {}
-  } as unknown as typeof Event
-}
 
-// Mock localStorage
-const localStorageMock = (() => {
-  let store: Record<string, string> = {}
-  return {
-    getItem: vi.fn((key: string) => store[key] || null),
-    setItem: vi.fn((key: string, value: string) => {
-      store[key] = value
-    }),
-    removeItem: vi.fn((key: string) => {
-      delete store[key]
-    }),
-    clear: vi.fn(() => {
-      store = {}
-    }),
-  }
-})()
+const stored    = new Map<string, string>()
+const animation = { cancel: () => {} } as Animation
 
-Object.defineProperty(window, 'localStorage', {
-  value: localStorageMock,
+expect.extend(domMatchers)
+
+// Node has a `localStorage` of its own now, and it is not the page's.
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) =>
+    stored.get(key) ?? null,
+  setItem: (key: string, value: string) =>
+    stored.set(key, value),
+  removeItem: (key: string) =>
+    stored.delete(key),
+  clear: () =>
+    stored.clear(),
 })
 
-// jsdom does not implement the native dialog methods used by Chromium.
+vi.stubGlobal('Audio', FakeAudio)
+vi.stubGlobal('AudioContext', FakeAudioContext)
+vi.stubGlobal('ResizeObserver', class {
+  observe () { /* nothing is ever laid out here */ }
+  unobserve () { /* as above */ }
+  disconnect () { /* as above */ }
+})
+vi.stubGlobal('Worker', class extends EventTarget {
+  postMessage () { /* answers nothing: no test decodes audio through the page */ }
+  terminate () { /* as above */ }
+})
+Element.prototype.scrollIntoView = () => {}
+Element.prototype.scrollTo       = () => {}
+Element.prototype.scroll         = () => {}
+Element.prototype.animate        = () =>
+  animation
+
+// Drawing is skipped without a context, and jsdom complains about being asked.
+HTMLCanvasElement.prototype.getContext = () =>
+  null
+
 if (typeof HTMLDialogElement !== 'undefined') {
-  HTMLDialogElement.prototype.showModal ??= function () {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.setAttribute('open', '')
   }
-  HTMLDialogElement.prototype.close ??= function () {
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
     this.removeAttribute('open')
     this.dispatchEvent(new Event('close'))
   }
 }
 
-// jsdom also lacks the native popover methods and :popover-open state.
-const openPopovers = new WeakSet<HTMLElement>()
-const nativeMatches = HTMLElement.prototype.matches
-HTMLElement.prototype.matches = function (selector: string) {
-  return selector === ':popover-open'
-    ? openPopovers.has(this)
-    : nativeMatches.call(this, selector)
+// jsdom has neither the popover methods nor the `:popover-open` state.
+const openPopovers   = new WeakSet<Element>()
+const nativeMatches  = Element.prototype.matches
+const setPopoverOpen = (element: HTMLElement, open: boolean) => {
+  if (openPopovers.has(element) === open)
+    return
+
+  if (open)
+    openPopovers.add(element)
+  else
+    openPopovers.delete(element)
+  element.dispatchEvent(Object.assign(new Event('toggle'), { newState: open ? 'open' : 'closed' }))
 }
-HTMLElement.prototype.showPopover ??= function () {
-  openPopovers.add(this)
+
+HTMLElement.prototype.matches = function (this: HTMLElement, selector: string) {
+  return selector === ':popover-open' ? openPopovers.has(this) : nativeMatches.call(this, selector)
+} as typeof nativeMatches
+HTMLElement.prototype.showPopover = function (this: HTMLElement) {
+  setPopoverOpen(this, true)
 }
-HTMLElement.prototype.hidePopover ??= function () {
-  openPopovers.delete(this)
-  const event = new Event('toggle')
-  Object.assign(event, { newState: 'closed' })
-  this.dispatchEvent(event)
+HTMLElement.prototype.hidePopover = function (this: HTMLElement) {
+  setPopoverOpen(this, false)
 }
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
-  localStorage.clear()
+  // Writes are lazy, so one could otherwise land in the middle of the next test.
+  flushStorage()
+  stored.clear()
+  resetFakeAudio()
 })
-
-/**
- * A fresh AudioParam per call, deliberately not a shared object: sixteen EQ
- * filters sharing one `gain` would let a band test pass for the wrong reason.
- */
-const audioParam = () => ({
-  value: 0,
-  setTargetAtTime: vi.fn(),
-  setValueAtTime: vi.fn(),
-})
-
-global.AudioContext = vi.fn().mockImplementation(() => ({
-  createAnalyser: vi.fn().mockReturnValue({
-    fftSize: 256,
-    frequencyBinCount: 128,
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    getByteFrequencyData: vi.fn(),
-  }),
-  createMediaElementSource: vi.fn().mockReturnValue({
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-  }),
-
-  // The DSP chain builds these in `setupAnalyzer`, so every test that loads a
-  // track reaches them whether or not it cares about DSP.
-  createGain: vi.fn(() => ({
-    gain: audioParam(),
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-  })),
-
-  createBiquadFilter: vi.fn(() => ({
-    type: 'peaking',
-    frequency: audioParam(),
-    Q: audioParam(),
-    gain: audioParam(),
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-  })),
-
-  createDynamicsCompressor: vi.fn(() => ({
-    threshold: audioParam(),
-    knee: audioParam(),
-    ratio: audioParam(),
-    attack: audioParam(),
-    release: audioParam(),
-    reduction: 0,
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-  })),
-
-  // `setTargetAtTime(v, ctx.currentTime, τ)` would otherwise pass `undefined`.
-  currentTime: 0,
-  sampleRate: 44100,
-  destination: {},
-  close: vi.fn().mockResolvedValue(undefined),
-})) as unknown as typeof AudioContext
-
-global.AnalyserNode = vi.fn().mockImplementation(() => ({
-  fftSize: 256,
-  frequencyBinCount: 128,
-  connect: vi.fn(),
-  disconnect: vi.fn(),
-  getByteFrequencyData: vi.fn(),
-})) as unknown as typeof AnalyserNode
-
-global.HTMLMediaElement = vi.fn().mockImplementation(() => ({
-  play: vi.fn().mockResolvedValue(undefined),
-  pause: vi.fn(),
-  load: vi.fn().mockResolvedValue(undefined),
-  addEventListener: vi.fn(),
-  removeEventListener: vi.fn(),
-  currentTime: 0,
-  duration: 0,
-  paused: false,
-  volume: 1,
-  src: '',
-  crossOrigin: '',
-})) as unknown as typeof HTMLMediaElement

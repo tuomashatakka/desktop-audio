@@ -7,13 +7,17 @@ const mocks = vi.hoisted(() => ({
   ui: { overlay: null as string | null, closeOverlay: vi.fn() },
 }))
 
+interface PlayerProps {
+  readonly expanded?: boolean
+}
+
 vi.mock('../../src/app/contexts', () => ({
   useUI: () =>
     mocks.ui,
 }))
 
 vi.mock('../../src/app/components/composite/Player', () => ({
-  Player: ({ expanded }: { expanded?: boolean }) =>
+  Player: ({ expanded }: PlayerProps) =>
     <div data-testid='player' data-expanded={ expanded ? '' : undefined } />,
 }))
 
@@ -33,14 +37,14 @@ vi.mock('../../src/app/views/TagEditorView', () => ({
 }))
 
 describe('OverlayHost', () => {
-  /*
-   * The player is the exception to "only the active overlay is mounted": it is
-   * one component rendering one DOM in both the bar and the overlay, and it is
-   * CSS that shows or hides it. The sheets stay conditional.
-   */
+  // The player is the exception to "only the active overlay is mounted": it is
+  // one component rendering one DOM in both the bar and the overlay, and it is
+  // CSS that shows or hides it. The sheets stay conditional.
   it('mounts no sheet while no overlay is open', () => {
     mocks.ui.overlay = null
-    render(<OverlayHost />)
+    render(
+      <OverlayHost />
+    )
 
     expect(screen.queryByTestId('dsp')).toBeNull()
     expect(screen.queryByTestId('settings')).toBeNull()
@@ -49,20 +53,27 @@ describe('OverlayHost', () => {
 
   it('keeps the player mounted whether or not its overlay is open', () => {
     mocks.ui.overlay = null
-    const view = render(<OverlayHost />)
+
+    const view       = render(
+      <OverlayHost />
+    )
 
     expect(screen.getByTestId('player')).toBeInTheDocument()
     expect(document.querySelector('.player-overlay')).not.toHaveAttribute('open')
 
     mocks.ui.overlay = 'player'
-    view.rerender(<OverlayHost />)
+    view.rerender(
+      <OverlayHost />
+    )
 
     expect(screen.getByTestId('player')).toBeInTheDocument()
   })
 
   it('renders the now-playing player expanded, in a full-bleed dialog', () => {
     mocks.ui.overlay = 'player'
-    render(<OverlayHost />)
+    render(
+      <OverlayHost />
+    )
 
     expect(screen.getByTestId('player')).toHaveAttribute('data-expanded')
 
@@ -72,13 +83,13 @@ describe('OverlayHost', () => {
     expect(dialog).toHaveAttribute('closedby', 'any')
   })
 
-  /*
-   * The player owns its close button, grouped with the mode buttons in
-   * `.player-actions`. Passing `closeButton` here as well rendered two.
-   */
+  // The player owns its close button, grouped with the mode buttons in
+  // `.player-actions`. Passing `closeButton` here as well rendered two.
   it('leaves the player overlay without a close button of its own', () => {
     mocks.ui.overlay = 'player'
-    render(<OverlayHost />)
+    render(
+      <OverlayHost />
+    )
 
     expect(document.querySelectorAll('.player-overlay .overlay-close')).toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
@@ -86,7 +97,9 @@ describe('OverlayHost', () => {
 
   it('shows one sheet at a time', () => {
     mocks.ui.overlay = 'settings'
-    render(<OverlayHost />)
+    render(
+      <OverlayHost />
+    )
 
     expect(screen.getByTestId('settings')).toBeInTheDocument()
     expect(screen.queryByTestId('dsp')).toBeNull()
@@ -97,7 +110,9 @@ describe('OverlayHost', () => {
   // sixteen faders never fitted above a transport that also had to stay put.
   it('gives audio processing its own sheet', () => {
     mocks.ui.overlay = 'dsp'
-    render(<OverlayHost />)
+    render(
+      <OverlayHost />
+    )
 
     expect(screen.getByTestId('dsp')).toBeInTheDocument()
     expect(screen.queryByTestId('settings')).toBeNull()
@@ -107,7 +122,9 @@ describe('OverlayHost', () => {
   it('closes from its own close button', () => {
     mocks.ui.overlay = 'tag-editor'
     mocks.ui.closeOverlay.mockClear()
-    render(<OverlayHost />)
+    render(
+      <OverlayHost />
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(mocks.ui.closeOverlay).toHaveBeenCalled()

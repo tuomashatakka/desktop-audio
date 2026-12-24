@@ -7,6 +7,17 @@ import type { Playlist, PlaylistFolder } from '../../../src/app/contexts'
 import { noop } from '../../../src/app/utils/noop'
 
 
+const folders: PlaylistFolder[] = [
+  { id: 'f1', name: 'Sets', icon: 'folder', parentId: null, expanded: true },
+]
+
+const playlists: Playlist[] = [
+  { id: 'p1', name: 'Morning', icon: 'music', folderId: null, trackIds: [], tracks: []},
+  { id: 'p2', name: 'Filed', icon: 'heart', folderId: 'f1', trackIds: [ 'x' ], tracks: []},
+]
+
+const dropped: DragPayload = { kind: 'tracks', trackIds: [ 'a' ], label: 'One' }
+
 /** jsdom has no DataTransfer, and a drag is all DataTransfer. */
 function fakeTransfer (payload?: DragPayload) {
   const data = new Map<string, string>()
@@ -27,17 +38,6 @@ function fakeTransfer (payload?: DragPayload) {
     },
   } as unknown as DataTransfer
 }
-
-const folders: PlaylistFolder[] = [
-  { id: 'f1', name: 'Sets', icon: 'folder', parentId: null, expanded: true },
-]
-
-const playlists: Playlist[] = [
-  { id: 'p1', name: 'Morning', icon: 'music', folderId: null, trackIds: [], tracks: []},
-  { id: 'p2', name: 'Filed', icon: 'heart', folderId: 'f1', trackIds: [ 'x' ], tracks: []},
-]
-
-const dropped: DragPayload = { kind: 'tracks', trackIds: [ 'a' ], label: 'One' }
 
 function renderTree (onDrop = vi.fn()) {
   render(
@@ -64,7 +64,7 @@ describe('PlaylistTree', () => {
   })
 
   it('reports a drop on a playlist as that playlist', () => {
-    const onDrop = renderTree()
+    const onDrop   = renderTree()
     const transfer = fakeTransfer(dropped)
 
     fireEvent.drop(screen.getByRole('button', { name: /Morning/ }), { dataTransfer: transfer })
@@ -115,6 +115,7 @@ describe('PlaylistTree', () => {
 
   it('drags a playlist as a filing move, carrying only its id', () => {
     renderTree()
+
     const transfer = fakeTransfer()
 
     fireEvent.dragStart(screen.getByRole('button', { name: /Morning/ }), { dataTransfer: transfer })
@@ -125,6 +126,7 @@ describe('PlaylistTree', () => {
 
   it('drags a folder as a filing move too', () => {
     renderTree()
+
     const transfer = fakeTransfer()
 
     fireEvent.dragStart(screen.getByRole('button', { name: /Sets/ }), { dataTransfer: transfer })

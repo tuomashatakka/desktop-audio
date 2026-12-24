@@ -1,101 +1,104 @@
-import { act, fireEvent, render } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { keybindingStore } from '../../src/keybindings'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useAudio, useSettings, useUI } from '../../src/app/contexts'
 import { useKeyboardShortcuts } from '../../src/app/hooks/useKeyboardShortcuts'
+import { keybindingStore } from '../../src/app/services/keybindings'
+import { makeAlbum } from '../helpers/fixtures'
+import { renderWithProviders } from '../helpers/renderWithProviders'
 
 
-const mocks = vi.hoisted(() => {
-  const audio = {
-    isPlaying:   true,
-    currentTrack: { id: 'track-1' },
-    volume:      0.5,
-    pause:       vi.fn(),
-    resume:      vi.fn(),
-    setVolume:   vi.fn(),
-    playNext:    vi.fn(),
-    playPrevious: vi.fn(),
-  }
-  const ui = {
-    openOverlay:   vi.fn(),
-    closeOverlay:  vi.fn(),
-    toggleSidebar: vi.fn(),
-  }
-  return {
-    audio,
-    ui,
-    host: {
-      onMediaPlayPause: vi.fn(() =>
-        vi.fn()),
-      onMediaNext: vi.fn(() =>
-        vi.fn()),
-      onMediaPrev: vi.fn(() =>
-        vi.fn()),
-    },
-  }
-})
+let app: AppType
 
-vi.mock('../../src/app/contexts', () => ({
-  useAudio: () =>
-    mocks.audio,
-  useUI: () =>
-    mocks.ui,
-}))
-
-vi.mock('../../src/app/data', () => ({
-  useHost: () =>
-    mocks.host,
-}))
+type AppType = { audio: ReturnType<typeof useAudio>; ui: ReturnType<typeof useUI>; settings: ReturnType<typeof useSettings> }
 
 function Harness () {
   useKeyboardShortcuts()
-  return <input aria-label='Editor' />
+  app = { audio: useAudio(), ui: useUI(), settings: useSettings() }
+  return <>
+    <input aria-label='Editor' />
+    <div data-track-id='/music/3.mp3' tabIndex={ 0 }>Row</div>
+  </>
 }
 
+async function renderApp () {
+  renderWithProviders(
+    <Harness />
+  )
+  await act(async () =>
+    app.audio.playQueue(makeAlbum(3), 1))
+}
+
+const press = async (key: string, modifiers = {}, target: Element | Window = window) =>
+  await act(async () =>
+    fireEvent.keyDown(target, { key, ...modifiers }))
+
+const playing = () =>
+  app.audio.currentTrack?.title
+
+afterEach(() => {
+  keybindingStore.reset()
+})
+
 describe('useKeyboardShortcuts', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    keybindingStore.reset()
+  it('moves through the queue by letter or by chord', async () => {
+    await renderApp()
+    await press('n')
+    expect(playing()).toBe('Track 3')
+    await press('ArrowLeft', { metaKey: true })
+    expect(playing()).toBe('Track 2')
+    await press(' ')
+    expect(app.audio.isPlaying).toBe(false)
   })
 
-  it('handles both letter and platform next/previous shortcuts', () => {
-    render(<Harness />)
-
-    fireEvent.keyDown(window, { key: 'n' })
-    fireEvent.keyDown(window, { key: 'p' })
-    fireEvent.keyDown(window, { key: 'ArrowRight', ctrlKey: true })
-    fireEvent.keyDown(window, { key: 'ArrowLeft', metaKey: true })
-
-    expect(mocks.audio.playNext).toHaveBeenCalledTimes(2)
-    expect(mocks.audio.playPrevious).toHaveBeenCalledTimes(2)
+  it('opens what it names, and puts it away again', async () => {
+    await renderApp()
+    await press(',', { metaKey: true })
+    expect(app.ui.overlay).toBe('settings')
+    // "Go to the library" is "dismiss whatever is covering it".
+    await press('l', { ctrlKey: true })
+    expect(app.ui.overlay).toBeNull()
+    await press('p', { metaKey: true })
+    expect(app.ui.overlay).toBe('player')
+    await press('e', { ctrlKey: true })
+    expect(app.ui.sidebarOpen).toBe(true)
+    await press('l')
+    expect(app.ui.lyricsOpen).toBe(true)
   })
 
-  it('opens overlays and toggles the side menu with modifier shortcuts', () => {
-    render(<Harness />)
+  it('repeats what is held down only where more of it makes sense', async () => {
+    await renderApp()
+    await press('ArrowDown', { ctrlKey: true })
+    await press('ArrowDown', { ctrlKey: true, repeat: true })
+    expect(app.settings.volume).toBeCloseTo(0.7)
 
-    fireEvent.keyDown(window, { key: ',', metaKey: true })
-    fireEvent.keyDown(window, { key: 'l', ctrlKey: true })
-    fireEvent.keyDown(window, { key: 'p', metaKey: true })
-    fireEvent.keyDown(window, { key: 'e', ctrlKey: true })
-
-    expect(mocks.ui.openOverlay).toHaveBeenNthCalledWith(1, 'settings')
-    // "Go to library" is now "dismiss whatever is covering it".
-    expect(mocks.ui.closeOverlay).toHaveBeenCalledOnce()
-    expect(mocks.ui.openOverlay).toHaveBeenNthCalledWith(2, 'player')
-    expect(mocks.ui.toggleSidebar).toHaveBeenCalledOnce()
+    await press('m')
+    await press('m', { repeat: true })
+    expect(app.settings.muted).toBe(true)
   })
 
-  it('applies custom bindings instantly and leaves text editing alone', () => {
-    render(<Harness />)
+  it('edits the row under focus, or else what is playing', async () => {
+    await renderApp()
+    await press('i', { ctrlKey: true })
+    expect(app.ui).toMatchObject({ overlay: 'tag-editor', editingTrackIds: [ '/music/2.mp3' ]})
+
+    screen.getByText('Row').focus()
+    await press('i', { ctrlKey: true })
+    expect(app.ui.editingTrackIds).toEqual([ '/music/3.mp3' ])
+  })
+
+  it('applies a changed binding at once and leaves text alone', async () => {
+    await renderApp()
     act(() => {
       expect(keybindingStore.updateBinding('next-track-letter', 'x')).toBe(true)
     })
 
-    const editor = document.querySelector('input')!
-    fireEvent.keyDown(window, { key: 'x' })
-    fireEvent.keyDown(editor, { key: 'x' })
-    fireEvent.keyDown(editor, { key: 'l', metaKey: true })
+    const editor = screen.getByRole('textbox')
 
-    expect(mocks.audio.playNext).toHaveBeenCalledOnce()
-    expect(mocks.ui.closeOverlay).toHaveBeenCalledOnce()
+    await press('x', {}, editor)
+    expect(playing()).toBe('Track 2')
+    await press('p', { metaKey: true }, editor)
+    expect(app.ui.overlay).toBe('player')
+    await press('x')
+    expect(playing()).toBe('Track 3')
   })
 })

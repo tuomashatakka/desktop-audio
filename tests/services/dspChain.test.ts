@@ -32,25 +32,25 @@ function fakeContext (sampleRate = 44100) {
       disconnect: vi.fn(),
     })
 
-  const filters: ReturnType<typeof makeFilter>[] = []
+  const filters: ReturnType<typeof makeFilter>[]         = []
   const compressors: ReturnType<typeof makeCompressor>[] = []
 
   function makeFilter () {
     return connectable({
-      type: 'peaking' as BiquadFilterType,
+      type:      'peaking' as BiquadFilterType,
       frequency: audioParam(),
-      Q: audioParam(),
-      gain: audioParam(),
+      Q:         audioParam(),
+      gain:      audioParam(),
     })
   }
 
   function makeCompressor () {
     return connectable({
       threshold: audioParam(),
-      knee: audioParam(),
-      ratio: audioParam(),
-      attack: audioParam(),
-      release: audioParam(),
+      knee:      audioParam(),
+      ratio:     audioParam(),
+      attack:    audioParam(),
+      release:   audioParam(),
       reduction: 0,
     })
   }
@@ -58,7 +58,7 @@ function fakeContext (sampleRate = 44100) {
   const ctx = {
     currentTime: 0,
     sampleRate,
-    createGain: vi.fn(() =>
+    createGain:  vi.fn(() =>
       connectable({ gain: audioParam() })),
     createBiquadFilter: vi.fn(() => {
       const filter = makeFilter()
@@ -142,7 +142,7 @@ describe('EQ_BANDS', () => {
 describe('createDspChain', () => {
   it('wires input → 16 filters → compressor → limiter → output, once', () => {
     const { ctx, connections, filters, compressors } = fakeContext()
-    const chain = createDspChain(ctx)
+    const chain                                      = createDspChain(ctx)
 
     expect(filters).toHaveLength(16)
     expect(compressors).toHaveLength(2)
@@ -174,7 +174,7 @@ describe('createDspChain', () => {
 
   it('glides parameters rather than assigning them, so a drag cannot zipper', () => {
     const { ctx, filters } = fakeContext()
-    const chain = createDspChain(ctx)
+    const chain            = createDspChain(ctx)
 
     chain.apply(withEqGain(withEqEnabled(DEFAULT_DSP, true), 3, 6))
 
@@ -184,8 +184,8 @@ describe('createDspChain', () => {
 
   it('writes only what moved on a second apply', () => {
     const { ctx, filters, compressors } = fakeContext()
-    const chain = createDspChain(ctx)
-    const live  = withEqEnabled(LIVE, true)
+    const chain                         = createDspChain(ctx)
+    const live                          = withEqEnabled(LIVE, true)
 
     chain.apply(live)
     filters.forEach(f =>
@@ -208,8 +208,8 @@ describe('createDspChain', () => {
 
   it('never re-plumbs the graph when a module is bypassed', () => {
     const { ctx, connections } = fakeContext()
-    const chain = createDspChain(ctx)
-    const wired = connections.length
+    const chain                = createDspChain(ctx)
+    const wired                = connections.length
 
     chain.apply(LIVE)
     chain.apply(DEFAULT_DSP)
@@ -222,7 +222,7 @@ describe('createDspChain', () => {
 
   it('reports gain reduction per module', () => {
     const { ctx, compressors } = fakeContext()
-    const chain = createDspChain(ctx)
+    const chain                = createDspChain(ctx)
 
     compressors[0]!.reduction = -7
     compressors[1]!.reduction = -2
@@ -234,7 +234,7 @@ describe('createDspChain', () => {
 
 describe('normalizeDsp', () => {
   it('survives anything at all', () => {
-    for (const junk of [ undefined, null, 42, 'nope', [], { eq: 7 } ])
+    for (const junk of [ undefined, null, 42, 'nope', [], { eq: 7 }])
       expect(normalizeDsp(junk).eq.gains).toHaveLength(EQ_BANDS.length)
   })
 
@@ -250,7 +250,7 @@ describe('normalizeDsp', () => {
 
   it('clamps every number to its documented range', () => {
     const wild = normalizeDsp({
-      eq:         { gains: [ 999 ] },
+      eq:         { gains: [ 999 ]},
       compressor: { threshold: -400, ratio: 1e6 },
       limiter:    { release: -50 },
     })

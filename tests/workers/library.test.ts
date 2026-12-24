@@ -1,0 +1,356 @@
+/** The scanner, the reader and the writer, over a real database and real files. */
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { parseFile } from 'music-metadata/node'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Track } from '../../src/app/services/types'
+import { writePicture, writeTags } from '../../src/workers/tag-writer'
+import { COVER, silentMp3 } from '../helpers/audioFiles'
+import { loadWorker } from '../helpers/loadWorker'
+import type { LoadedWorker } from '../helpers/loadWorker'
+
+
+let folder: string
+let music: string
+let dbPath: string
+
+const file = (name: string) =>
+  path.join(music, name)
+
+async function put (name: string, tags?: Readonly<Record<string, unknown>>): Promise<string> {
+  await mkdir(path.dirname(file(name)), { recursive: true })
+  await writeFile(file(name), silentMp3())
+  if (tags)
+    await writeTags(file(name), tags)
+  return file(name)
+}
+
+const patches = (worker: LoadedWorker) =>
+  worker.pushes.filter(({ type }) =>
+    type === 'patch') as unknown as { tracks: Track[]; removed: string[] }[]
+
+/** Everything a scan reported, then forgotten so the next one starts clean. */
+function reported (worker: LoadedWorker) {
+  const seen           = patches(worker)
+  const done           = worker.pushes.at(-1)
+  worker.pushes.length = 0
+
+  return {
+    done,
+    tracks: seen.flatMap(({ tracks }) =>
+      tracks),
+    removed: seen.flatMap(({ removed }) =>
+      removed),
+  }
+}
+
+async function openScanner () {
+  const worker = await loadWorker('scanner-worker', { dbPath })
+  return {
+    worker,
+    scan: async (...roots: readonly string[]) => {
+      await worker.call('scan', roots.length > 0 ? roots : [ music ])
+      return reported(worker)
+    },
+  }
+}
+
+async function readLibrary (): Promise<Track[]> {
+  const reader = await loadWorker('db-reader', { dbPath })
+  await reader.call('load')
+  return (reader.events as { tracks: Track[] }[]).flatMap(({ tracks }) =>
+    tracks)
+}
+
+beforeEach(async () => {
+  folder = await mkdtemp(path.join(tmpdir(), 'desktop-audio-'))
+  music  = path.join(folder, 'music')
+  dbPath = path.join(folder, 'library.db')
+  await mkdir(music)
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+})
+
+afterEach(async () => {
+  await rm(folder, { recursive: true, force: true })
+})
+
+describe('scanning', () => {
+  it('finds audio by its tags, or failing those by its name', async () => {
+    await put('Album/one.mp3', { title: 'One', artist: 'Someone', trackNumber: 1, lyrics: 'la' })
+    await put('02 - Other - Two (1999).mp3')
+    await put('.hidden/three.mp3')
+    await writeFile(file('cover.jpg'), COVER)
+
+    const { scan }         = await openScanner()
+    const { tracks, done } = await scan()
+
+    expect(done).toEqual({ type: 'scan-done', totalCount: 2 })
+    expect(tracks).toHaveLength(2)
+    expect(tracks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: 'One', artist: 'Someone', album: 'Album', trackNumber: 1, format: 'MP3' }),
+      expect.objectContaining({ title: 'Two (1999)', artist: 'Other', year: 1999, trackNumber: 2 }),
+    ]))
+    expect(tracks[0]).not.toHaveProperty('lyrics')
+    expect(tracks[0]?.addedAt).toBeGreaterThan(0)
+  })
+
+  it('says nothing about a folder that has not changed', async () => {
+    await put('one.mp3')
+
+    const { scan } = await openScanner()
+    await scan()
+
+    expect(await scan()).toMatchObject({ tracks: [], removed: []})
+  })
+
+  it('reports only what is new, changed or gone', async () => {
+    const [ kept, changed, gone ] = await Promise.all([ put('kept.mp3'), put('changed.mp3'), put('gone.mp3') ])
+    const { scan }                = await openScanner()
+    await scan()
+
+    await writeTags(changed, { title: 'Changed' })
+    await utimes(changed, new Date(), new Date(Date.now() + 5000))
+    await rm(gone)
+
+    const added               = await put('added.mp3')
+    const { tracks, removed } = await scan()
+
+    expect(tracks.map(({ id }) =>
+      id).sort()).toEqual([ added, changed ].sort())
+    expect(removed).toEqual([ gone ])
+    expect((await readLibrary()).map(({ id }) =>
+      id).sort()).toEqual([ added, changed, kept ].sort())
+  })
+
+  /* An unplugged drive looks exactly like an emptied one, and is not one. */
+  it('never forgets files because their folder could not be read', async () => {
+    const track    = await put('drive/one.mp3')
+    const { scan } = await openScanner()
+    await scan(file('drive'))
+    await rename(file('drive'), file('unplugged'))
+
+    expect(await scan(file('drive'))).toMatchObject({ removed: []})
+    expect(await readLibrary()).toMatchObject([{ id: track }])
+  })
+
+  it('stores a cover once, however many tracks carry it', async () => {
+    for (const name of [ 'a.mp3', 'b.mp3' ])
+      await writePicture(await put(name), { mime: 'image/png', data: COVER })
+
+    const { scan }   = await openScanner()
+    const { tracks } = await scan()
+    const [ a, b ]   = tracks
+
+    expect(a?.artId).toMatch(/^[0-9a-f]{40}$/)
+    expect(b?.artId).toBe(a?.artId)
+
+    const reader = await loadWorker('db-reader', { dbPath })
+    expect(await reader.call('artwork', a?.artId)).toEqual({ mime: 'image/png', data: new Uint8Array(COVER) })
+    expect(await reader.call('artwork', 'unknown')).toBeNull()
+  })
+
+  it('lets the newest request win', async () => {
+    await put('one/1.mp3')
+    await put('two/2.mp3')
+
+    const { worker } = await openScanner()
+
+    await Promise.all([
+      worker.call('scan', [ file('one') ]),
+      worker.call('scan', [ file('two') ]),
+    ])
+    expect(worker.pushes.filter(({ type }) =>
+      type === 'scan-done')).toEqual([{ type: 'scan-done', totalCount: 1 }])
+    expect(reported(worker).tracks.map(({ id }) =>
+      id)).toContain(file('two/2.mp3'))
+  })
+
+  it('notices a file that appears while the app is running', async () => {
+    const { worker, scan } = await openScanner()
+    await scan()
+
+    const added = await put('new.mp3')
+
+    await vi.waitFor(() =>
+      expect(patches(worker).flatMap(({ tracks }) =>
+        tracks)).toMatchObject([{ id: added }]), { timeout: 10_000, interval: 100 })
+    await scan(file('elsewhere'))
+  }, 15_000)
+})
+
+describe('a library from before covers had their own table', () => {
+  it('moves them out, once, and keeps the edits', async () => {
+    const track = await put('one.mp3')
+    const old   = new DatabaseSync(dbPath)
+    old.exec(`CREATE TABLE tracks (
+      id TEXT PRIMARY KEY, path TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL,
+      duration REAL, format TEXT, size INTEGER, cover_color TEXT, album_art TEXT, mtime_ms INTEGER NOT NULL DEFAULT 0
+    )`)
+
+    const { mtimeMs } = await (await import('node:fs/promises')).stat(track)
+    old.prepare('INSERT INTO tracks (id, path, title, artist, album, album_art, mtime_ms) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(track, track, 'Edited by hand', 'X', 'Y', `data:image/png;base64,${COVER.toString('base64')}`, mtimeMs)
+    old.close()
+
+    const { scan }   = await openScanner()
+    const { tracks } = await scan()
+
+    expect(tracks).toHaveLength(1)
+    expect(tracks[0]).toMatchObject({ title: 'Edited by hand', artId: expect.any(String) })
+    expect(await scan()).toMatchObject({ tracks: []})
+
+    const reader = await loadWorker('db-reader', { dbPath })
+    expect(await reader.call('artwork', tracks[0]?.artId)).toMatchObject({ mime: 'image/png' })
+  })
+})
+
+describe('the reader', () => {
+  it('streams rows in batches, in title order', async () => {
+    await Promise.all(Array.from({ length: 230 }, (_, i) =>
+      put(`${i}.mp3`, { title: `Song ${String(i).padStart(3, '0')}` })))
+    await (await openScanner()).scan()
+
+    const reader = await loadWorker('db-reader', { dbPath })
+    expect(await reader.call('load')).toBe(230)
+
+    const batches = reader.events as { type: string; tracks: Track[] }[]
+    expect(batches.map(({ tracks }) =>
+      tracks.length)).toEqual([ 200, 30 ])
+    expect(batches[1]?.tracks.at(-1)?.title).toBe('Song 229')
+  })
+
+  it('finds lyrics in the tags, or in a file beside the track', async () => {
+    const tagged = await put('tagged.mp3', { lyrics: 'In the tag' })
+    const beside = await put('beside.mp3')
+    await writeFile(file('beside.lrc'), '[00:01.00]In the file\n')
+    await (await openScanner()).scan()
+
+    const reader = await loadWorker('db-reader', { dbPath })
+
+    expect(await reader.call('track', tagged)).toMatchObject({ lyrics: 'In the tag' })
+    expect(await reader.call('track', beside)).toMatchObject({ lyrics: '[00:01.00]In the file' })
+    expect(await reader.call('track', '/nowhere.mp3')).toBeNull()
+  })
+
+  it('discards a waveform once its file has changed', async () => {
+    const track = await put('one.mp3')
+    await (await openScanner()).scan()
+
+    const reader = await loadWorker('db-reader', { dbPath })
+    const writer = await loadWorker('db-writer', { dbPath })
+    const bars   = Uint8Array.from([ 1, 2, 3 ])
+
+    expect(await reader.call('waveform', track)).toBeNull()
+    await writer.call('save-waveform', { trackId: track, bars })
+    expect(await reader.call('waveform', track)).toEqual(bars)
+
+    await utimes(track, new Date(), new Date(Date.now() + 5000))
+    expect(await reader.call('waveform', track)).toBeNull()
+  })
+})
+
+describe('the writer', () => {
+  it('keeps an edit in the library, where a rescan leaves it alone', async () => {
+    const track    = await put('one.mp3', { title: 'Before' })
+    const { scan } = await openScanner()
+    await scan()
+
+    const before = await readFile(track)
+    const writer = await loadWorker('db-writer', { dbPath })
+    await writer.call('update-track', { trackId: track, patch: { title: 'After', path: '/evil' }, toFile: false })
+
+    expect(await scan()).toMatchObject({ tracks: []})
+    expect(await readLibrary()).toMatchObject([{ id: track, path: track, title: 'After' }])
+    expect(await readFile(track)).toEqual(before)
+  })
+
+  it('writes it into the file when asked, without that reading as a change', async () => {
+    const track    = await put('one.mp3', { title: 'Before', artist: 'Someone' })
+    const { scan } = await openScanner()
+    await scan()
+
+    const writer = await loadWorker('db-writer', { dbPath })
+    await writer.call('update-track', { trackId: track, patch: { title: 'After' }, toFile: true })
+
+    expect((await parseFile(track)).common).toMatchObject({ title: 'After', artist: 'Someone' })
+    expect(await scan()).toMatchObject({ tracks: []})
+  })
+
+  it('says so when the file cannot be written, and keeps the edit', async () => {
+    const track = await put('one.mp3')
+    await (await openScanner()).scan()
+    await rm(track)
+
+    const writer = await loadWorker('db-writer', { dbPath })
+
+    await expect(writer.call('update-track', { trackId: track, patch: { title: 'After' }, toFile: true }))
+      .rejects.toThrow(/saved to the library/)
+    expect(await readLibrary()).toMatchObject([{ title: 'After' }])
+  })
+
+  it('replaces and clears a cover, and does not keep the old one', async () => {
+    const track = await put('one.mp3')
+    await (await openScanner()).scan()
+
+    const writer = await loadWorker('db-writer', { dbPath })
+    const reader = await loadWorker('db-reader', { dbPath })
+    const artId  = await writer.call<string>('set-artwork', { trackId: track, picture: { mime: 'image/png', data: COVER }, toFile: true })
+
+    expect((await parseFile(track)).common.picture).toHaveLength(1)
+    expect(await readLibrary()).toMatchObject([{ artId }])
+
+    await writer.call('set-artwork', { trackId: track, picture: null, toFile: true })
+    expect(await reader.call('artwork', artId)).toBeNull()
+    expect((await parseFile(track)).common.picture).toBeUndefined()
+  })
+
+  it('forgets folders and tracks', async () => {
+    const [ one, two, three ] = await Promise.all([ put('a/1.mp3'), put('a b/2.mp3'), put('c/3.mp3') ])
+    await (await openScanner()).scan()
+
+    const writer = await loadWorker('db-writer', { dbPath })
+
+    expect(await writer.call('forget-roots', { roots: [ file('a') ], remaining: []})).toBe(1)
+    expect((await readLibrary()).map(({ id }) =>
+      id)).toEqual(expect.arrayContaining([ two, three ]))
+    expect(await writer.call('forget-tracks', [ two, one ])).toBe(1)
+    expect(await writer.call('forget-roots', { roots: [], remaining: []})).toBe(0)
+    expect(await writer.call('forget-roots', { roots: [ music ], remaining: [ file('c') ]})).toBe(0)
+    expect(await readLibrary()).toMatchObject([{ id: three }])
+  })
+})
+
+describe('the analysis worker', () => {
+  const analysis = { version: 1, duration: 1, tempo: {}, key: {}, beats: [], chords: [], warnings: []}
+
+  it('answers from what is stored, and admits when there is nothing to ask', async () => {
+    const track = await put('one.mp3')
+    await (await openScanner()).scan()
+
+    const worker = await loadWorker('analysis-worker', { dbPath, analyzerRoot: '/nowhere', pythonPath: '/nowhere', resolverPath: '/nowhere' })
+
+    expect(await worker.call('analyze', { trackId: track, path: track })).toBeNull()
+    await worker.call('save', { trackId: track, analysis })
+    expect(await worker.call('analyze', { trackId: track, path: track })).toEqual(analysis)
+  })
+
+  it('writes a refusal down instead of asking again', async () => {
+    const track    = await put('one.mp3')
+    const root     = path.join(folder, 'tools')
+    const resolver = path.join(root, 'resolver.sh')
+    const calls    = path.join(root, 'calls')
+    await mkdir(path.join(root, 'backend'), { recursive: true })
+    await writeFile(path.join(root, 'backend/analyze.py'), '')
+    await writeFile(resolver, `echo x >> '${calls}'; echo '{"error":"Could not open file"}'; exit 2`)
+    await chmod(resolver, 0o755)
+    await (await openScanner()).scan()
+
+    const worker = await loadWorker('analysis-worker', { dbPath, analyzerRoot: root, pythonPath: '/bin/sh', resolverPath: resolver })
+
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(worker.call('analyze', { trackId: track, path: track })).rejects.toThrow(/could not be decoded/)
+    expect(await readFile(calls, 'utf8')).toBe('x\n')
+  })
+})
