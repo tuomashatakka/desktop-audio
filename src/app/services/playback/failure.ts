@@ -1,4 +1,5 @@
 import { needsFfmpeg } from '../../../shared/audio-files'
+import { messageOf } from '../../../shared/errors'
 import { isNamed } from '../../utils/errors'
 import type { Track } from '../types'
 
@@ -9,7 +10,7 @@ import type { Track } from '../types'
  */
 export async function reasonFor ({ path }: Track, error: unknown, url: string | null): Promise<string> {
   if (error && !isNamed(error, 'NotSupportedError'))
-    return error instanceof Error ? error.message : String(error)
+    return messageOf(error)
 
   try {
     const { ok, body } = await fetch(url ?? '', { headers: { Range: 'bytes=0-0' }})

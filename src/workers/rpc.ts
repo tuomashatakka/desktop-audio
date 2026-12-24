@@ -8,6 +8,7 @@
  */
 import { parentPort } from 'node:worker_threads'
 import type { Transferable } from 'node:worker_threads'
+import { messageOf } from '../shared/errors'
 
 
 /** What a request looks like on the wire. `id` is echoed on every reply. */
@@ -47,10 +48,6 @@ export class Transfer<T> {
     readonly value: T,
     readonly buffers: readonly Transferable[]
   ) {}
-}
-
-export function messageOf (error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function post (reply: WorkerReply, transfer: readonly Transferable[] = []): void {

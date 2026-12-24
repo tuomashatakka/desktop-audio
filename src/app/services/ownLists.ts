@@ -41,7 +41,7 @@ export const SMART_LISTS: Readonly<Record<SmartList, ListLabel>> = {
   'top-rated': {
     title: 'Top rated',
     icon:  'star',
-    empty: 'Nothing has a rating yet — give some under “Edit tags”',
+    empty: 'Nothing has a rating yet — right-click a track to give it one',
   },
 }
 

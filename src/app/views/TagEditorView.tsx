@@ -14,6 +14,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
+import { messageOf } from '../../shared/errors'
 import { useLibrary, useSettings, useUI } from '../contexts'
 import type { Track } from '../contexts'
 import { useData } from '../data'
@@ -314,7 +315,7 @@ function useTagEdits ({ tracks, shared }: Edited, onSaved: () => void) {
       onSaved()
     }
     catch (error) {
-      notify({ tone: 'error', message: `Tags: ${error instanceof Error ? error.message : String(error)}` })
+      notify({ tone: 'error', message: `Tags: ${messageOf(error)}` })
       setSaving(false)
     }
   }

@@ -9,6 +9,7 @@
  */
 import { mayNeedWav } from '../../shared/as-wav'
 import { forEachConcurrent } from '../../shared/concurrency'
+import { messageOf } from '../../shared/errors'
 import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
 import { isWithinAny } from '../utils/paths'
@@ -214,7 +215,7 @@ export class WebFsDataSource implements DataSource {
     this.scanning = new AbortController()
 
     this.scanRoots(rootIds, this.scanning.signal).catch((error: unknown) =>
-      this.emit({ type: 'error', message: error instanceof Error ? error.message : String(error) }))
+      this.emit({ type: 'error', message: messageOf(error) }))
   }
 
   async forgetRoots (roots: readonly string[], remaining: readonly string[]): Promise<void> {

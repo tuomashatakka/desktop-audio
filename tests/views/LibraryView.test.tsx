@@ -207,6 +207,25 @@ describe('the track menu', () => {
     expect(showing()).toEqual([ 'One', 'Three' ])
   })
 
+  it('rates tracks, and takes that back', async () => {
+    const data = await renderLibrary()
+    fireEvent.contextMenu(row('One'))
+    choose('Rate')
+    await act(async () =>
+      choose('4 stars'))
+    expect(data.updateTracks).toHaveBeenLastCalledWith([ '/music/rock/1.mp3' ], { rating: 4 }, false)
+    act(() =>
+      app.ui.selectList('top-rated'))
+    expect(showing()).toEqual([ 'One' ])
+
+    fireEvent.contextMenu(row('One'))
+    choose('Rating: 4 stars')
+    await act(async () =>
+      choose('No rating'))
+    expect(data.updateTracks).toHaveBeenLastCalledWith([ '/music/rock/1.mp3' ], { rating: undefined }, false)
+    expect(showing()).toEqual([])
+  })
+
   it('opens the tag editor on the whole selection', async () => {
     await renderLibrary()
     fireEvent.click(row('One'))

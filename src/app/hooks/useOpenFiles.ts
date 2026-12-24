@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react'
+import { messageOf } from '../../shared/errors'
 import { usePlaybackEngine } from '../contexts'
 import { useData, useHost } from '../data'
 import { notify } from '../services/notices'
@@ -35,7 +36,7 @@ export function useOpenFiles (): (paths: readonly string[]) => void {
     }
 
     open().catch((error: unknown) =>
-      notify({ tone: 'error', message: error instanceof Error ? error.message : String(error) }))
+      notify({ tone: 'error', message: messageOf(error) }))
   }, [ data, engine ])
 }
 

@@ -11,6 +11,7 @@ import { app, ipcMain } from 'electron'
 import type { WebContents } from 'electron'
 import type { ArtworkOutcome, TrackAnalysis } from '../app/services/types'
 import type { WaveformRecord } from '../workers/track-schema'
+import { messageOf } from '../shared/errors'
 import type { Artwork, MediaSources } from './media-protocol'
 import { LOOSE_ART } from '../shared/loose-art'
 import { createWorkerClient } from './worker-client'
@@ -98,7 +99,7 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
   const wav      = client('wav-worker')
 
   const report = (error: unknown) =>
-    announce({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+    announce({ type: 'error', message: messageOf(error) })
 
   const hydrate = async (sender: WebContents) => {
     const relay = (event: unknown) => {

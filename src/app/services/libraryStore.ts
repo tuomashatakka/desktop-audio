@@ -6,6 +6,7 @@
  * a list, so publishing is throttled — the first rows appear at once, the rest
  * a few times a second.
  */
+import { messageOf } from '../../shared/errors'
 import type { DataEvent, DataSource, Subscription } from '../data/DataSource'
 import { isWithinAny, removedRoots } from '../utils/paths'
 import { createLatest, createThrottle, runInSlices, runNow, SMALL, STEP } from '../utils/schedule'
@@ -262,7 +263,7 @@ export class LibraryStore {
 
   private report (work: Promise<unknown>): void {
     work.catch((error: unknown) =>
-      this.options.onError?.(error instanceof Error ? error.message : String(error)))
+      this.options.onError?.(messageOf(error)))
   }
 
   /** Forget what a removed folder held, unless it comes back first. */

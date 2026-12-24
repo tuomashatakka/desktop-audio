@@ -8,6 +8,7 @@
  * past runs where it cannot.
  */
 import { useEffect, useState } from 'react'
+import { messageOf } from '../../shared/errors'
 import { useData } from '../data'
 import type { DataSource } from '../data'
 import type { Track, TrackAnalysis } from '../services/types'
@@ -99,14 +100,6 @@ async function analyze (
   finally {
     media.dispose()
   }
-}
-
-/**
- * The renderer reports the error's own sentence and nothing else: everything
- * that can fail here phrases its failure for a reader.
- */
-function messageOf (error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** Whether `trackId` has been current long enough to be worth working on. */

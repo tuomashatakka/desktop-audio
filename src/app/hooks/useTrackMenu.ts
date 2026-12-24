@@ -7,13 +7,16 @@
  * absent when there is more than one.
  */
 import { useCallback } from 'react'
+import { messageOf } from '../../shared/errors'
 import type { MenuEntry } from '../components/composite/ContextMenu'
-import { useAudio, useLibrary, useUI } from '../contexts'
+import { useAudio, useLibrary, useSettings, useUI } from '../contexts'
 import type { Track } from '../contexts'
 import { useHost } from '../data'
 import { notify } from '../services/notices'
 import { bucketKey } from '../utils/grouping'
 
+
+const RATINGS = [ 5, 4, 3, 2, 1 ] as const
 
 interface TrackMenuOptions {
 
@@ -27,14 +30,18 @@ interface TrackMenuOptions {
   }
 }
 
+const starsText = (stars: number) =>
+  stars === 1 ? '1 star' : `${stars} stars`
+
 const describe = (tracks: readonly Track[]) =>
   tracks.length === 1 ? `“${tracks[0]?.title}”` : `${tracks.length} tracks`
 
 export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tracks: readonly Track[]) => readonly MenuEntry[] {
-  const { playQueue, enqueue, enqueueNext }           = useAudio()
-  const { playlists, addTracksToPlaylist, trackById } = useLibrary()
-  const { selectFolder, selectGroup, editTracks }     = useUI()
-  const { revealFile }                                = useHost()
+  const { playQueue, enqueue, enqueueNext }                         = useAudio()
+  const { playlists, addTracksToPlaylist, trackById, updateTracks } = useLibrary()
+  const { selectFolder, selectGroup, editTracks }                   = useUI()
+  const { writeTagsToFiles }                                        = useSettings()
+  const { revealFile }                                              = useHost()
 
   return useCallback(tracks => {
     const ids = tracks.map(track =>
@@ -119,7 +126,30 @@ export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tr
           revealFile(only.path) }]
       : []
 
+    const rate = async (rating: number | undefined) => {
+      try {
+        await updateTracks(ids, { rating }, writeTagsToFiles)
+      }
+      catch (error) {
+        notify({ tone: 'error', message: `Rating: ${messageOf(error)}` })
+      }
+    }
+
     const editing: readonly MenuEntry[] = [
+      { label: only?.rating ? `Rating: ${starsText(only.rating)}` : 'Rate',
+        icon:  'star',
+        items: [
+          ...RATINGS.map(stars =>
+            ({
+              label:    starsText(stars),
+              onSelect: () =>
+                void rate(stars),
+            })),
+          null,
+          { label:    'No rating',
+            onSelect: () =>
+              void rate(undefined) },
+        ]},
       { label:    only ? 'Edit tags' : `Edit tags of ${tracks.length} tracks`,
         icon:     'edit',
         onSelect: () =>
@@ -135,6 +165,6 @@ export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tr
       i > 0 ? [ null, ...section ] : section)
   }, [
     playQueue, enqueue, enqueueNext, playlists, addTracksToPlaylist, trackById, selectFolder, selectGroup,
-    editTracks, revealFile, onNewPlaylist, removal,
+    editTracks, revealFile, onNewPlaylist, removal, updateTracks, writeTagsToFiles,
   ])
 }
