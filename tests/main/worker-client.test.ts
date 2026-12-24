@@ -99,4 +99,22 @@ describe('createWorkerClient', () => {
     await finished
     expect(newest().terminate).toHaveBeenCalledOnce()
   })
+
+  it('has a last word with a worker that is running, and starts none for it', async () => {
+    const client = createWorkerClient('analysis-worker', { workerData: () =>
+      ({}) })
+    await client.finish('stop')
+    expect(threads.spawned).toHaveLength(0)
+
+    const analysis = client.call('analyze')
+    const finished = client.finish('stop')
+    expect(newest().requests.map(({ type }) =>
+      type)).toEqual([ 'analyze', 'stop' ])
+
+    reply(0, { type: 'error', message: 'the app is closing' })
+    reply(1, { type: 'result' })
+    await expect(analysis).rejects.toThrow('closing')
+    await finished
+    expect(newest().terminate).toHaveBeenCalledOnce()
+  })
 })

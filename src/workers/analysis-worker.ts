@@ -42,6 +42,9 @@ const RESOLVER_TIMEOUT_MS = 15 * 60 * 1000
 const requests: QueuedRequest[] = []
 let processing = false
 
+/** The app is closing: nothing new is started from here on. */
+let stopping = false
+
 /** The resolver currently running, so a newer request can cut it short. */
 let running: ResolverProcess | null = null
 
@@ -284,6 +287,8 @@ async function analyze ({ trackId, path }: AnalyzeRequest): Promise<TrackAnalysi
 
   if (!hasResolver())
     return null
+  if (stopping)
+    throw new Preempted('the app is closing')
 
   try {
     const analysis = await analyzeWithPython(path)
@@ -337,7 +342,16 @@ function enqueue (request: AnalyzeRequest): Promise<TrackAnalysis | null> {
   })
 }
 
+/** Give everything up, the process that is running included. */
+function stop (): void {
+  stopping = true
+  for (const dropped of requests.splice(0))
+    dropped.reject(new Preempted('the app is closing'))
+  running?.kill()
+}
+
 serve({
+  stop,
   analyze: enqueue,
 
   /** Keep a result the renderer's own analyzer produced. */

@@ -265,6 +265,24 @@ test('the window can be shrunk to a mini player and brought back', async ({ runn
       innerHeight)).toBeGreaterThan(500)
 })
 
+// The window has no frame of its own: with the page gone there is nothing to see.
+test('comes back when its page crashes', async ({ running: { app }}) => {
+  const rows = async () =>
+    await app.evaluate(async ({ BrowserWindow }) =>
+      await BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript('document.querySelectorAll(".track-row").length'))
+  expect(await rows()).toBe(5)
+
+  await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0]?.webContents
+    await new Promise<void>(resolve => {
+      contents?.once('render-process-gone', () =>
+        resolve())
+      contents?.forcefullyCrashRenderer()
+    })
+  })
+  await expect.poll(rows).toBe(5)
+})
+
 // Sticky positioning, and what is under it, exists nowhere but in a browser.
 test('keeps group headings in view, and one\'s place when regrouping', async ({ running: { page }, sandbox }) => {
   const crowded = path.join(sandbox.root, 'albums')

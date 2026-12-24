@@ -31,8 +31,11 @@ export interface WorkerClient {
   /** Stop at once; whoever is still waiting is told so. */
   readonly terminate: () => Promise<void>
 
-  /** Stop, once everything asked for so far is done. */
-  readonly finish: () => Promise<void>
+  /**
+   * Stop, once everything asked for so far is done. `last` is one more thing to
+   * ask of a worker that is running, such as to hurry up.
+   */
+  readonly finish: (last?: string) => Promise<void>
 }
 
 interface WorkerClientOptions {
@@ -103,18 +106,23 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
     await worker?.terminate()
   }
 
+  const call = async <T>(type: string, payload: unknown = null, onEvent?: EventHandler) =>
+    await new Promise<T>((resolve, reject) => {
+      const request: WorkerRequest = { id: nextId++, type, payload }
+
+      pending.set(request.id, { onEvent, resolve: resolve as (value: unknown) => void, reject })
+      worker ??= spawn()
+      worker.postMessage(request)
+    })
+
   return {
+    call,
     terminate,
-    call: <T>(type: string, payload: unknown = null, onEvent?: EventHandler) =>
-      new Promise<T>((resolve, reject) => {
-        const request: WorkerRequest = { id: nextId++, type, payload }
-
-        pending.set(request.id, { onEvent, resolve: resolve as (value: unknown) => void, reject })
-        worker ??= spawn()
-        worker.postMessage(request)
-      }),
-
-    finish: async () => {
+    finish: async last => {
+      if (last && worker)
+        call(last).catch(() => {
+          // It is about to be stopped either way.
+        })
       if (pending.size > 0)
         await new Promise<void>(resolve => {
           onIdle = resolve

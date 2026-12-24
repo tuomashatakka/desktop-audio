@@ -35,6 +35,9 @@ const LOAD_RETRY_DELAY = 250
  */
 const SHOW_FALLBACK_MS = 4000
 
+/** Dying again this soon after being reloaded is not bad luck. */
+const CRASH_LOOP_MS = 10_000
+
 /** Chromium's "load was cancelled by us", not a failure worth retrying. */
 const ERR_ABORTED = -3
 
@@ -116,6 +119,26 @@ function loadRenderer (win: BrowserWindow, show: (via: string) => void): void {
   load().catch(() => {
     // Reported by `did-fail-load`.
   })
+
+  let lastCrash = -Infinity
+
+  // A frameless window whose page has died is nothing at all to look at. The
+  // library, the queue and the position are all on disk, so starting the page
+  // over puts back what was there.
+  win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    log.error(`renderer process gone — ${reason} (${exitCode})`)
+    if (reason === 'clean-exit' || win.isDestroyed())
+      return
+
+    const isLoop = performance.now() - lastCrash < CRASH_LOOP_MS
+    lastCrash    = performance.now()
+    if (isLoop)
+      void win.loadURL(errorPage('The app keeps crashing', `${reason} (${exitCode})`))
+    else
+      load().catch(() => {
+        // Reported by `did-fail-load`.
+      })
+  })
 }
 
 export async function createMainWindow (): Promise<BrowserWindow> {
@@ -152,8 +175,6 @@ export async function createMainWindow (): Promise<BrowserWindow> {
   win.webContents.setWindowOpenHandler(() =>
     ({ action: 'deny' }))
 
-  win.webContents.on('render-process-gone', (_event, { reason, exitCode }) =>
-    log.error(`renderer process gone — ${reason} (${exitCode})`))
   win.on('unresponsive', () =>
     log.warn('renderer is unresponsive'))
 

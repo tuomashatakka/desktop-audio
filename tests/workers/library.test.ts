@@ -325,6 +325,17 @@ describe('the writer', () => {
 describe('the analysis worker', () => {
   const analysis = { version: 1, duration: 1, tempo: {}, key: {}, beats: [], chords: [], warnings: []}
 
+  /** A stand-in for the external analyzer: a shell script. */
+  async function openAnalyzer (script: string) {
+    const root     = path.join(folder, 'tools')
+    const resolver = path.join(root, 'resolver.sh')
+    await mkdir(path.join(root, 'backend'), { recursive: true })
+    await writeFile(path.join(root, 'backend/analyze.py'), '')
+    await writeFile(resolver, script)
+    await chmod(resolver, 0o755)
+    return await loadWorker('analysis-worker', { dbPath, analyzerRoot: root, pythonPath: '/bin/sh', resolverPath: resolver })
+  }
+
   it('answers from what is stored, and admits when there is nothing to ask', async () => {
     const track = await put('one.mp3')
     await (await openScanner()).scan()
@@ -337,20 +348,36 @@ describe('the analysis worker', () => {
   })
 
   it('writes a refusal down instead of asking again', async () => {
-    const track    = await put('one.mp3')
-    const root     = path.join(folder, 'tools')
-    const resolver = path.join(root, 'resolver.sh')
-    const calls    = path.join(root, 'calls')
-    await mkdir(path.join(root, 'backend'), { recursive: true })
-    await writeFile(path.join(root, 'backend/analyze.py'), '')
-    await writeFile(resolver, `echo x >> '${calls}'; echo '{"error":"Could not open file"}'; exit 2`)
-    await chmod(resolver, 0o755)
+    const track = await put('one.mp3')
+    const calls = path.join(folder, 'calls')
     await (await openScanner()).scan()
 
-    const worker = await loadWorker('analysis-worker', { dbPath, analyzerRoot: root, pythonPath: '/bin/sh', resolverPath: resolver })
+    const worker = await openAnalyzer(`echo x >> '${calls}'; echo '{"error":"Could not open file"}'; exit 2`)
 
     for (let attempt = 0; attempt < 2; attempt++)
       await expect(worker.call('analyze', { trackId: track, path: track })).rejects.toThrow(/could not be decoded/)
     expect(await readFile(calls, 'utf8')).toBe('x\n')
+  })
+
+  it('takes the analyzer down with it when told to stop', async () => {
+    const track  = await put('one.mp3')
+    const pid    = path.join(folder, 'pid')
+    const worker = await openAnalyzer(`echo $$ > '${pid}'; exec sleep 30`)
+
+    const running = worker.call('analyze', { trackId: track, path: track })
+    const waiting = worker.call('analyze', { trackId: 'another', path: track })
+    const settled = Promise.allSettled([ running, waiting ])
+    const child   = await vi.waitFor(async () => {
+      const found = Number(await readFile(pid, 'utf8'))
+      expect(found).toBeGreaterThan(0)
+      return found
+    })
+
+    await worker.call('stop')
+    expect((await settled).map(({ status }) =>
+      status)).toEqual([ 'rejected', 'rejected' ])
+    await vi.waitFor(() =>
+      expect(() =>
+        process.kill(child, 0)).toThrow('ESRCH'))
   })
 })

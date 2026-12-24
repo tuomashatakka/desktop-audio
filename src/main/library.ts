@@ -143,8 +143,9 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     readArtwork: artId =>
       reader.call<Artwork | null>('artwork', artId),
     close: async () => {
-      // Reading can be dropped; what is being written cannot.
-      await Promise.all([ scanner.terminate(), reader.terminate(), analysis.terminate(), writer.finish() ])
+      // Reading can be dropped; what is being written cannot. The analyzer is a
+      // process of its own, which outlives a worker that is merely terminated.
+      await Promise.all([ scanner.terminate(), reader.terminate(), analysis.finish('stop'), writer.finish() ])
     },
   }
 }
