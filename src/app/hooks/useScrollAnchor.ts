@@ -13,8 +13,11 @@ import type { RefObject } from 'react'
 import type { ScrollWindow } from './useScrollWindow'
 
 
+/** The place of what is above a list, as far as that goes. */
+const NOWHERE: Place = { keys: [], within: 0 }
+
 /** Where the lists that are gone were left, by visit. */
-const left = new Map<number, Place>()
+const left = new Map<number, Bookmark>()
 
 /** A list, as far as finding one's place in it goes. Offsets are its own. */
 export interface Anchored {
@@ -42,8 +45,13 @@ export interface Anchored {
 interface Place {
   readonly keys: readonly string[]
 
-  /** How far past the first of them; or, with none, how far above the list. */
+  /** How far past the first of them. */
   readonly within: number
+}
+
+/** Where a list was left. Above it, among what else it scrolls with, that is just so far. */
+interface Bookmark extends Place {
+  readonly scrolled: number
 }
 
 /** Whether this is a list that is come back to. */
@@ -52,7 +60,7 @@ export const wasLeft = (visit: number | undefined): boolean =>
 
 /** What is at an offset, to be found again whatever becomes of the list. */
 function placeAt (list: Anchored, offset: number): Place {
-  const keys = offset > 0 ? list.at(offset) : []
+  const keys = list.at(offset)
   const top  = keys[0] === undefined ? 0 : list.offsetOf(keys[0]) ?? offset
   return { keys, within: offset - top }
 }
@@ -62,7 +70,7 @@ function offsetOfPlace (list: Anchored, { keys, within }: Place): number {
   const key = keys.find(candidate =>
     list.offsetOf(candidate) !== undefined)
   if (key === undefined)
-    return keys.length === 0 ? within : 0
+    return 0
   return (list.offsetOf(key) ?? 0) + (key === keys[0] ? within : 0)
 }
 
@@ -79,12 +87,12 @@ export const keepPlace = (was: Anchored, now: Anchored, offset: number): number 
 export function useScrollAnchor (
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
-  { offset, measure, shift }: Pick<ScrollWindow, 'offset' | 'measure' | 'shift'>,
+  { offset, scrolled, measure, shift }: Pick<ScrollWindow, 'offset' | 'scrolled' | 'measure' | 'shift'>,
   now: Anchored
 ): void {
   const { visit } = now
   const last      = useRef(now)
-  const returning = useRef<Place | undefined>(undefined)
+  const returning = useRef<Bookmark | undefined>(undefined)
 
   useLayoutEffect(() => {
     if (visit === undefined)
@@ -92,11 +100,10 @@ export function useScrollAnchor (
 
     returning.current = left.get(visit)
     return () => {
-      // Exactly nought is one that was never looked at: what it scrolls in has a header.
-      if (offset.current !== 0)
-        left.set(visit, placeAt(last.current, offset.current))
+      const place = offset.current > 0 ? placeAt(last.current, offset.current) : NOWHERE
+      left.set(visit, { ...place, scrolled: scrolled.current })
     }
-  }, [ visit, offset ])
+  }, [ visit, offset, scrolled ])
 
   useLayoutEffect(() => {
     const was    = last.current
@@ -123,7 +130,9 @@ export function useScrollAnchor (
       return
 
     returning.current          = undefined
-    scroller.current.scrollTop = (content.current?.offsetTop ?? 0) + offsetOfPlace(now, back)
+    scroller.current.scrollTop = back.keys.length === 0
+      ? back.scrolled
+      : (content.current?.offsetTop ?? 0) + offsetOfPlace(now, back)
     measure()
   })
 }

@@ -1689,7 +1689,7 @@
       gap:               var(--sp-2);
     }
 
-    :is(.analysis-toggle, .lyrics-toggle, .queue-toggle, .sleep-toggle, .window-size-toggle, .player-close) {
+    :is(.analysis-toggle, .lyrics-toggle, .dsp-toggle, .queue-toggle, .sleep-toggle, .window-size-toggle, .player-close) {
       position:   relative;
       color:      var(--text-muted);
       transition: color var(--duration-fast) var(--ease);

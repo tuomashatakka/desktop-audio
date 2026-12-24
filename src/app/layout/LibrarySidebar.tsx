@@ -442,7 +442,7 @@ export function LibrarySidebar () {
         one destination left, and this is where the rest of the library's
         navigation already lives. */}
     <footer className='sidebar-footer'>
-      {/* The door to the DSP page, and the only one — an EQ curve is worth
+      {/* The door to the DSP page that is always there — an EQ curve is worth
           editing in silence, so it must not hang off anything that needs a
           track playing. */}
       <button

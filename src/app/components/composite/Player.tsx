@@ -80,6 +80,7 @@ type PlayerActionsProps = {
   readonly onMode:     () => void
   readonly onLyrics:   () => void
   readonly onQueue:    () => void
+  readonly onDsp:      () => void
   readonly onResize:   () => void
   readonly onClose:    () => void
 }
@@ -334,7 +335,7 @@ function SleepButton () {
  * screen.
  */
 function PlayerActions ({
-  mode, lyricsOpen, hasTrack, compact, onMode, onLyrics, onQueue, onResize, onClose,
+  mode, lyricsOpen, hasTrack, compact, onMode, onLyrics, onQueue, onDsp, onResize, onClose,
 }: PlayerActionsProps) {
   const analysing = mode === 'analysis'
 
@@ -360,6 +361,12 @@ function PlayerActions ({
         disabled={ !hasTrack }
         onClick={ onLyrics }>
         <Icon name='lyrics' />
+      </IconButton>
+    </li>
+
+    <li className='dsp'>
+      <IconButton className='dsp-toggle' label='Audio processing' type='button' onClick={ onDsp }>
+        <Icon name='dsp' />
       </IconButton>
     </li>
 
@@ -535,6 +542,8 @@ export function Player ({ expanded = false }: PlayerProps) {
           setPlayerMode(analysing ? 'default' : 'analysis') }
         onLyrics={ toggleLyrics }
         onQueue={ showQueue }
+        onDsp={ () =>
+          openOverlay('dsp') }
         onResize={ toggleWindowScale }
         onClose={ closeOverlay } />
 

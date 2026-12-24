@@ -36,7 +36,7 @@ describe('keepPlace', () => {
 function show (now: Anchored, offset: number, header = 0) {
   const scroller = document.createElement('div')
   const content  = Object.defineProperty(document.createElement('div'), 'offsetTop', { value: header })
-  const position = { offset: { current: offset }, measure: vi.fn(), shift: vi.fn() }
+  const position = { offset: { current: offset }, scrolled: { current: offset + header }, measure: vi.fn(), shift: vi.fn() }
   const hook     = renderHook(anchored =>
     useScrollAnchor({ current: scroller }, { current: content }, position, anchored), { initialProps: now })
   return { ...hook, scroller }
@@ -70,5 +70,9 @@ describe('coming back to a list', () => {
   it('knows a place above it as well, among the folders', () => {
     show({ ...list(LETTERS, 10), visit: 4 }, -70, 100).unmount()
     expect(show({ ...list(LETTERS, 10), visit: 4 }, 0, 100).scroller.scrollTop).toBe(30)
+
+    // The top is the top, however much more there is above the same list as a table.
+    show({ ...list(LETTERS, 10), visit: 5 }, -12, 12).unmount()
+    expect(show({ ...list(LETTERS, 10), visit: 5 }, 0, 100).scroller.scrollTop).toBe(0)
   })
 })

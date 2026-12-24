@@ -148,6 +148,12 @@ describe('Player', () => {
     expect(ui).toMatchObject({ overlay: null, selectedList: 'queue' })
   })
 
+  it('has a door to audio processing', async () => {
+    await renderPlayer({ expanded: true })
+    await click('Audio processing')
+    expect(ui.overlay).toBe('dsp')
+  })
+
   it('keeps the same tree when nothing is playing, with nothing to press', async () => {
     const { container } = await renderPlayer({ playing: false })
 

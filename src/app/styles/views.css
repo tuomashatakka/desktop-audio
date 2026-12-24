@@ -1409,5 +1409,6 @@
 
   > .section-description {
     max-inline-size: 70ch;
+    color:           var(--text-muted);
   }
 }

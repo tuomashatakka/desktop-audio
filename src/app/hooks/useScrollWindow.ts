@@ -46,6 +46,9 @@ export interface ScrollWindow {
   /** Exactly how far into the content the scroller is; changing it renders nothing. */
   readonly offset: RefObject<number>
 
+  /** How far it is scrolled as such, whatever there is above the content. */
+  readonly scrolled: RefObject<number>
+
   /** Look again, which has the page laid out on the spot. Scrolling and resizing do it by themselves. */
   readonly measure: () => void
 
@@ -72,7 +75,8 @@ export function useScrollWindow (
   content: RefObject<HTMLElement | null>,
   subject?: unknown
 ): ScrollWindow {
-  const offset                  = useRef(0)
+  const offset   = useRef(0)
+  const scrolled = useRef(0)
   // Before layout there is no height to read, but nothing is taller than the window.
   const [ visible, setVisible ] = useState<Visible>(() =>
     ({
@@ -97,6 +101,7 @@ export function useScrollWindow (
     const start                       = scrollTop - (content.current?.offsetTop ?? 0)
     const end                         = start + height
     offset.current                    = start
+    scrolled.current                  = scrollTop
     seen.current                      = { scrollTop, height }
 
     const top    = Math.max(0, Math.floor(start / STEP_PX) * STEP_PX)
@@ -162,5 +167,5 @@ export function useScrollWindow (
   }, [ scroller, measure ])
 
   const { top, bottom, margin } = visible
-  return { from: top - margin, to: bottom + margin, top, offset, measure, shift }
+  return { from: top - margin, to: bottom + margin, top, offset, scrolled, measure, shift }
 }
