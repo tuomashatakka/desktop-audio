@@ -31,7 +31,9 @@ import type { PopoverPoint } from '../components/atomic/Popover'
 import type { IconName } from '../services/types'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PointerEvent } from 'react'
+import { PLAYLIST_FILES, usePlaylistFiles } from '../hooks/usePlaylistFiles'
 import { listenAll } from '../utils/events'
+import { pickFiles } from '../utils/files'
 import { isMediaDrag, tracksForPayload } from '../utils/dnd'
 import type { DragPayload, MediaDrag } from '../utils/dnd'
 
@@ -92,6 +94,7 @@ export function LibrarySidebar () {
     movePlaylistFolder, togglePlaylistFolder,
   }                                            = useLibrary()
   const { queue, history, playQueue, enqueue } = useAudio()
+  const { exportPlaylist, importPlaylists }    = usePlaylistFiles()
   const {
     selectedFolderPath,
     selectedPlaylistId,
@@ -236,8 +239,9 @@ export function LibrarySidebar () {
 
     const { target } = menu
     const isFolder   = target.kind === 'folder'
-    const tracksIn   = playlists.find(playlist =>
-      playlist.id === target.id)?.tracks ?? []
+    const playlist   = playlists.find(candidate =>
+      candidate.id === target.id)
+    const tracksIn   = playlist?.tracks ?? []
 
     const playing: readonly MenuEntry[] = [
       { label:    'Play',
@@ -270,6 +274,13 @@ export function LibrarySidebar () {
         onSelect: () =>
           setPrompt({ kind: 'rename', target }) },
       ...isFolder ? nesting : [],
+      ...playlist
+        ? [{ label:    'Export…',
+          icon:     'file-out' as const,
+          disabled: tracksIn.length === 0,
+          onSelect: () =>
+            exportPlaylist(playlist) }]
+        : [],
       null,
       { label:    'Delete',
         icon:     'trash',
@@ -284,7 +295,7 @@ export function LibrarySidebar () {
             selectPlaylist(null)
         } },
     ]
-  }, [ menu, playlists, playQueue, enqueue, removePlaylist, removePlaylistFolder, selectedPlaylistId, selectPlaylist ])
+  }, [ menu, playlists, playQueue, enqueue, exportPlaylist, removePlaylist, removePlaylistFolder, selectedPlaylistId, selectPlaylist ])
 
   /** Confirming the one prompt: whichever creation or rename opened it. */
   const handlePromptConfirm = useCallback((name: string) => {
@@ -407,6 +418,17 @@ export function LibrarySidebar () {
                 setPrompt({ kind: 'new-folder', parentId: null }) }>
               <Icon name='folder' />
               <span className='name'>New folder</span>
+            </button>
+          </li>
+
+          <li>
+            <button
+              className='add-playlist'
+              type='button'
+              onClick={ async () =>
+                await importPlaylists(await pickFiles(PLAYLIST_FILES)) }>
+              <Icon name='file-in' />
+              <span className='name'>Import playlist…</span>
             </button>
           </li>
         </ul>

@@ -82,7 +82,7 @@ export const addPlaylist = (id: string, name: string, options: NewPlaylistOption
         name,
         icon:     options.icon ?? DEFAULT_PLAYLIST_ICON,
         folderId: options.folderId ?? null,
-        trackIds: [ ...options.trackIds ?? [] ],
+        trackIds: [ ...new Set(options.trackIds) ],
       }]})
 
 export const removePlaylist = (id: string): PlaylistChange =>
@@ -91,16 +91,14 @@ export const removePlaylist = (id: string): PlaylistChange =>
       playlists: store.playlists.filter(playlist =>
         playlist.id !== id) })
 
-/** Appends, skipping ids the playlist already holds so a re-drop is a no-op. */
+/** Appends, skipping what it already holds: a playlist has a track once. */
 export const addTracks = (id: string, trackIds: readonly string[]): PlaylistChange =>
   patchPlaylist(id, playlist =>
     ({ ...playlist, trackIds: [ ...new Set([ ...playlist.trackIds, ...trackIds ]) ]}))
 
 export const removeTracks = (id: string, trackIds: readonly string[]): PlaylistChange =>
   patchPlaylist(id, playlist =>
-    ({ ...playlist,
-      trackIds: playlist.trackIds.filter(trackId =>
-        !trackIds.includes(trackId)) }))
+    ({ ...playlist, trackIds: [ ...new Set(playlist.trackIds).difference(new Set(trackIds)) ]}))
 
 /** Move tracks so they sit just before `beforeId`, or at the end for `null`. */
 export const moveTracks = (id: string, trackIds: readonly string[], beforeId: string | null): PlaylistChange =>

@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { useAudio, useLibrary, useUI } from '../../src/app/contexts'
 import { LibrarySidebar } from '../../src/app/layout/LibrarySidebar'
 import { noticeStore } from '../../src/app/services/notices'
@@ -152,5 +152,43 @@ describe('a playlist\'s own menu', () => {
     act(() =>
       noticeStore.getSnapshot().at(-1)?.action?.onSelect())
     expect(app.library.playlists).toMatchObject([{ name: 'Mix' }])
+  })
+})
+
+describe('playlist files', () => {
+  const file = (name: string, text: string) =>
+    Object.assign(new File([ text ], name), { arrayBuffer: async () =>
+      new TextEncoder().encode(text).buffer })
+
+  /** Clicks Import and answers the file dialog. */
+  async function choose (...files: readonly File[]) {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    fireEvent.click(button(/Import playlist/))
+
+    const input = click.mock.contexts.at(-1) as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: files })
+    await act(async () => {
+      fireEvent.change(input)
+      await new Promise(resolve => {
+        setTimeout(resolve, 0)
+      })
+    })
+  }
+
+  it('become playlists of the tracks that are here, and say how many are not', async () => {
+    await renderSidebar()
+    await choose(file('Road trip.m3u8', 'D:\\Songs\\jazz\\three.mp3\nrock/one.mp3\nrock/one.mp3\ngone.mp3'))
+
+    expect(app.library.playlists).toMatchObject([{ name: 'Road trip' }])
+    expect(idsOf(app.library.playlists[0]?.tracks ?? [])).toEqual([ '/music/jazz/three.mp3', '/music/rock/one.mp3' ])
+    expect(app.ui.selectedPlaylistId).toBe(app.library.playlists[0]?.id)
+    expect(noticeStore.getSnapshot().at(-1)?.message).toBe('Imported “Road trip” with 2 tracks; 1 not in your library')
+  })
+
+  it('with nothing to play in them are said to be so', async () => {
+    await renderSidebar()
+    await choose(file('Elsewhere.m3u', 'gone.mp3'))
+    expect(app.library.playlists).toEqual([])
+    expect(noticeStore.getSnapshot().at(-1)).toMatchObject({ tone: 'error', message: 'Nothing in “Elsewhere” is in your library' })
   })
 })

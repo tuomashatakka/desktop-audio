@@ -51,6 +51,8 @@ export type IconName =
   'disc' |
   'dsp' |
   'edit' |
+  'file-in' |
+  'file-out' |
   'folder' |
   'grid-lg' |
   'grid-sm' |

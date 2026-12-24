@@ -1,5 +1,6 @@
 /**
- * A folder dropped anywhere on the window joins the library.
+ * A folder dropped anywhere on the window joins the library, and a playlist file
+ * becomes a playlist.
  *
  * Every other drop from outside is refused rather than ignored: the browser's
  * own answer to a stray file is to navigate to it.
@@ -10,6 +11,7 @@ import { useHost } from '../data'
 import { notify } from '../services/notices'
 import { basename } from '../utils/paths'
 import { listenAll } from '../utils/events'
+import { usePlaylistFiles } from './usePlaylistFiles'
 
 
 /** Real folders among what was dropped, as paths. */
@@ -23,9 +25,10 @@ function droppedFolders (transfer: DataTransfer, pathOf: (file: File) => string)
 const isFromOutside = (transfer: DataTransfer | null): transfer is DataTransfer =>
   transfer?.types.includes('Files') ?? false
 
-export function useFolderDrop (): void {
-  const { pathOf }         = useHost()
-  const { addLibraryPath } = useSettings()
+export function useFileDrop (): void {
+  const { pathOf }          = useHost()
+  const { addLibraryPath }  = useSettings()
+  const { importPlaylists } = usePlaylistFiles()
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Binds drag listeners on `window`, where a drop with no target of its own ends up.
   useEffect(() => {
@@ -36,7 +39,7 @@ export function useFolderDrop (): void {
           return
 
         event.preventDefault()
-        dataTransfer.dropEffect = pathOf ? 'copy' : 'none'
+        dataTransfer.dropEffect = 'copy'
       },
       drop: event => {
         const { dataTransfer } = event as DragEvent
@@ -48,10 +51,11 @@ export function useFolderDrop (): void {
           addLibraryPath(folder)
           notify({ message: `Added ${basename(folder)} to the library` })
         }
+        void importPlaylists(Array.from(dataTransfer.files))
       },
     })
 
     return () =>
       drops.dispose()
-  }, [ pathOf, addLibraryPath ])
+  }, [ pathOf, addLibraryPath, importPlaylists ])
 }

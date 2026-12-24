@@ -5,7 +5,7 @@ import {
 import { Player } from './components/composite/Player'
 import { Notices } from './components/composite/Notices'
 import {
-  useAmbientPalette, useAppearance, useAutoNowPlaying, useFolderDrop, useKeyboardShortcuts, usePlaybackSession,
+  useAmbientPalette, useAppearance, useAutoNowPlaying, useFileDrop, useKeyboardShortcuts, usePlaybackSession,
   useThemeApply,
 } from './hooks'
 import { AppLayout, LibrarySidebar, OverlayHost, Titlebar } from './layout'
@@ -56,7 +56,7 @@ function useDocumentAppearance (): void {
 function AppBehaviour () {
   useKeyboardShortcuts()
   useAutoNowPlaying()
-  useFolderDrop()
+  useFileDrop()
   usePlaybackSession()
   useDocumentAppearance()
 

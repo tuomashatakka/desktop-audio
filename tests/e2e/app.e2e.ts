@@ -187,6 +187,36 @@ test.describe('context menus', () => {
   })
 })
 
+test('playlists leave as files, and come back from them', async ({ running: { app, page }, sandbox }) => {
+  const file = path.join(sandbox.root, 'Mix.m3u8')
+  await app.evaluate(({ session }, savePath) => {
+    session.defaultSession.once('will-download', (_event, item) =>
+      item.setSavePath(savePath))
+  }, file)
+
+  await rightClick(page, 'Third')
+  await menuItem(page, 'Add to playlist').click()
+  await menuItem(page, 'New playlist…').click()
+  await page.locator('dialog[open] input').fill('Mix')
+  await page.keyboard.press('Enter')
+
+  if (!await page.locator('.app-shell[data-sidebar-open]').count())
+    await page.locator('.menu-toggle').click()
+
+  const playlists = page.locator('.library-sidebar').getByText('Mix', { exact: true })
+  await playlists.click({ button: 'right' })
+  await menuItem(page, 'Export…').click()
+  await expect.poll(async () =>
+    await readFile(file, 'utf8').catch(() =>
+      '')).toMatch(/^#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:\d+,.+ - Third\n.+\.\w+\n$/)
+
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import playlist…' }).click()
+  await (await chooser).setFiles(file)
+  await expect(playlists).toHaveCount(2)
+  await expect(page.locator('.track-row')).toHaveCount(1)
+})
+
 test.describe('tags', () => {
   test('are edited in the library, and in the file when asked', async ({ running: { page }, sandbox }) => {
     const file   = path.join(sandbox.music, 'Loud/01 First.wav')

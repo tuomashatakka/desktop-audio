@@ -14,7 +14,7 @@ export * from './useAppearance'
 
 export * from './useLyricsScroll'
 
-export * from './useFolderDrop'
+export * from './useFileDrop'
 
 export * from './useAutoNowPlaying'
 

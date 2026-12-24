@@ -371,6 +371,10 @@ may be filed into arbitrarily nested `PlaylistFolder`s.
 Every change is a function from one store to the next (`services/playlists.ts`).
 Deleting offers an undo, which puts back only what was deleted.
 
+They leave and arrive as `.m3u8` (`services/m3u.ts`). An imported entry is matched by
+how much of the end of its path agrees with a track's, so a list survives the music
+having moved, or having come from another machine.
+
 ---
 
 ## The Library Database
