@@ -366,10 +366,6 @@ function TagEditorForm ({ edited, onClose }: TagEditorFormProps) {
           onChange={ setField } />)
 
   return <article className='tag-editor-view'>
-    <header className='tag-editor-header'>
-      <h2>{isBatch ? `Edit ${tracks.length} tracks` : 'Edit Tags'}</h2>
-    </header>
-
     <form onSubmit={ handleSubmit }>
       <div className='editor-layout'>
         <ArtworkField

@@ -146,15 +146,83 @@
     color: var(--text-muted);
   }
 
+  /* What a select drops down is a menu like any other. */
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    align-items: center;
+    cursor:      pointer;
+
+    &::picker-icon {
+      content:      '';
+      inline-size:  0.4em;
+      block-size:   0.4em;
+      margin:       0 var(--sp-1) 0.2em auto;
+      border:       solid var(--text-muted);
+      border-width: 0 1px 1px 0;
+      rotate:       45deg;
+    }
+  }
+
+  ::picker(select) {
+    max-block-size: 60vb;
+    margin-block:   var(--sp-1);
+    padding:        var(--sp-1) 0;
+    border:         1px solid var(--border);
+    border-radius:  var(--radius-lg);
+    color:          var(--text);
+    background:     var(--bg-raised);
+    box-shadow:     var(--shadow-lg);
+  }
+
+  option {
+    padding:   var(--sp-2) var(--sp-3);
+    color:     var(--text-dim);
+    font-size: var(--text-sm);
+    cursor:    pointer;
+
+    &:is(:hover, :focus-visible) {
+      color:      var(--text);
+      background: var(--bg-hover);
+      outline:    0;
+    }
+
+    &:checked {
+      color: var(--accent);
+    }
+
+    &::checkmark {
+      display: none;
+    }
+  }
+
+  optgroup {
+    color:     var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
   .field {
     display: block;
 
-    > span:first-child {
+    > .segmented {
+      inline-size: fit-content;
+    }
+
+    > .section-description {
+      margin-block: var(--sp-2);
+    }
+
+    > span:first-child,
+    > legend {
       display:          block;
-      margin-block-end: var(--sp-1);
-      color:            var(--text-dim);
-      font-size:        var(--text-sm);
+      margin-block-end: var(--sp-2);
+      color:            var(--text-muted);
+      font-size:        var(--text-xs);
       font-weight:      var(--font-medium);
+      text-transform:   uppercase;
     }
 
     &.error {
@@ -372,6 +440,9 @@
    * because that is where its trigger, the player bar, is.
    */
   .overlay-dialog {
+    /* The window's own, as it is where nothing lies on top of it. */
+    --surface-fill: var(--bg);
+
     max-inline-size: none;
     max-block-size:  none;
     margin:          auto;
@@ -394,7 +465,7 @@
     &[data-variant='sheet'] {
       inline-size:    min(calc(100vi - var(--sp-8)), 880px);
       max-block-size: var(--sheet-max-h);
-      overflow:       auto;
+      overflow:       hidden;
       translate:      0 calc(-1 * var(--shift-md));
       scale:          0.97;
       container-type: inline-size;
@@ -414,6 +485,11 @@
       translate:                  0 0;
       scale:                      1;
       transition-timing-function: var(--ease-emphasis);
+
+      &:has(> .overlay-bar) {
+        display:        flex;
+        flex-direction: column;
+      }
 
       &[data-variant='panel'] {
         @starting-style {
@@ -469,44 +545,49 @@
     }
   }
 
-  /* Floats over the overlay's own content, and stays put while that scrolls:
-     sticky, and giving back the height it would otherwise push the content by. */
-  .overlay-close {
-    position:          sticky;
-    z-index:           var(--z-sticky);
-    inset-block-start: var(--sp-3);
-    display:           grid;
-    margin:            var(--sp-3) var(--sp-3) calc(-1 * (var(--hit-target) + var(--sp-3))) auto;
-    color:             var(--text-muted);
-    background:        transparent;
-    border-color:      transparent;
+  /* A title bar like the window's, with a name set like that of the library. */
+  .overlay-bar {
+    display:          flex;
+    flex:             0 0 var(--titlebar-h);
+    align-items:      center;
+    justify-content:  space-between;
+    padding-inline:   var(--sp-4) var(--sp-1);
+    border-block-end: 1px solid var(--border);
+    background:       var(--bg-raised);
 
-    &:hover {
-      color:      var(--text);
-      background: var(--bg-hover);
+    h1 {
+      overflow:       hidden;
+      font-size:      0.8rem;
+      font-weight:    var(--font-semibold);
+      letter-spacing: 0.04em;
+      text-overflow:  ellipsis;
+      text-transform: uppercase;
+      white-space:    nowrap;
+    }
+
+    .button {
+      color: var(--text-muted);
+
+      &:hover {
+        color: var(--text);
+      }
+    }
+  }
+
+  .overlay-body {
+    flex:                1 1 auto;
+    min-block-size:      0;
+    overflow:            hidden auto;
+    overscroll-behavior: contain;
+
+    [data-variant='panel'] > & {
+      padding: var(--sp-4);
     }
   }
 
   /* The now-playing overlay paints its own background, edge to edge. */
   .player-overlay {
     background: var(--bg);
-  }
-
-  .dialog-header {
-    display:               grid;
-    grid-template-columns: 1fr auto;
-    align-items:           center;
-    padding:               var(--sp-3) var(--sp-4);
-    border-block-end:      1px solid var(--border);
-
-    h2 {
-      font-size:   var(--text-base);
-      font-weight: var(--font-semibold);
-    }
-  }
-
-  .dialog-body {
-    padding: var(--sp-4);
   }
 
   .prompt-form {
@@ -594,16 +675,24 @@
    * hide for the column that was right-clicked and a reset.
    */
   .config-menu {
-    display: grid;
-    gap:     var(--sp-1);
-    padding: var(--sp-2);
-    border:  0;
+    display:           grid;
+    gap:               1px;
+    padding-block-end: var(--sp-1);
 
+    /* It lies on the edge of the box, and not in what that has for padding. */
     legend {
-      padding-inline: var(--sp-1);
+      padding:        var(--sp-3) var(--sp-3) var(--sp-1);
       color:          var(--text-muted);
       font-size:      var(--text-xs);
+      font-weight:    var(--font-medium);
       text-transform: uppercase;
+    }
+
+    .button {
+      padding:       var(--sp-1) var(--sp-3);
+      border-radius: 0;
+      color:         var(--text-dim);
+      place-items:   center start;
     }
 
     label {
@@ -611,8 +700,7 @@
       grid-template-columns: auto minmax(0, 1fr);
       align-items:           center;
       gap:                   var(--sp-2);
-      padding:               var(--sp-1) var(--sp-2);
-      border-radius:         var(--radius-sm);
+      padding:               var(--sp-1) var(--sp-3);
       color:                 var(--text-dim);
       font-size:             var(--text-sm);
       cursor:                pointer;
@@ -2040,23 +2128,23 @@
    * horizontal squash would thin the curve and fatten the grid.
    */
   .eq-curve {
-    position:         relative;
-    inline-size:      100%;
-    aspect-ratio:     1000 / 260;
-    border-block-end: 1px solid var(--border);
-    cursor:           crosshair;
+    position:          relative;
+    inline-size:       100%;
+    padding-block-end: var(--sp-6);
+    cursor:            crosshair;
 
     /* Drawing on the curve is a drag; the panel must not scroll out from under it. */
     touch-action: none;
 
     > svg {
-      display:     block;
-      inline-size: 100%;
-      block-size:  100%;
+      display:      block;
+      inline-size:  100%;
+      aspect-ratio: 1000 / 260;
+      border:       1px solid var(--border);
     }
 
     /* The sliders are clipped, so the curve has to carry their focus ring. */
-    &:has(input:focus-visible) {
+    &:has(input:focus-visible) > svg {
       box-shadow: var(--focus-ring);
     }
 
@@ -2068,8 +2156,10 @@
 
   /* What the chain is putting out right now — filled, so it reads as ground. */
   .eq-spectrum {
-    fill:   color-mix(in srgb, var(--accent) 20%, transparent);
-    stroke: none;
+    fill:          color-mix(in srgb, var(--accent) 16%, transparent);
+    stroke:        color-mix(in srgb, var(--accent) 35%, transparent);
+    stroke-width:  1;
+    vector-effect: non-scaling-stroke;
   }
 
   .eq-line {
@@ -2081,72 +2171,114 @@
     vector-effect:   non-scaling-stroke;
   }
 
-  /* Unity, and the decade marks. Both are reference, not data — so they are
-     drawn alike, and the decades sit back a little further. */
-  .eq-zero,
+  /* Reference, not data. The lines that have a name are the ones to go by. */
   .eq-grid {
     stroke:        var(--border);
     stroke-width:  1;
+    opacity:       0.45;
     vector-effect: non-scaling-stroke;
+
+    &[data-named] {
+      stroke:  var(--border-hover);
+      opacity: 0.7;
+    }
   }
 
-  .eq-grid {
-    opacity: 0.6;
+  /* Both of these lie over the drawing, and end where it does. */
+  .eq-scales,
+  .eq-bands {
+    position:       absolute;
+    inset:          0 0 var(--sp-6);
+    pointer-events: none;
+
+    /* Placed on the axes of the curve, which `EqCurve` works out once for both. */
+    > * {
+      position:           absolute;
+      inset-block-start:  calc(var(--level) * 100%);
+      inset-inline-start: calc(var(--at) * 100%);
+    }
+  }
+
+  .eq-scales > small {
+    color:                var(--text-muted);
+    font-family:          var(--font-mono);
+    font-size:            var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    line-height:          1;
+
+    &.hz {
+      margin-block-start: var(--sp-2);
+      translate:          -50% 0;
+    }
+
+    &.db {
+      margin-inline-start: var(--sp-1);
+      translate:           0 calc(-100% - 2px);
+    }
   }
 
   /*
-   * The band ruler, and the sixteen real controls inside it.
+   * The sixteen real controls, each a handle on the curve.
    *
-   * The whole list used to be clipped, which hid the band frequencies along with
-   * the sliders — so the curve was a picture with three unlabelled decade lines
-   * on it. The clipping moved down to the `input`s, the only part that has to be
-   * invisible: they keep their place in the tab order and their names in the
-   * accessibility tree, and the curve redraws as they move.
-   *
-   * Each item sits at its own band centre on the same log axis the curve uses
-   * (`--at`, computed once in `EqCurve`), so a name lines up with the bump it
-   * belongs to.
+   * Only the `input`s are clipped: they keep their place in the tab order and their
+   * names in the accessibility tree, and the curve redraws as they move. The handles
+   * are a readout, never a target — the drawing underneath is what the pointer is
+   * talking to.
    */
-  .eq-bands {
-    position:   absolute;
-    inset:      auto 0 0;
-    margin:     0;
-    padding:    0;
-    list-style: none;
-    opacity:    0;
+  .eq-bands > li {
+    inline-size: 0;
+    block-size:  0;
 
-    /* The ruler is a readout, never a target — the curve underneath is what the
-       pointer is talking to. */
-    pointer-events: none;
-    transition:     opacity var(--duration-fast) var(--ease);
+    &::before {
+      content:       '';
+      position:      absolute;
+      inline-size:   7px;
+      block-size:    7px;
+      border-radius: 50%;
+      background:    var(--accent);
+      translate:     -50% -50%;
+      scale:         0;
+      transition:    scale var(--duration-fast) var(--ease-emphasis);
+    }
 
-    .eq-curve:is(:hover, :focus-within) & {
+    .eq-curve:is(:hover, :focus-within) &::before {
+      scale: 1;
+    }
+
+    /* The one that is picked stays: it is what the next drag, arrow key or right-click
+       acts on, where the one that is hovered is only passed by. */
+    &[data-focus]::before {
+      scale:      1.4;
+      box-shadow: 0 0 0 3px var(--accent-muted);
+    }
+
+    /* Its name goes to the side of the line there is room on, and past neither edge. */
+    label {
+      position:             absolute;
+      display:              flex;
+      gap:                  var(--sp-2);
+      padding:              var(--sp-1) var(--sp-2);
+      border:               1px solid var(--border);
+      border-radius:        var(--radius);
+      background:           var(--bg-raised);
+      font-family:          var(--font-mono);
+      font-size:            var(--text-xs);
+      font-variant-numeric: tabular-nums;
+      line-height:          1;
+      white-space:          nowrap;
+      opacity:              0;
+      translate:            calc(var(--at) * -100%) calc(-100% - var(--sp-3));
+      transition:           opacity var(--duration-fast) var(--ease);
+    }
+
+    &[data-below] label {
+      translate: calc(var(--at) * -100%) var(--sp-3);
+    }
+
+    /* One at a time: the one that is pointed at, or else the one that is picked. */
+    &[data-hover] label,
+    .eq-bands:not(:has([data-hover])) > &[data-focus] label {
       opacity: 1;
-    }
-
-    /* The focused band stays legible with the pointer away: it is the band the
-       next drag, arrow key or right-click acts on, so it has to be readable
-       while you decide. Its siblings are still only up on hover. */
-    &:has(> li[data-focus]) {
-      opacity: 1;
-    }
-
-    &:not(:hover) > li:not([data-focus]) {
-      opacity: 0;
-    }
-
-    > li {
-      position:           absolute;
-      inset-block-end:    var(--sp-1);
-      inset-inline-start: calc(var(--at) * 100%);
-      translate:          -50% 0;
-
-      /* Sixteen names across a column this narrow touch, so every other one
-         takes a second row. Staggering beats dropping half of them: the ruler is
-         only up while the pointer is on the curve. */
-      &:nth-child(even) {
-        inset-block-end: calc(var(--sp-1) + 1.3em);
-      }
     }
 
     input {
@@ -2159,42 +2291,11 @@
   }
 
   .eq-band-hz {
-    color:                var(--text-muted);
-    font-family:          var(--font-mono);
-    font-size:            var(--text-xs);
-    font-variant-numeric: tabular-nums;
-    line-height:          1;
-    white-space:          nowrap;
-    transition:           color var(--duration-fast) var(--ease);
+    color: var(--accent);
   }
 
-  /* Only the band under the pointer, or the one being worked on, says what it
-     is set to. */
   .eq-band-gain {
-    display: none;
-  }
-
-  .eq-bands > li:is([data-hover], [data-focus]) {
-    .eq-band-hz {
-      color: var(--accent);
-    }
-
-    .eq-band-gain {
-      display:              block;
-      color:                var(--text);
-      font-family:          var(--font-mono);
-      font-size:            var(--text-xs);
-      font-variant-numeric: tabular-nums;
-      line-height:          1;
-      white-space:          nowrap;
-    }
-  }
-
-  /* Marked, not just tinted: `data-focus` is a selection that persists, where
-     `data-hover` is a pointer passing through. */
-  .eq-bands > li[data-focus] .eq-band-hz {
-    color:       var(--accent);
-    font-weight: var(--font-semibold);
+    font-weight: inherit;
   }
 
   .dsp-module {
@@ -2261,24 +2362,18 @@
     input {
       inline-size:   var(--sp-8);
       block-size:    var(--sp-4);
-      border:        1px solid var(--border);
       border-radius: var(--radius-full);
-      appearance:    none;
-      background:    var(--bg-input);
-      cursor:        pointer;
-      transition:
-        background var(--duration-fast) var(--ease),
-        border-color var(--duration-fast) var(--ease);
+      place-items:   center start;
     }
 
     input::after {
-      display:       block;
       inline-size:   var(--sp-3);
       block-size:    var(--sp-3);
       margin:        1px;
       border-radius: 50%;
+      clip-path:     none;
       background:    var(--text-muted);
-      content:       '';
+      scale:         1;
       transition:
         translate var(--duration-fast) var(--ease-emphasis),
         background var(--duration-fast) var(--ease);

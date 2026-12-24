@@ -56,10 +56,10 @@
  * setting `--surface-shadow` is read at use time and always wins.
  */
 :where(.surface, .overlay-dialog, .popover-panel, .notice) {
-  background:    var(--bg-raised);
-  border:        1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow:    var(--surface-shadow, var(--shadow-card));
+  background-color: var(--surface-fill, var(--bg-raised));
+  border:           1px solid var(--border);
+  border-radius:    var(--radius-lg);
+  box-shadow:       var(--surface-shadow, var(--shadow-card));
 }
 
 

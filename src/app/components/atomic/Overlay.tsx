@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton } from './IconButton'
@@ -15,13 +15,14 @@ interface OverlayProps {
   readonly open:    boolean
   readonly onClose: () => void
 
-  /** Accessible name. Omit only when the content supplies `aria-labelledby`. */
-  readonly label?:       string
-  readonly labelledBy?:  string
-  readonly variant?:     OverlayVariant
-  readonly closeButton?: boolean
-  readonly className?:   string
-  readonly children:     ReactNode
+  /** Names it in a bar along the top, with a close button; what is below that scrolls. */
+  readonly title?: string
+
+  /** Names it to assistive technology, where the content has a bar of its own, or none. */
+  readonly label?:     string
+  readonly variant?:   OverlayVariant
+  readonly className?: string
+  readonly children:   ReactNode
 }
 
 /**
@@ -44,9 +45,10 @@ interface OverlayProps {
  * flip to `false` and the element still paints for one transition.
  */
 export function Overlay ({
-  open, onClose, label, labelledBy, variant = 'panel', closeButton = false, className = '', children,
+  open, onClose, title, label, variant = 'panel', className = '', children,
 }: OverlayProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleId   = useId()
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Calls `showModal()`/`close()` on the native `<dialog>`. The top layer, the focus trap and `::backdrop` exist only when the element method is called; the `open` attribute gives a non-modal dialog instead.
   useEffect(() => {
@@ -68,8 +70,8 @@ export function Overlay ({
     <dialog
       ref={ dialogRef }
       className={ `overlay-dialog ${className}`.trim() }
-      aria-label={ labelledBy ? undefined : label }
-      aria-labelledby={ labelledBy }
+      aria-label={ label }
+      aria-labelledby={ title === undefined ? undefined : titleId }
       data-variant={ variant }
       closedby='any'
       onClose={ event => {
@@ -77,13 +79,20 @@ export function Overlay ({
         if (open && event.target === event.currentTarget)
           onClose()
       } }>
-      {closeButton &&
-        <IconButton className='overlay-close' type='button' label='Close' onClick={ onClose }>
-          <Icon name='close' />
-        </IconButton>
-      }
+      {title === undefined
+        ? children
+        : <>
+          <header className='overlay-bar'>
+            <h1 id={ titleId }>{title}</h1>
 
-      {children}
+            <IconButton type='button' label='Close' onClick={ onClose }>
+              <Icon name='close' />
+            </IconButton>
+          </header>
+
+          <div className='overlay-body'>{children}</div>
+        </>
+      }
     </dialog>,
     document.body
   )

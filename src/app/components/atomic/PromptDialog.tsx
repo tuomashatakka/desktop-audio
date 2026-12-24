@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Dialog } from './Dialog'
 import { Input } from './Input'
 import { Button } from './Button'
+import { Overlay } from './Overlay'
 
 
 interface PromptDialogProps {
@@ -31,7 +31,7 @@ export function PromptDialog ({ open, title, placeholder, onConfirm, onClose }: 
     onClose()
   }
 
-  return <Dialog open={ open } title={ title } onClose={ handleClose }>
+  return <Overlay open={ open } title={ title } onClose={ handleClose }>
     <form className='prompt-form' method='dialog' onSubmit={ handleSubmit }>
       <Input
         data-autofocus
@@ -46,5 +46,5 @@ export function PromptDialog ({ open, title, placeholder, onConfirm, onClose }: 
         <Button variant='primary' type='submit' disabled={ !value.trim() }>OK</Button>
       </div>
     </form>
-  </Dialog>
+  </Overlay>
 }

@@ -15,7 +15,7 @@ import {
 import type { Bounds } from '../services/settings'
 import type { CustomTheme } from '../utils/theme'
 import { formatShortcut, shortcutFromEvent } from '../../keybindings'
-import { Button, Icon } from '../components/atomic'
+import { Button, Icon, SegmentedControl } from '../components/atomic'
 
 
 const THEME_COLORS = [
@@ -150,24 +150,14 @@ function SelectField<T extends string> ({ label, value, choices, onChange }: Cho
   </label>
 }
 
-function RadioField<T extends string> ({ label, value, choices, onChange }: ChoiceProps<T>) {
-  return <fieldset className='field settings-radio-group'>
-    <legend>{label}</legend>
+function ChoiceField<T extends string> ({ label, value, choices, onChange }: ChoiceProps<T>) {
+  const options = entriesOf(choices).map(([ choice, name ]) =>
+    ({ value: choice, label: name }))
 
-    {entriesOf(choices).map(([ choice, name ]) =>
-      <label key={ choice } className='radio-option'>
-        <input
-          type='radio'
-          name={ label }
-          value={ choice }
-          checked={ value === choice }
-          onChange={ () =>
-            onChange(choice) } />
-
-        <span>{name}</span>
-      </label>
-    )}
-  </fieldset>
+  return <div className='field'>
+    <span aria-hidden>{label}</span>
+    <SegmentedControl legend={ label } value={ value } options={ options } onChange={ onChange } />
+  </div>
 }
 
 function ColorField ({ label, value, disabled, onChange }: ColorFieldProps) {
@@ -399,8 +389,8 @@ function AppearanceSettings () {
       { ...FONT_SCALE_BOUNDS }
       onChange={ setFontScale } />
 
-    <RadioField label='Monospace Font' value={ monoFont } choices={ MONO_FONT_LABELS } onChange={ setMonoFont } />
-    <RadioField label='Accent Source' value={ accentSource } choices={ ACCENT_SOURCE_LABELS } onChange={ setAccentSource } />
+    <ChoiceField label='Monospace Font' value={ monoFont } choices={ MONO_FONT_LABELS } onChange={ setMonoFont } />
+    <ChoiceField label='Accent Source' value={ accentSource } choices={ ACCENT_SOURCE_LABELS } onChange={ setAccentSource } />
 
     {/* Two swatches, not one: an accent tuned for a near-black surface
           rarely holds up on a light one, and vice versa. */}
@@ -437,8 +427,8 @@ function AppearanceSettings () {
       { ...AMBIENT_BOUNDS }
       onChange={ setAmbientStrength } />
 
-    <RadioField label='Interface Spacing' value={ uiDensity } choices={ UI_DENSITY_LABELS } onChange={ setUiDensity } />
-    <RadioField label='Corner Style' value={ cornerStyle } choices={ CORNER_STYLE_LABELS } onChange={ setCornerStyle } />
+    <ChoiceField label='Interface Spacing' value={ uiDensity } choices={ UI_DENSITY_LABELS } onChange={ setUiDensity } />
+    <ChoiceField label='Corner Style' value={ cornerStyle } choices={ CORNER_STYLE_LABELS } onChange={ setCornerStyle } />
 
     {setOnTop &&
       <CheckboxField

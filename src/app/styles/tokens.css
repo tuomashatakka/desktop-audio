@@ -343,7 +343,9 @@
   }
 
   /* Who reads the art palette, none of which inherits; see `@property` above. */
-  body::before {
+  body::before,
+  .overlay-dialog,
+  .popover-panel {
     --art-vibrant: inherit;
     --art-muted:   inherit;
     --art-dark:    inherit;

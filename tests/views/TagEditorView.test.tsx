@@ -98,7 +98,6 @@ describe('editing a track there is not', () => {
 describe('editing several at once', () => {
   it('shows what they share, and says where they differ', async () => {
     await openEditor([ ONE, TWO ])
-    expect(screen.getByRole('heading', { name: 'Edit 2 tracks' })).toBeInTheDocument()
     expect(field('Album')).toHaveValue('Same')
     expect(field('Artist')).toHaveValue('')
     expect(field('Artist')).toHaveAttribute('placeholder', 'Multiple values')

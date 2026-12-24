@@ -25,12 +25,11 @@ import { TagEditorView } from '../views/TagEditorView'
 
 /** See module docstring. */
 export function OverlayHost () {
-  const { overlay, closeOverlay } = useUI()
+  const { overlay, closeOverlay, editingTrackIds } = useUI()
 
   return <>
-    {/* No `closeButton` here, unlike the two sheets below: the player carries
-        its own, grouped with the mode buttons in `.player-actions`. Passing it
-        here as well is what rendered two. */}
+    {/* No `title` here, unlike the sheets below: that comes with a close button, and the
+        player carries its own, grouped with the mode buttons in `.player-actions`. */}
     <Overlay
       className='player-overlay'
       open={ overlay === 'player' }
@@ -42,27 +41,24 @@ export function OverlayHost () {
 
     <Overlay
       open={ overlay === 'dsp' }
-      label='Audio processing'
+      title='Audio processing'
       variant='sheet'
-      closeButton
       onClose={ closeOverlay }>
       {overlay === 'dsp' && <DspView />}
     </Overlay>
 
     <Overlay
       open={ overlay === 'settings' }
-      label='Settings'
+      title='Settings'
       variant='sheet'
-      closeButton
       onClose={ closeOverlay }>
       {overlay === 'settings' && <SettingsView />}
     </Overlay>
 
     <Overlay
       open={ overlay === 'tag-editor' }
-      label='Edit tags'
+      title={ editingTrackIds.length > 1 ? `Edit ${editingTrackIds.length} tracks` : 'Edit tags' }
       variant='sheet'
-      closeButton
       onClose={ closeOverlay }>
       {overlay === 'tag-editor' && <TagEditorView />}
     </Overlay>

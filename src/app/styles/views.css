@@ -848,14 +848,10 @@
 .settings-view {
   display:               grid;
   grid-template-columns: var(--settings-nav-w) minmax(0, 1fr);
-  gap:                   var(--sp-6);
-  inline-size:           min(100%, 960px);
-  margin-inline:         auto;
-  padding:               var(--sp-6) var(--sp-8);
 
   /* As tall whatever is in it: a sheet that shrinks around a short section takes the
      menu away from under the pointer. Less its two borders, or it would scroll. */
-  min-block-size: calc(var(--sheet-max-h) - 2px);
+  min-block-size: calc(var(--sheet-max-h) - var(--titlebar-h) - 2px);
 
   /* The section the address names, or the first when it names none. */
   &:not(:has(.settings-pane > section:target)) a[href='#settings-library'],
@@ -865,34 +861,33 @@
   &:has([id='settings-analysis']:target) a[href='#settings-analysis'],
   &:has([id='settings-hotkeys']:target) a[href='#settings-hotkeys'],
   &:has([id='settings-about']:target) a[href='#settings-about'] {
-    color:       var(--text);
-    background:  var(--bg-raised);
-    font-weight: var(--font-medium);
+    color:      var(--accent);
+    background: var(--accent-muted);
   }
 }
 
 
+/* The sidebar of this window: what is in it looks like what is in that one. */
 .settings-nav {
-  position:          sticky;
-  inset-block-start: var(--sp-4);
-  align-self:        start;
+  border-inline-end: 1px solid var(--border);
 
   ul {
-    display: grid;
-    gap:     var(--sp-1);
+    position:          sticky;
+    inset-block-start: 0;
+    padding-block:     var(--sp-2);
   }
 
   a {
     display:   block;
-    padding:   var(--sp-2) var(--sp-3);
-    color:     var(--text-muted);
+    padding:   var(--sp-2) var(--sp-4);
+    color:     var(--text-dim);
     font-size: var(--text-sm);
     transition:
       color var(--duration-fast) var(--ease),
       background-color var(--duration-fast) var(--ease);
 
     &:hover {
-      color:      var(--text-dim);
+      color:      var(--text);
       background: var(--bg-hover);
     }
   }
@@ -903,10 +898,8 @@
   min-inline-size: 0;
 
   > section {
-    display:       none;
-    padding:       var(--sp-6);
-    border-radius: var(--radius-lg);
-    background:    var(--bg-raised);
+    display: none;
+    padding: var(--sp-4) var(--sp-6) var(--sp-8);
 
     /* Going to one shows it, menu and all, from the top. */
     scroll-margin-block-start: 100vb;
@@ -923,18 +916,16 @@
   }
 
   > section > h2 {
-    margin-block-end:  var(--sp-4);
-    padding-block-end: var(--sp-3);
-    border-block-end:  1px solid var(--border);
+    margin-block-end: var(--sp-4);
+    font-size:        var(--text-lg);
+    font-weight:      var(--font-semibold);
   }
 
-  > section > .field + .field {
-    margin-block-start: var(--sp-4);
+  > section > .field {
+    margin-block-start: var(--sp-6);
   }
 
-  > section > .settings-radio-group + .settings-radio-group,
-  > section > .settings-radio-group + .field,
-  > section > .field + .settings-radio-group {
+  > section > .checkbox-field + .checkbox-field {
     margin-block-start: var(--sp-4);
   }
 
@@ -1063,68 +1054,27 @@
 }
 
 
-.settings-radio-group {
-  border: 0;
-
-  legend {
-    color:            var(--text-dim);
-    font-size:        var(--text-sm);
-    font-weight:      var(--font-medium);
-    margin-block-end: var(--sp-2);
-  }
-}
-
-
 /* Thirteen checkboxes read as a wall in one column; the grid keeps the set
    scannable without needing its own scroll area. */
 .settings-columns {
-  border: 0;
+  display:               grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap:                   var(--sp-2) var(--sp-3);
 
-  legend {
-    color:            var(--text-dim);
-    font-size:        var(--text-sm);
-    font-weight:      var(--font-medium);
-    margin-block-end: var(--sp-2);
-  }
-
-  .section-description {
-    margin-block-end: var(--sp-2);
-  }
-
-  .checkbox-field {
-    display:               grid;
-    grid-template-columns: auto 1fr;
-    gap:                   var(--sp-2);
-    align-items:           center;
+  > .section-description {
+    grid-column: 1 / -1;
+    margin:      0;
   }
 
   > .button {
+    grid-column:        1;
     margin-block-start: var(--sp-2);
     justify-self:       start;
   }
 }
 
 
-.radio-option {
-  display:     flex;
-  align-items: center;
-  gap:         var(--sp-2);
-  padding:     var(--sp-1) 0;
-  color:       var(--text-dim);
-  font-size:   var(--text-sm);
-  cursor:      pointer;
-}
-
-
 .accent-picker {
-  border: 0;
-
-  legend {
-    color:       var(--text-dim);
-    font-size:   var(--text-sm);
-    font-weight: var(--font-medium);
-  }
-
   .color-field {
     margin-block-start: var(--sp-2);
   }
@@ -1145,8 +1095,11 @@
   align-items:           center;
   gap:                   var(--sp-2);
 
-  input {
-    inline-size: auto;
+  > span {
+    margin:         0;
+    color:          var(--text);
+    font-size:      var(--text-sm);
+    text-transform: none;
   }
 
   > span > small {
@@ -1269,14 +1222,6 @@
     place-items:    center;
     color:          var(--text-muted);
   }
-}
-
-
-.tag-editor-header {
-  display:          flex;
-  align-items:      center;
-  justify-content:  space-between;
-  margin-block-end: var(--sp-6);
 }
 
 
@@ -1460,24 +1405,9 @@
 .dsp-view {
   display: grid;
   gap:     var(--sp-6);
-  padding: var(--sp-6);
+  padding: var(--sp-4) var(--sp-6) var(--sp-6);
 
-  > header {
-    display: grid;
-    gap:     var(--sp-2);
-
-    h1 {
-      color:       var(--text);
-      font-family: var(--font-display);
-      font-size:   var(--text-2xl);
-      font-weight: var(--font-semibold);
-    }
-
-    p {
-      max-inline-size: 60ch;
-      color:           var(--text-muted);
-      font-size:       var(--text-sm);
-      line-height:     1.6;
-    }
+  > .section-description {
+    max-inline-size: 70ch;
   }
 }

@@ -480,6 +480,40 @@ body[data-art-tick='b'] .app-root::before {
 }
 
 
+/*
+ * What opens over the window has the same colours in it, painted anew: it is in the top
+ * layer, above the mesh. Mixed in there, as a blend would be with what is behind it.
+ */
+body::before,
+.overlay-dialog:not([data-variant='full']),
+.popover-panel {
+  --mesh-a1: calc(var(--ambient-a1) * var(--mesh-strength, 1));
+  --mesh-a2: calc(var(--ambient-a2) * var(--mesh-strength, 1));
+  --mesh-a3: calc(var(--ambient-a3) * var(--mesh-strength, 1));
+
+  background-image:
+    radial-gradient(48% 46% at 24% 26%,
+      color-mix(in srgb, var(--art-vibrant) var(--mesh-a2), transparent), transparent 70%),
+    radial-gradient(44% 48% at 76% 30%,
+      color-mix(in srgb, var(--art-muted) var(--mesh-a3), transparent), transparent 72%),
+    radial-gradient(58% 52% at 64% 84%,
+      color-mix(in srgb, var(--art-light) var(--mesh-a3), transparent), transparent 76%),
+    radial-gradient(66% 58% at 14% 88%,
+      color-mix(in srgb, var(--art-dark) var(--mesh-a1), transparent), transparent 78%);
+}
+
+
+.overlay-dialog {
+  --mesh-strength: var(--ambient-strength);
+}
+
+
+/* Squeezed into a menu the washes are blots, so there is only a hint of them. */
+.popover-panel {
+  --mesh-strength: calc(var(--ambient-strength) * 0.4);
+}
+
+
 body::before {
   content:  '';
   position: fixed;
@@ -498,15 +532,6 @@ body::before {
   will-change:    transform;
   z-index:        var(--z-ambient);
   pointer-events: none;
-  background:
-    radial-gradient(48% 46% at 24% 26%,
-      color-mix(in srgb, var(--art-vibrant) var(--ambient-a2), transparent), transparent 70%),
-    radial-gradient(44% 48% at 76% 30%,
-      color-mix(in srgb, var(--art-muted) var(--ambient-a3), transparent), transparent 72%),
-    radial-gradient(58% 52% at 64% 84%,
-      color-mix(in srgb, var(--art-light) var(--ambient-a3), transparent), transparent 76%),
-    radial-gradient(66% 58% at 14% 88%,
-      color-mix(in srgb, var(--art-dark) var(--ambient-a1), transparent), transparent 78%);
   mix-blend-mode: var(--ambient-blend);
   opacity:        var(--ambient-strength);
 

@@ -4,7 +4,7 @@ import { OverlayHost } from '../../src/app/layout/OverlayHost'
 
 
 const mocks = vi.hoisted(() => ({
-  ui: { overlay: null as string | null, closeOverlay: vi.fn() },
+  ui: { overlay: null as string | null, editingTrackIds: [] as readonly string[], closeOverlay: vi.fn() },
 }))
 
 interface PlayerProps {
@@ -84,15 +84,23 @@ describe('OverlayHost', () => {
   })
 
   // The player owns its close button, grouped with the mode buttons in
-  // `.player-actions`. Passing `closeButton` here as well rendered two.
+  // `.player-actions`. The bar of a sheet here as well rendered two.
   it('leaves the player overlay without a close button of its own', () => {
     mocks.ui.overlay = 'player'
     render(
       <OverlayHost />
     )
 
-    expect(document.querySelectorAll('.player-overlay .overlay-close')).toHaveLength(0)
+    expect(document.querySelectorAll('.player-overlay .overlay-bar')).toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+  })
+
+  it.each([[ 1, 'Edit tags' ], [ 3, 'Edit 3 tracks' ]])('says how many tracks are edited: %d', (count, title) => {
+    Object.assign(mocks.ui, { overlay: 'tag-editor', editingTrackIds: Array.from({ length: count }, String) })
+    render(
+      <OverlayHost />
+    )
+    expect(screen.getByRole('dialog', { name: title })).toHaveAttribute('open')
   })
 
   it('shows one sheet at a time', () => {

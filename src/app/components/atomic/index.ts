@@ -20,7 +20,6 @@ export { Knob, Fader } from './ParamControl'
 
 export { Overlay, type OverlayVariant } from './Overlay'
 
-export { Dialog } from './Dialog'
 
 export { PromptDialog } from './PromptDialog'
 

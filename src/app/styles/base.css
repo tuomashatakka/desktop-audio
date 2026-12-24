@@ -175,8 +175,53 @@
     outline-offset: 2px;
   }
 
-  :where(.track-scroll, .library-sidebar, .sidebar-scroll, .view-content) {
+  html {
     scrollbar-color: var(--bg-hover) transparent;
+  }
+
+  * {
     scrollbar-width: thin;
+  }
+
+  input:is([type='checkbox'], [type='radio']) {
+    display:       grid;
+    flex:          0 0 auto;
+    inline-size:   1rem;
+    block-size:    1rem;
+    margin:        0;
+    border:        1px solid var(--border-hover);
+    border-radius: var(--radius);
+    appearance:    none;
+    background:    var(--bg-input);
+    cursor:        pointer;
+    place-items:   center;
+    transition:
+      border-color var(--duration-fast) var(--ease),
+      background-color var(--duration-fast) var(--ease);
+
+    /* The tick is cut out of it, whatever colour that is. */
+    &::after {
+      content:     '';
+      inline-size: 0.625rem;
+      block-size:  0.625rem;
+      clip-path:   polygon(12% 48%, 0 62%, 38% 98%, 100% 20%, 86% 6%, 37% 70%);
+      background:  var(--accent-contrast);
+      scale:       0;
+      transition:  scale var(--duration-fast) var(--ease-emphasis);
+    }
+
+    &:checked {
+      border-color: var(--accent);
+      background:   var(--accent);
+    }
+
+    &:checked::after {
+      scale: 1;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor:  not-allowed;
+    }
   }
 }

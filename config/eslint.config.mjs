@@ -10,6 +10,7 @@ const cssSyntax = {
   properties: {
     // Electron's own, for what the window can be dragged by.
     '-webkit-app-region': 'drag | no-drag',
+    'appearance':         'none | auto | base-select | <compat-auto> | <compat-special>',
     'container-type':     'normal | [ [ size | inline-size ] || scroll-state ]',
   },
   features: { container: {

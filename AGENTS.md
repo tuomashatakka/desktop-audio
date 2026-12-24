@@ -175,6 +175,15 @@ The order is load-bearing, not cosmetic. Component defaults sit one layer
 without having to out-specify anything. Put a component's base rules in
 `layout.css` and that stops being true.
 
+### What Opens Over the Window Looks Like It
+
+A dialog is `Overlay` with a `title`, which gives it the window's own title bar; what is below
+that is `.overlay-body`, and the only thing to scroll. Its background is the window's, with the
+same ambient mesh painted into it (`layout.css`), for it is in the top layer and above the real
+one. Labels are set like the sidebar's headings, one out of a few is a `SegmentedControl`, and
+checkboxes, selects and what they drop down (`appearance: base-select`) are styled as elements:
+there is no control here the platform draws.
+
 ### Conventions
 
 Simple class names plus **native nesting**, never BEM: `.button { &.primary {} }`,
@@ -369,6 +378,14 @@ The sleep timer (`playback/sleep`) belongs to the engine as well: it is the one 
 when a track ends. It fades with a gain of its own (`Dimmer`), after the volume's. Taking a
 ramp away with `cancelScheduledValues` puts a gain back to where the ramp began, at once:
 always say with `setValueAtTime` where it is to be instead, or silence ends with a bang.
+
+### The Equaliser
+
+Filters in series add up: sixteen overlapping bands that were all set to +12 dB played +26. So
+`filterGainsFor` (`services/eqResponse`) solves for the gains that make their *sum* go where it
+was drawn, `dspChain` gives the filters those, and `EqCurve` draws what comes of them. Nothing
+may show or set a filter's gain as if it were the fader's. The bands are `services/eqBands`, the
+sheet they are drawn on `services/eqGraph` and `EqGrid`.
 
 ### Formats
 

@@ -16,16 +16,12 @@ import { DspPanel } from '../components/composite/DspPanel'
 
 
 export function DspView () {
-  return <article className='dsp-view' aria-labelledby='dsp-view-heading'>
-    <header>
-      <h1 id='dsp-view-heading'>Audio processing</h1>
-
-      <p>
-        A sixteen-band equaliser, a compressor and a limiter, in that order.
-        Bypassing a module sets neutral parameters rather than unplugging it,
-        so switching one off never clicks.
-      </p>
-    </header>
+  return <article className='dsp-view'>
+    <p className='section-description'>
+      A sixteen-band equaliser, a compressor and a limiter, in that order.
+      Bypassing a module sets neutral parameters rather than unplugging it,
+      so switching one off never clicks.
+    </p>
 
     <DspPanel />
   </article>
