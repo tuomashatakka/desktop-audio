@@ -1,144 +1,130 @@
-import { useEffect, useCallback, useMemo } from 'react'
+import { useEffect } from 'react'
 import { actionForEvent } from '../../keybindings'
 import type { KeybindingAction } from '../../keybindings'
-import { useAudio, useUI } from '../contexts'
-import { useHost } from '../data'
+import { useAudio, useSettings, useUI } from '../contexts'
+import { listen } from '../utils/events'
 import { useKeybindings } from './useKeybindings'
-import { listen, collectUnsubscribes } from '../utils/events'
+import { useLatestHandlers } from './useLatestHandlers'
 
 
 const EDITABLE_TARGETS = [
-  'input',
+  'input:not([type="range"], [type="checkbox"], [type="radio"])',
   'textarea',
   'select',
   '[contenteditable]:not([contenteditable="false"])',
 ].join(', ')
 
+/** Navigation and layout chords, which stay global even while typing. */
 const GLOBAL_EDITABLE_ACTIONS = new Set<KeybindingAction>([
   'open-settings',
   'open-library',
   'open-player',
   'toggle-sidebar',
+  'search',
 ])
+
+/** Holding one of these down is a way of asking for more of it. */
+const REPEATABLE_ACTIONS = new Set<KeybindingAction>([
+  'volume-up', 'volume-down', 'seek-forward', 'seek-backward',
+])
+
+const VOLUME_STEP = 0.05
+const SEEK_STEP_S = 10
 
 function isEditableTarget (target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(EDITABLE_TARGETS) !== null
 }
 
 /**
- * The track the keyboard is on.
- *
- * Read off the DOM because focus is the only place that answer lives: the
- * table's selection index counts rows in *sorted* order, which nothing outside
- * the table can resolve back to a track. The titlebar focus below is reached
- * the same way, for the same reason.
+ * The track the keyboard is on. Read off the DOM because focus is the only
+ * place that answer lives.
  */
 function focusedTrackId (): string | null {
   const row = document.activeElement?.closest('[data-track-id]')
   return row?.getAttribute('data-track-id') ?? null
 }
 
+/**
+ * Space presses a focused button — if the keyboard is how it was focused. A
+ * button left holding focus by a click is not one the user is aiming at, and
+ * Space there means play or pause like it does everywhere else.
+ */
 function isNativeActivationTarget (target: EventTarget | null): boolean {
   return target instanceof Element &&
-    target.closest('button, a[href], summary') !== null
+    target.closest(':is(button, a[href], summary, input:is([type="checkbox"], [type="radio"])):focus-visible') !== null
 }
 
-function shouldIgnoreEvent (
-  event: KeyboardEvent,
-  action: KeybindingAction | null
-): boolean {
+function shouldIgnoreEvent (event: KeyboardEvent, action: KeybindingAction): boolean {
   return event.defaultPrevented ||
     event.isComposing ||
-    event.repeat ||
-    isEditableTarget(event.target) &&
-      (!action || !GLOBAL_EDITABLE_ACTIONS.has(action))
+    event.repeat && !REPEATABLE_ACTIONS.has(action) ||
+    isEditableTarget(event.target) && !GLOBAL_EDITABLE_ACTIONS.has(action) ||
+    action === 'play-pause' && isNativeActivationTarget(event.target)
 }
 
-export function useKeyboardShortcuts () {
-  const { isPlaying, currentTrack, volume, pause, resume, setVolume, playNext, playPrevious } = useAudio()
-  const { openOverlay, closeOverlay, toggleSidebar, setEditingTrack }                         = useUI()
-  const { bindings }                                                                          = useKeybindings()
-  const host                                                                                  = useHost()
+function focusSearch (): void {
+  document.querySelector<HTMLInputElement>('.titlebar-search input')?.select()
+}
 
-  const actions = useMemo<Record<KeybindingAction, () => void>>(() =>
-    ({
-      'next-track':     playNext,
-      'previous-track': playPrevious,
-      'play-pause':     () => {
-        if (currentTrack)
-          void (isPlaying ? pause() : resume())
-      },
-      'volume-up': () =>
-        setVolume(Math.min(1, volume + 0.1)),
-      'volume-down': () =>
-        setVolume(Math.max(0, volume - 0.1)),
-      'open-settings': () =>
-        openOverlay('settings'),
-      // The library is always there; "go to it" means dismissing whatever is
-      // covering it. Escape does the same thing via the dialog itself.
-      'open-library': closeOverlay,
-      'open-player':  () =>
-        openOverlay('player'),
-      // The row context menu is the only other way into the tag editor, and it
-      // is a round trip through a second window — this one reaches it with no
-      // IPC at all. Falls back to what is playing when nothing has focus.
-      'edit-tags': () => {
-        const id = focusedTrackId() ?? currentTrack?.id
-        if (id)
-          setEditingTrack(id)
-      },
-      'toggle-sidebar': toggleSidebar,
-    }), [
-    currentTrack,
-    isPlaying,
-    pause,
-    playNext,
-    playPrevious,
-    resume,
-    openOverlay,
-    closeOverlay,
-    setEditingTrack,
-    setVolume,
-    toggleSidebar,
-    volume,
-  ])
+/**
+ * The app's keyboard. Hardware media keys are not here: Chromium routes those
+ * through `navigator.mediaSession` — see `useMediaSession`.
+ */
+export function useKeyboardShortcuts (): void {
+  const { currentTrack, toggle, seekBy, next, previous }                       = useAudio()
+  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }            = useSettings()
+  const { openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks } = useUI()
+  const { bindings }                                                           = useKeybindings()
 
-  const handleKeyDown = useCallback((event: KeyboardEvent) => {
-    const action = actionForEvent(bindings, event)
-    if (shouldIgnoreEvent(event, action))
-      return
-
-    if (event.key === 'Alt') {
-      document.querySelector<HTMLElement>('.titlebar-controls button')?.focus()
-      return
-    }
-
-    if (!action || action === 'play-pause' && isNativeActivationTarget(event.target))
-      return
-
-    event.preventDefault()
-    actions[action]()
-  }, [ actions, bindings ])
+  const actions = useLatestHandlers<Record<KeybindingAction, () => void>>({
+    'next-track':     next,
+    'previous-track': previous,
+    'play-pause':     toggle,
+    'seek-forward':   () =>
+      seekBy(SEEK_STEP_S),
+    'seek-backward': () =>
+      seekBy(-SEEK_STEP_S),
+    'volume-up': () =>
+      setVolume(volume + VOLUME_STEP),
+    'volume-down': () =>
+      setVolume(volume - VOLUME_STEP),
+    'mute': () =>
+      setMuted(!muted),
+    'shuffle': () =>
+      setShuffle(!shuffle),
+    'open-settings': () =>
+      openOverlay('settings'),
+    // The library is always there; "go to it" means dismissing whatever is
+    // covering it. Escape does the same thing via the dialog itself.
+    'open-library': closeOverlay,
+    'open-player':  () =>
+      openOverlay('player'),
+    'toggle-lyrics': toggleLyrics,
+    // Falls back to what is playing when nothing has focus.
+    'edit-tags':     () => {
+      const id = focusedTrackId() ?? currentTrack?.id
+      if (id)
+        editTracks([ id ])
+    },
+    'search': () => {
+      closeOverlay()
+      focusSearch()
+    },
+    'toggle-sidebar': toggleSidebar,
+  })
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Binds a `keydown` listener on `window`.
   useEffect(() => {
-    const keydown = listen(window, 'keydown', handleKeyDown as EventListener)
+    const keydown = listen(window, 'keydown', event => {
+      const action = actionForEvent(bindings, event as KeyboardEvent)
+      if (!action || shouldIgnoreEvent(event as KeyboardEvent, action))
+        return
+
+      event.preventDefault()
+      actions[action]()
+    })
+
     return () =>
       keydown.dispose()
-  }, [ handleKeyDown ])
-
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Subscribes to the host's media-key channels.
-  useEffect(() => {
-    const mediaKeys = collectUnsubscribes(
-      host.onMediaPlayPause(() => {
-        if (currentTrack)
-          void (isPlaying ? pause() : resume())
-      }),
-      host.onMediaNext(playNext),
-      host.onMediaPrev(playPrevious),
-    )
-
-    return () =>
-      mediaKeys.dispose()
-  }, [ currentTrack, isPlaying, pause, resume, playNext, playPrevious, host ])
+  }, [ actions, bindings ])
 }

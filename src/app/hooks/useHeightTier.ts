@@ -11,9 +11,6 @@ import { useState, useEffect } from 'react'
 import { listen } from '../utils/events'
 
 
-/** Window-height bucket driving the player layout. */
-export type HeightTier = 'normal' | 'snug' | 'compact' | 'mini'
-
 /**
  * Below this height the chrome (40px titlebar + 72px player bar) eats more of
  * the window than it earns, so it's hidden and PlayerView takes the lot.
@@ -32,6 +29,9 @@ export const COMPACT_MAX_HEIGHT = 300
 
 /** Below this height only the title, art and next button survive. */
 export const MINI_MAX_HEIGHT = 160
+
+/** Window-height bucket driving the player layout. */
+export type HeightTier = 'normal' | 'snug' | 'compact' | 'mini'
 
 /** Maps a window height to its tier. See the threshold constants above. */
 function tierFor (height: number): HeightTier {

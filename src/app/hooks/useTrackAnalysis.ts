@@ -1,14 +1,57 @@
+/**
+ * Chords, key and tempo for the current track.
+ *
+ * Three places to get them, best first: what was stored last time, the host's
+ * own analyzer if one is installed, and the one that ships with the app. Only
+ * the last can say how far along it is — an external process reports nothing
+ * until it is done — so progress is measured where it can be and estimated from
+ * past runs where it cannot.
+ */
 import { useEffect, useState } from 'react'
 import { useData } from '../data'
+import type { DataSource } from '../data'
 import type { Track, TrackAnalysis } from '../services/types'
+import type { AnalysisRequest } from '../workers/analysis.worker'
+import { createTaskClient } from '../workers/task'
 
 
-export type AnalysisStatus = 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
+const IDLE: TrackAnalysisState = {
+  analysis:   null,
+  status:     'idle',
+  error:      null,
+  progress:   null,
+  startedAt:  null,
+  estimateMs: null,
+}
+
+/**
+ * How long a track has to stay current before it is analysed unasked. Skipping
+ * through a list would otherwise start and abandon one analysis per skip.
+ */
+const SETTLE_MS = 3000
+
+/**
+ * Seconds of compute per second of audio, learned as results come back. Every
+ * result carries the wall-clock time it took beside the audio duration it took
+ * it for; the seed is only ever used before the first result of a session.
+ */
+const SEED_RATE   = 0.5
+const RATE_WEIGHT = 0.3
+
+let observedRate = SEED_RATE
+
+const analyzeInWorker = createTaskClient<AnalysisRequest, TrackAnalysis, number>(() =>
+  new Worker(new URL('../workers/analysis.worker.ts', import.meta.url), { type: 'module' }))
+
+export type AnalysisStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export interface TrackAnalysisState {
   readonly analysis: TrackAnalysis | null
   readonly status:   AnalysisStatus
   readonly error:    string | null
+
+  /** 0–1 where it is known; `null` while only an estimate is possible. */
+  readonly progress: number | null
 
   /** When the running analysis began, for the progress readout. */
   readonly startedAt: number | null
@@ -16,32 +59,6 @@ export interface TrackAnalysisState {
   /** How long it is expected to take, or `null` with nothing to go on. */
   readonly estimateMs: number | null
 }
-
-const resultCache = new Map<string, TrackAnalysis>()
-const inFlight    = new Map<string, Promise<TrackAnalysis | null>>()
-
-const IDLE: TrackAnalysisState = {
-  analysis:   null,
-  status:     'idle',
-  error:      null,
-  startedAt:  null,
-  estimateMs: null,
-}
-
-/**
- * Seconds of compute per second of audio, learned as results come back.
- *
- * There is no progress channel out of the Python resolver — it prints one line
- * of JSON when it is done and nothing before that — so an honest estimate is
- * the only kind available. Every result already carries the wall-clock time it
- * took (`engine.analysisSeconds`) beside the audio duration it took it for, so
- * the ratio is free; the seed is only ever used before the first result of a
- * session, and a cache hit teaches just as well as a fresh run.
- */
-const SEED_RATE   = 0.5
-const RATE_WEIGHT = 0.3
-
-let observedRate = SEED_RATE
 
 /** Fold one completed analysis into the running rate. Exported for tests. */
 export function learnRate (analysis: TrackAnalysis): number {
@@ -60,108 +77,92 @@ export function estimateAnalysisMs (durationSeconds: number | undefined): number
     : null
 }
 
-function requestAnalysis (
+async function analyze (
+  data: DataSource,
   trackId: string,
-  analyze: (id: string) => Promise<TrackAnalysis | null>
-): Promise<TrackAnalysis | null> {
-  const cached = resultCache.get(trackId)
-  if (cached)
-    return Promise.resolve(cached)
+  signal: AbortSignal,
+  onProgress: (progress: number) => void
+): Promise<TrackAnalysis> {
+  const hosted = await data.analyzeTrack(trackId)
+  signal.throwIfAborted()
+  if (hosted) {
+    learnRate(hosted)
+    return hosted
+  }
 
-  const running = inFlight.get(trackId)
-  if (running)
-    return running
-
-  const request = analyze(trackId)
-    .then(result => {
-      if (result) {
-        resultCache.set(trackId, result)
-        learnRate(result)
-      }
-      return result
-    })
-    .finally(() =>
-      inFlight.delete(trackId))
-
-  inFlight.set(trackId, request)
-  return request
+  const media = await data.openMedia(trackId)
+  try {
+    const analysis = await analyzeInWorker({ url: media.url }, { signal, onProgress })
+    await data.saveAnalysis(trackId, analysis)
+    return analysis
+  }
+  finally {
+    media.dispose()
+  }
 }
 
 /**
- * The renderer reports the error's own sentence and nothing else.
- *
- * The worker and the main process both phrase failures for a reader now — "this
- * file's audio could not be decoded", not a rejected `execFile` — so `String()`
- * over the whole `Error` would put `Error: ` back in front of a finished
- * sentence, and used to put an entire command line there.
+ * The renderer reports the error's own sentence and nothing else: everything
+ * that can fail here phrases its failure for a reader.
  */
 function messageOf (error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/**
- * Shared current-track analysis.
- *
- * The player is mounted twice, so module-level cache/in-flight maps are
- * load-bearing: both copies observe one worker request instead of launching
- * duplicate Essentia processes.
- *
- * It takes the whole track rather than its id because the estimate needs the
- * duration too — and the *track's* duration, not the media element's, since it
- * has to exist before anything has been decoded to measure.
- */
-export function useTrackAnalysis (track: Track | null | undefined): TrackAnalysisState {
-  const data                = useData()
-  const [ state, setState ] = useState<TrackAnalysisState>(IDLE)
+/** Whether `trackId` has been current long enough to be worth working on. */
+function useSettled (trackId: string | undefined, urgent: boolean): boolean {
+  const [ settledId, setSettledId ] = useState<string | undefined>(undefined)
 
-  const trackId         = track?.id
-  const durationSeconds = track?.duration
-
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Starts and retires an async IPC request when the current track changes.
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Owns a timer. Settling is latched, so an analysis already under way is not thrown away when what asked for it closes.
   useEffect(() => {
-    if (!trackId) {
-      setState(IDLE)
+    const timer = setTimeout(setSettledId, urgent ? 0 : SETTLE_MS, trackId)
+    return () =>
+      clearTimeout(timer)
+  }, [ trackId, urgent ])
+
+  return trackId !== undefined && settledId === trackId
+}
+
+/**
+ * @param urgent Something on screen is waiting for the result, so start now
+ *   rather than once the track has settled.
+ */
+export function useTrackAnalysis (track: Track | null, urgent: boolean): TrackAnalysisState {
+  const data                = useData()
+  const [ state, setState ] = useState<TrackAnalysisState & { readonly trackId?: string }>(IDLE)
+
+  const trackId  = track?.id
+  const duration = track?.duration
+  const settled  = useSettled(trackId, urgent)
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Starts a cancellable background job for the current track.
+  useEffect(() => {
+    if (!trackId || !settled)
       return
-    }
 
-    const settled = (next: Partial<TrackAnalysisState>): TrackAnalysisState =>
-      ({ ...IDLE, ...next })
-
-    const cached = resultCache.get(trackId)
-    if (cached) {
-      setState(settled({ analysis: cached, status: 'ready' }))
-      return
-    }
-
-    let cancelled = false
-
-    setState({
-      analysis:   null,
+    const controller = new AbortController()
+    const running    = {
       status:     'loading',
-      error:      null,
       startedAt:  Date.now(),
-      estimateMs: estimateAnalysisMs(durationSeconds),
-    })
+      estimateMs: estimateAnalysisMs(duration),
+    } as const
 
-    requestAnalysis(trackId, id =>
-      data.analyzeTrack(id))
-      .then(analysis => {
-        if (cancelled)
-          return
-
-        setState(analysis
-          ? settled({ analysis, status: 'ready' })
-          : settled({ status: 'unavailable' }))
-      })
-      .catch(error => {
-        if (!cancelled)
-          setState(settled({ status: 'error', error: messageOf(error) }))
-      })
-
-    return () => {
-      cancelled = true
+    const report = (change: Partial<TrackAnalysisState>) => {
+      if (!controller.signal.aborted)
+        setState({ ...IDLE, ...change, trackId })
     }
-  }, [ data, trackId, durationSeconds ])
 
-  return state
+    report(running)
+    analyze(data, trackId, controller.signal, progress =>
+      report({ ...running, progress }))
+      .then(analysis =>
+        report({ status: 'ready', analysis }))
+      .catch((error: unknown) =>
+        report({ status: 'error', error: messageOf(error) }))
+
+    return () =>
+      controller.abort()
+  }, [ data, trackId, duration, settled ])
+
+  return state.trackId === trackId ? state : IDLE
 }

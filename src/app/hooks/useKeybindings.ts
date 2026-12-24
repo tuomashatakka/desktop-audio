@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { keybindingStore } from '../../keybindings'
+import { keybindingStore } from '../services/keybindings'
 
 
 /** React adapter around the framework-free keybinding store. */

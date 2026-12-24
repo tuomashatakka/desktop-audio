@@ -1,4 +1,4 @@
-import type { FolderRow } from '../../utils/folders'
+import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
 import { Icon } from '../atomic/Icon'
 
@@ -27,7 +27,7 @@ export function FolderRows ({ folders, selectedPath, onSelect, onOpen }: FolderR
     {folders.map(folder =>
       <li key={ folder.path }>
         <button
-          className='track-row folder-entry'
+          className='folder-entry'
           data-selected={ selectedPath === folder.path || undefined }
           draggable
           type='button'

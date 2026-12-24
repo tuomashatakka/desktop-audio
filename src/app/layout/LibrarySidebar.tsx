@@ -23,12 +23,14 @@ import type { PlaybackList, Playlist, PlaylistFolder, PlaylistIcon } from '../co
 import { FolderTree } from '../components/composite/FolderTree'
 import { PlaylistTree } from '../components/composite/PlaylistTree'
 import type { PlaylistTarget } from '../components/composite/PlaylistTree'
+import type { MenuEntry } from '../components/composite/ContextMenu'
 import { PlaylistMenu } from '../components/composite/PlaylistMenu'
 import type { PlaylistMenuSubject } from '../components/composite/PlaylistMenu'
 import { Icon, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
 import type { IconName } from '../services/types'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { listenAll } from '../utils/events'
 import { isMediaDrag, tracksForPayload } from '../utils/dnd'
 import type { DragPayload, MediaDrag } from '../utils/dnd'
@@ -42,6 +44,18 @@ const PLAYBACK_LISTS: readonly { list: PlaybackList; label: string; icon: IconNa
   { list: 'queue', label: 'Playback queue', icon: 'queue' },
   { list: 'history', label: 'Last played', icon: 'clock' },
 ]
+
+const PROMPT_TITLES: Record<Prompt['kind'], string> = {
+  'new-playlist': 'New playlist',
+  'new-folder':   'New playlist folder',
+  'rename':       'Rename',
+}
+
+/** Which naming prompt is open, and what confirming it should create. */
+type Prompt =
+  { readonly kind: 'new-playlist'; readonly folderId: string | null } |
+  { readonly kind: 'new-folder'; readonly parentId: string | null } |
+  { readonly kind: 'rename'; readonly target: PlaylistTarget }
 
 /**
  * Resolve the right-clicked row to what the menu has to render.
@@ -68,18 +82,6 @@ function menuSubject (
   return folder ? { kind: 'folder', name: folder.name, icon: folder.icon } : null
 }
 
-/** Which naming prompt is open, and what confirming it should create. */
-type Prompt =
-  { readonly kind: 'new-playlist'; readonly folderId: string | null } |
-  { readonly kind: 'new-folder'; readonly parentId: string | null } |
-  { readonly kind: 'rename'; readonly target: PlaylistTarget }
-
-const PROMPT_TITLES: Record<Prompt['kind'], string> = {
-  'new-playlist': 'New playlist',
-  'new-folder':   'New playlist folder',
-  'rename':       'Rename',
-}
-
 /** See module docstring. */
 export function LibrarySidebar () {
   const {
@@ -88,8 +90,8 @@ export function LibrarySidebar () {
     movePlaylist, addTracksToPlaylist,
     addPlaylistFolder, removePlaylistFolder, renamePlaylistFolder,
     movePlaylistFolder, togglePlaylistFolder,
-  }                        = useLibrary()
-  const { queue, history } = useAudio()
+  }                                            = useLibrary()
+  const { queue, history, playQueue, enqueue } = useAudio()
   const {
     selectedFolderPath,
     selectedPlaylistId,
@@ -118,20 +120,27 @@ export function LibrarySidebar () {
   const [ menu, setMenu ]     = useState<{ target: PlaylistTarget; point: PopoverPoint } | null>(null)
   const [ prompt, setPrompt ] = useState<Prompt | null>(null)
 
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    document.body.style.cursor     = 'col-resize'
-    document.body.style.userSelect = 'none'
+  /**
+   * The width is written straight onto the shell while dragging and stored once
+   * on release: it lives in context, and every consumer of that would otherwise
+   * re-render for each pixel the pointer moves.
+   */
+  const handleResizeStart = useCallback((event: PointerEvent<HTMLElement>) => {
+    event.preventDefault()
 
-    // The drag listeners live for the length of the gesture only, so the
-    // collection is disposed by the mouseup handler rather than by React.
-    const drag = listenAll(document, {
-      mousemove: event =>
-        setSidebarWidth(clampSidebarWidth((event as MouseEvent).clientX)),
-      mouseup: () => {
-        document.body.style.cursor     = ''
-        document.body.style.userSelect = ''
+    const handle  = event.currentTarget
+    const shell   = handle.closest<HTMLElement>('.app-shell')
+    const widthAt = (move: Event) =>
+      clampSidebarWidth((move as globalThis.PointerEvent).clientX)
+
+    handle.setPointerCapture(event.pointerId)
+
+    const drag = listenAll(handle, {
+      pointermove: move =>
+        shell?.style.setProperty('--sidebar-w', `${widthAt(move)}px`),
+      lostpointercapture: end => {
         drag.dispose()
+        setSidebarWidth(widthAt(end))
       },
     })
   }, [ setSidebarWidth ])
@@ -185,14 +194,17 @@ export function LibrarySidebar () {
     if (dropped.length === 0)
       return
 
+    const trackIds = dropped.map(track =>
+      track.id)
+
     if (target?.kind === 'playlist') {
-      addTracksToPlaylist(target.id, dropped)
+      addTracksToPlaylist(target.id, trackIds)
       return
     }
 
     selectPlaylist(addPlaylist(payload.label, {
       folderId: target?.kind === 'folder' ? target.id : null,
-      tracks:   dropped,
+      trackIds,
     }))
   }, [ tracks, addTracksToPlaylist, addPlaylist, selectPlaylist ])
 
@@ -218,18 +230,61 @@ export function LibrarySidebar () {
       setPlaylistIcon(menu.target.id, icon)
   }, [ menu, setPlaylistIcon ])
 
-  const handleDelete = useCallback(() => {
+  const menuItems = useMemo<readonly MenuEntry[]>(() => {
     if (!menu)
-      return
+      return []
 
-    if (menu.target.kind === 'playlist') {
-      removePlaylist(menu.target.id)
-      if (selectedPlaylistId === menu.target.id)
-        selectPlaylist(null)
-    }
-    else
-      removePlaylistFolder(menu.target.id)
-  }, [ menu, removePlaylist, removePlaylistFolder, selectedPlaylistId, selectPlaylist ])
+    const { target } = menu
+    const isFolder   = target.kind === 'folder'
+    const tracksIn   = playlists.find(playlist =>
+      playlist.id === target.id)?.tracks ?? []
+
+    const playing: readonly MenuEntry[] = [
+      { label:    'Play',
+        icon:     'play',
+        disabled: tracksIn.length === 0,
+        onSelect: () =>
+          playQueue(tracksIn) },
+      { label:    'Add to queue',
+        icon:     'queue',
+        disabled: tracksIn.length === 0,
+        onSelect: () =>
+          enqueue(tracksIn) },
+      null,
+    ]
+    const nesting: readonly MenuEntry[] = [
+      { label:    'New playlist here',
+        icon:     'add',
+        onSelect: () =>
+          setPrompt({ kind: 'new-playlist', folderId: target.id }) },
+      { label:    'New folder here',
+        icon:     'folder',
+        onSelect: () =>
+          setPrompt({ kind: 'new-folder', parentId: target.id }) },
+    ]
+
+    return [
+      ...isFolder ? [] : playing,
+      { label:    'Rename',
+        icon:     'edit',
+        onSelect: () =>
+          setPrompt({ kind: 'rename', target }) },
+      ...isFolder ? nesting : [],
+      null,
+      { label:    'Delete',
+        icon:     'trash',
+        danger:   true,
+        onSelect: () => {
+          if (isFolder) {
+            removePlaylistFolder(target.id)
+            return
+          }
+          removePlaylist(target.id)
+          if (selectedPlaylistId === target.id)
+            selectPlaylist(null)
+        } },
+    ]
+  }, [ menu, playlists, playQueue, enqueue, removePlaylist, removePlaylistFolder, selectedPlaylistId, selectPlaylist ])
 
   /** Confirming the one prompt: whichever creation or rename opened it. */
   const handlePromptConfirm = useCallback((name: string) => {
@@ -260,7 +315,7 @@ export function LibrarySidebar () {
       aria-valuenow={ sidebarWidth }
       role='separator'
       tabIndex={ 0 }
-      onMouseDown={ handleResizeStart }
+      onPointerDown={ handleResizeStart }
       onKeyDown={ handleResizeKeyDown } />
 
     {/* The three sections scroll as one region.
@@ -387,14 +442,8 @@ export function LibrarySidebar () {
     <PlaylistMenu
       point={ subject ? menu?.point ?? null : null }
       subject={ subject }
+      items={ menuItems }
       onIcon={ handleIcon }
-      onRename={ () =>
-        menu && setPrompt({ kind: 'rename', target: menu.target }) }
-      onNewPlaylist={ () =>
-        menu && setPrompt({ kind: 'new-playlist', folderId: menu.target.id }) }
-      onNewFolder={ () =>
-        menu && setPrompt({ kind: 'new-folder', parentId: menu.target.id }) }
-      onDelete={ handleDelete }
       onClose={ () =>
         setMenu(null) } />
 

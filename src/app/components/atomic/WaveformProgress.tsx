@@ -2,6 +2,8 @@ import { useId, useMemo } from 'react'
 import type { BeatMarker } from '../../services/types'
 
 
+const DEFAULT_BAR_COUNT = 400
+
 interface WaveformProgressProps {
   readonly currentTime: number
   readonly duration:    number
@@ -11,8 +13,6 @@ interface WaveformProgressProps {
   readonly barCount?:   number
   readonly compact?:    boolean
 }
-
-const DEFAULT_BAR_COUNT = 400
 
 /**
  * Builds one compact SVG path instead of mounting a DOM node for every bar.

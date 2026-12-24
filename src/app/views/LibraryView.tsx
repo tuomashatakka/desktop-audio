@@ -1,59 +1,103 @@
-import { useMemo, useEffect, useState, useCallback, useRef } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useUI, useLibrary, useAudio, useSettings, isGridDensity } from '../contexts'
-import type { GroupScope, PlaybackList, Track } from '../contexts'
-import { useLibraryScanner } from '../hooks'
+import type { Playlist, PlaybackList, Track } from '../contexts'
+import { useTrackMenu } from '../hooks/useTrackMenu'
 import { Button, PromptDialog } from '../components/atomic'
+import type { PopoverPoint } from '../components/atomic/Popover'
+import { ContextMenu } from '../components/composite/ContextMenu'
+import type { MenuState } from '../components/composite/ContextMenu'
 import { TrackTable } from '../components/composite/TrackTable'
 import { LibraryGrid } from '../components/composite/LibraryGrid'
-import type { GridMenuTarget } from '../components/composite/LibraryGrid'
-import { LibraryToolbar } from './LibraryToolbar'
+import { subfolderRows } from '../services/folderTree'
 import { bucketKey } from '../utils/grouping'
-import { subfolderRows } from '../utils/folders'
-import { useHost } from '../data'
-import type { ContextMenuPoint, SerializableMenuItem } from '../services/types'
+import { isWithin } from '../utils/paths'
+import { LibraryToolbar } from './LibraryToolbar'
 
-
-const CONTEXT_MENU_ITEMS: SerializableMenuItem[] = [
-  { label: 'Play', icon: 'play' },
-  { label: 'Add to Playlist', icon: 'music' },
-  { separator: true },
-  { label: 'Edit Tags', icon: 'edit' },
-]
-
-/**
- * An album or artist card stands for a bucket, not a file, so it drops the two
- * entries that only mean something for one track. A selection reports an index
- * into *the list that was shown*, which is why the action handler branches on
- * the target's kind before reading it.
- */
-const GROUP_CONTEXT_MENU_ITEMS: SerializableMenuItem[] = [
-  { label: 'Play', icon: 'play' },
-  { label: 'Add to Playlist', icon: 'music' },
-]
-
-const ITEM_HEIGHT      = 32
-const SEPARATOR_HEIGHT = 9
-const PADDING          = 8
-const MENU_WIDTH       = 200
-
-/** The window has to be sized before it is shown; the menu never scrolls. */
-function menuHeight (items: readonly SerializableMenuItem[]): number {
-  return items.filter(item =>
-    !item.separator).length * ITEM_HEIGHT +
-    items.filter(item =>
-      item.separator).length * SEPARATOR_HEIGHT +
-    PADDING * 2
-}
 
 /** Why the list in front of the user is empty, in its own words. */
-function emptyHint (list: PlaybackList | null, hasPlaylist: boolean): string {
+function emptyHint (searching: boolean, list: PlaybackList | null, playlist: Playlist | undefined): string {
+  if (searching)
+    return 'Nothing here matches that search'
   if (list === 'queue')
-    return 'Nothing is queued'
+    return 'Nothing is queued — play something, or add tracks to the queue'
   if (list === 'history')
     return 'Nothing has played yet'
-  return hasPlaylist
-    ? 'This playlist is empty'
-    : 'Select a folder or add library paths in Settings'
+  return playlist
+    ? 'This playlist is empty — drag tracks onto it from the library'
+    : 'No music was found in your library folders'
+}
+
+/**
+ * The tracks the view is showing, and what can be done to the list they are in.
+ *
+ * A playlist and a playback list are each their own list. Otherwise the folder
+ * and the drilled-into group are *both* applied — a card counted inside a
+ * folder has to open the same set it advertised.
+ */
+function useShownList () {
+  const { selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup }                            = useUI()
+  const { filteredTracks, playlists, search, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery } = useLibrary()
+  const { queue, history, removeFromQueue, moveInQueue }                                                   = useAudio()
+
+  const playlist = playlists.find(candidate =>
+    candidate.id === selectedPlaylistId)
+
+  const tracks = useMemo(() => {
+    if (selectedList)
+      return search(selectedList === 'queue' ? queue : history)
+    if (playlist)
+      return search(playlist.tracks)
+
+    return filteredTracks.filter(track =>
+      (!selectedFolderPath || isWithin(track.path, selectedFolderPath)) &&
+      (!selectedGroup || bucketKey(track, selectedGroup.grouping) === selectedGroup.key))
+  }, [ selectedList, queue, history, playlist, selectedGroup, selectedFolderPath, filteredTracks, search ])
+
+  /** Moving rows about in a filtered list would move them somewhere unseen. */
+  const whole = searchQuery.trim() === ''
+
+  const editing = useMemo(() => {
+    if (selectedList === 'queue')
+      return {
+        removal:   { label: 'Remove from queue', onRemove: removeFromQueue },
+        onReorder: moveInQueue,
+      }
+
+    if (playlist)
+      return {
+        removal: {
+          label:    'Remove from playlist',
+          onRemove: (trackIds: readonly string[]) =>
+            removeTracksFromPlaylist(playlist.id, trackIds),
+        },
+        onReorder: (trackIds: readonly string[], beforeId: string | null) =>
+          moveTracksInPlaylist(playlist.id, trackIds, beforeId),
+      }
+
+    return {}
+  }, [ selectedList, playlist, removeFromQueue, moveInQueue, removeTracksFromPlaylist, moveTracksInPlaylist ])
+
+  return {
+    tracks,
+    playlist,
+    removal:      editing.removal,
+    onReorder:    whole ? editing.onReorder : undefined,
+    naturalOrder: selectedList ?? (playlist ? `playlist:${playlist.id}` : null),
+  }
+}
+
+/** The folders to list above the tracks, while the table is showing a folder. */
+function useFolderRows (isOwnList: boolean) {
+  const { selectedFolderPath, selectedGroup, grouping } = useUI()
+  const { folders, filteredTracks }                     = useLibrary()
+  const { showSubfolders }                              = useSettings()
+
+  // Grouping by album or artist reorders the list around something a folder is
+  // not part of, and a playlist or a playback list has no location at all.
+  const browsing = showSubfolders && !isOwnList && !selectedGroup && (grouping === 'none' || grouping === 'path')
+
+  return useMemo(() =>
+    browsing ? subfolderRows(folders, selectedFolderPath, filteredTracks) : [], [ browsing, folders, selectedFolderPath, filteredTracks ])
 }
 
 /**
@@ -66,210 +110,104 @@ function emptyHint (list: PlaybackList | null, hasPlaylist: boolean): string {
  */
 export function LibraryView () {
   const {
-    setEditingTrack, selectedFolderPath, selectedPlaylistId, selectedList,
-    selectedGroup, selectFolder, selectGroup, density, grouping, openOverlay,
-  }                                                            = useUI()
-  const {
-    filteredTracks, folders, playlists, addPlaylist, selectTrack, isLoading,
-  }                                                            = useLibrary()
-  const { playQueue, currentTrack, isPlaying, queue, history } = useAudio()
-  const { libraryPaths, theme, showSubfolders }                = useSettings()
-  const host                                                   = useHost()
+    selectedList, selectedFolderPath, selectedGroup, selectFolder, selectGroup, selectPlaylist,
+    density, grouping, openOverlay,
+  }                                                      = useUI()
+  const { addPlaylist, hydrated, scanning, searchQuery } = useLibrary()
+  const { playQueue, jumpTo, currentTrack, isPlaying }   = useAudio()
+  const { libraryPaths, ready }                          = useSettings()
 
-  const { isInitialLoading } = useLibraryScanner()
+  const { tracks, playlist, removal, onReorder, naturalOrder } = useShownList()
+  const folders                                                = useFolderRows(naturalOrder !== null)
 
-  /** The tracks "Add to Playlist" was invoked on, held while the prompt is up. */
+  /** The tracks "New playlist…" was chosen for, held while the prompt is up. */
   const [ playlistFor, setPlaylistFor ] = useState<readonly Track[] | null>(null)
-  const contextTargetRef                = useRef<GridMenuTarget | null>(null)
+  const [ menu, setMenu ]               = useState<MenuState | null>(null)
+  const itemsFor                        = useTrackMenu({ onNewPlaylist: setPlaylistFor, removal })
 
-  const goToLibrarySettings = useCallback(() => {
+  const openMenu = useCallback((targets: readonly Track[], point: PopoverPoint) =>
+    setMenu({ items: itemsFor(targets), point }), [ itemsFor ])
+  const closeMenu = useCallback(() =>
+    setMenu(null), [])
+
+  const handlePlay = useCallback((list: readonly Track[], index: number) => {
+    const track = list[index]
+
+    // Picking something out of the queue moves within it; playing the queue as
+    // a new list would drop the shuffle order it is being walked in.
+    if (selectedList === 'queue' && track)
+      jumpTo(track.id)
+    else
+      playQueue(list, index)
+  }, [ selectedList, jumpTo, playQueue ])
+
+  const goToLibrarySettings = () => {
     openOverlay('settings')
     location.hash = '#settings-library'
-  }, [ openOverlay ])
+  }
 
-  const activePlaylist = selectedPlaylistId
-    ? playlists.find(playlist =>
-      playlist.id === selectedPlaylistId)
-    : undefined
+  const isLoading = !ready || !hydrated || scanning
+  const scoped    = naturalOrder !== null || selectedGroup !== null
 
-  /**
-   * A playlist and a playback list are each their own list. Otherwise the
-   * folder and the drilled-into group are *both* applied — a card counted
-   * inside a folder has to open the same set it advertised.
-   */
-  const displayTracks = useMemo(() => {
-    if (selectedList)
-      return selectedList === 'queue' ? queue : history
-    if (activePlaylist)
-      return activePlaylist.tracks
-
-    let tracks = filteredTracks
-    if (selectedFolderPath)
-      tracks = tracks.filter(track =>
-        track.path.startsWith(selectedFolderPath))
-    if (selectedGroup)
-      tracks = tracks.filter(track =>
-        bucketKey(track, selectedGroup.grouping) === selectedGroup.key)
-    return tracks
-  }, [ selectedList, queue, history, activePlaylist, selectedGroup, selectedFolderPath, filteredTracks ])
-
-  /**
-   * Subfolders belong above a list of *this folder's* tracks, so they show
-   * only while the table is showing exactly that: ungrouped or grouped by
-   * folder, with nothing else scoping the view. Grouping by album or artist
-   * reorders the list around something a folder is not part of, and a playlist
-   * or a playback list has no location at all.
-   */
-  const folderRows = useMemo(() => {
-    const browsing = !activePlaylist && !selectedList && !selectedGroup
-    if (!showSubfolders || !browsing || grouping !== 'none' && grouping !== 'path')
-      return []
-
-    return subfolderRows(folders, selectedFolderPath, filteredTracks)
-  }, [
-    showSubfolders, activePlaylist, selectedList, selectedGroup, grouping,
-    folders, selectedFolderPath, filteredTracks,
-  ])
-
-  /**
-   * Starting a track queues the list it came from, not the whole library.
-   *
-   * `index` is the row's position in the table's *sorted* order, which is not
-   * necessarily its position in `displayTracks` — the queue has to be built
-   * from the latter, so the track is looked up rather than trusted.
-   */
-  const handleTrackPlay = useCallback((track: Track, index: number) => {
-    selectTrack(index)
-
-    const queueIndex = displayTracks.findIndex(candidate =>
-      candidate.id === track.id)
-    playQueue(displayTracks, queueIndex >= 0 ? queueIndex : 0)
-  }, [ selectTrack, playQueue, displayTracks ])
-
-  const handleQueue = useCallback((tracks: readonly Track[], startIndex: number) => {
-    playQueue(tracks, startIndex)
-  }, [ playQueue ])
-
-  const handleOpenGroup = useCallback((scope: GroupScope) => {
-    selectGroup(scope)
-  }, [ selectGroup ])
-
-  const showMenu = useCallback((items: SerializableMenuItem[], point: ContextMenuPoint) => {
-    // The menu renders in its own window with its own document, so the theme
-    // has to be handed to it. The accent is read back off the root rather
-    // than from settings: that way a custom theme's accent comes along too.
-    const accent = getComputedStyle(document.documentElement)
-      .getPropertyValue('--accent')
-      .trim()
-
-    host.showContextMenu(
-      items,
-      point.x,
-      point.y,
-      MENU_WIDTH,
-      menuHeight(items),
-      theme,
-      accent || undefined,
-    )
-  }, [ host, theme ])
-
-  /** A track row, or an ungrouped grid card — both stand for one file. */
-  const handleContextMenu = useCallback((track: Track, point: ContextMenuPoint) => {
-    contextTargetRef.current = { kind: 'track', track }
-    showMenu(CONTEXT_MENU_ITEMS, point)
-  }, [ showMenu ])
-
-  /** A grid card, which is a track or a bucket depending on the grouping. */
-  const handleCardContextMenu = useCallback((target: GridMenuTarget, point: ContextMenuPoint) => {
-    contextTargetRef.current = target
-    showMenu(target.kind === 'group' ? GROUP_CONTEXT_MENU_ITEMS : CONTEXT_MENU_ITEMS, point)
-  }, [ showMenu ])
-
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Subscribes to the host's context-menu action channel.
-  useEffect(() =>
-    host.onContextMenuAction((index: number) => {
-      const target = contextTargetRef.current
-      if (!target)
-        return
-
-      // Two item sets share this one channel, so an index only means what the
-      // menu that was actually opened says it means.
-      if (target.kind === 'group')
-        switch (index) {
-          case 0: handleQueue(target.tracks, 0); break
-          case 1: setPlaylistFor(target.tracks); break
-        }
-      else
-        switch (index) {
-          case 0: handleTrackPlay(target.track, 0); break
-          case 1: setPlaylistFor([ target.track ]); break
-          // index 2 is the separator — no action
-          case 3: setEditingTrack(target.track.id); break
-        }
-
-      contextTargetRef.current = null
-    }), [ handleTrackPlay, handleQueue, setEditingTrack, host ])
-
-  const scoped   = Boolean(selectedGroup || activePlaylist || selectedList)
-  const showGrid = isGridDensity(density) && !scoped
-
-  const collection = showGrid
+  const collection = isGridDensity(density) && !scoped
     ? <LibraryGrid
-      tracks={ displayTracks }
+      tracks={ tracks }
       grouping={ grouping }
       density={ density }
-      onOpen={ handleOpenGroup }
-      onPlay={ handleQueue }
-      onContextMenu={ handleCardContextMenu } />
+      onOpen={ selectGroup }
+      onPlay={ handlePlay }
+      onContextMenu={ openMenu } />
     : <TrackTable
-      tracks={ displayTracks }
+      key={ naturalOrder ?? `${selectedFolderPath ?? ''}|${selectedGroup?.key ?? ''}` }
+      tracks={ tracks }
       isLoading={ isLoading }
       currentTrack={ currentTrack }
       isPlaying={ isPlaying }
       roots={ libraryPaths }
-      folders={ folderRows }
-      naturalOrder={ selectedList }
-      onPlay={ handleTrackPlay }
-      onPlayGroup={ tracks =>
-        handleQueue(tracks, 0) }
-      onContextMenu={ handleContextMenu }
-      onNavigate={ selectFolder } />
+      folders={ folders }
+      naturalOrder={ naturalOrder }
+      onPlay={ handlePlay }
+      onContextMenu={ openMenu }
+      onNavigate={ selectFolder }
+      onRemove={ removal?.onRemove }
+      onReorder={ onReorder } />
 
-  return <section className='library' aria-label='Library'>
-    {libraryPaths.length > 0 && <LibraryToolbar />}
-
-    {libraryPaths.length === 0
-      ? <div className='library-empty'>
+  const body = () => {
+    if (ready && libraryPaths.length === 0 && naturalOrder === null)
+      return <div className='library-empty'>
         <article className='library-empty-card'>
           <h3>No library folder yet</h3>
-          <p>Add a folder in Settings to start scanning for music.</p>
+          <p>Add a folder in Settings to start scanning for music, or drop one on this window.</p>
 
           <Button type='button' variant='secondary' onClick={ goToLibrarySettings }>
             Open Settings
           </Button>
         </article>
       </div>
-      : isInitialLoading && displayTracks.length === 0
-        ? <div className='library-empty'>
-          <output className='spinner' aria-label='Loading library' />
-        </div>
-        : displayTracks.length === 0 && !isLoading
-          ? <p className='status-message'>
-            No tracks found
-            <small>{emptyHint(selectedList, activePlaylist !== undefined)}</small>
-          </p>
-          : collection
-    }
 
-    {/* The new playlist starts with the track the menu was opened on — the
-        dialog is reached from "Add to Playlist", so creating an empty one
-        would answer a different question than the one that was asked. */}
+    if (tracks.length === 0 && folders.length === 0 && !(isLoading && naturalOrder === null))
+      return <p className='status-message'>
+        No tracks found
+        <small>{emptyHint(searchQuery.trim() !== '', selectedList, playlist)}</small>
+      </p>
+
+    return collection
+  }
+
+  return <section className='library' aria-label='Library'>
+    <LibraryToolbar tracks={ tracks } />
+    {body()}
+    <ContextMenu menu={ menu } onClose={ closeMenu } />
+
+    {/* The new playlist starts with the tracks the menu was opened on, so what
+        was asked for is what is there when it opens. */}
     <PromptDialog
       open={ playlistFor !== null }
       title='New Playlist'
       placeholder='Playlist name...'
       onConfirm={ name =>
-        addPlaylist(name, { tracks: playlistFor ?? []}) }
+        selectPlaylist(addPlaylist(name, { trackIds: playlistFor?.map(track =>
+          track.id) })) }
       onClose={ () =>
         setPlaylistFor(null) } />
   </section>

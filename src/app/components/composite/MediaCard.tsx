@@ -5,7 +5,7 @@ import { AlbumArt, Icon } from '../atomic'
 interface MediaCardProps {
   readonly title:     string
   readonly subtitle?: string
-  readonly trackId?:  string
+  readonly artId?:    string
   readonly color?:    string
 
   /** Primary action: open the collection, or play the track. */
@@ -43,7 +43,7 @@ interface MediaCardProps {
  * button is invalid too, and the browser unnests it silently.
  */
 export function MediaCard ({
-  title, subtitle, trackId, color, onOpen, onPlay, playLabel, onDragStart, onContextMenu,
+  title, subtitle, artId, color, onOpen, onPlay, playLabel, onDragStart, onContextMenu,
 }: MediaCardProps) {
   const titleId = useId()
 
@@ -53,7 +53,7 @@ export function MediaCard ({
     draggable={ onDragStart !== undefined }
     onDragStart={ onDragStart }
     onContextMenu={ onContextMenu }>
-    <AlbumArt className='card-cover' trackId={ trackId } color={ color } />
+    <AlbumArt className='card-cover' artId={ artId } color={ color } />
 
     <h3 className='card-title' id={ titleId }>
       <button className='card-open' type='button' onClick={ onOpen }>{title}</button>

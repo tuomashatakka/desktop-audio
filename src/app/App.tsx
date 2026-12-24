@@ -1,29 +1,25 @@
 import { useEffect } from 'react'
-import { UIProvider, SettingsProvider, LibraryProvider, AudioProvider, useSettings } from './contexts'
-import { LibraryView } from './views/LibraryView'
-import { LibrarySearch } from './views/LibrarySearch'
+import {
+  AudioProvider, LibraryProvider, NowPlayingProvider, SettingsProvider, UIProvider, useAudio, useSettings,
+} from './contexts'
 import { Player } from './components/composite/Player'
-import { useKeyboardShortcuts, useAmbientPalette, useAppearance, useThemeApply, useAutoNowPlaying } from './hooks'
-import { AppLayout, Titlebar, LibrarySidebar, OverlayHost } from './layout'
+import { Notices } from './components/composite/Notices'
+import {
+  useAmbientPalette, useAppearance, useAutoNowPlaying, useFolderDrop, useKeyboardShortcuts, usePlaybackSession,
+  useThemeApply,
+} from './hooks'
+import { AppLayout, LibrarySidebar, OverlayHost, Titlebar } from './layout'
+import { LibrarySearch } from './views/LibrarySearch'
+import { LibraryView } from './views/LibraryView'
 
 
-function AppContent () {
+/** Everything about how the app looks that lives outside React's tree. */
+function useDocumentAppearance (): void {
   const {
-    resolvedTheme,
-    customTheme,
-    uiFont,
-    monoFont,
-    fontScale,
-    accent,
-    accentSource,
-    ambientStrength,
-    uiDensity,
-    cornerStyle,
-  } = useSettings()
-
-  // All hooks must be called unconditionally before any early return
-  useKeyboardShortcuts()
-  useAutoNowPlaying()
+    resolvedTheme, customTheme, uiFont, monoFont, fontScale, accent, accentSource,
+    ambientStrength, uiDensity, cornerStyle,
+  }                   = useSettings()
+  const { isPlaying } = useAudio()
 
   // The palette is *returned* rather than written straight to `--accent`:
   // `useAppearance` is the single writer of that property, so the artwork feeds
@@ -44,34 +40,53 @@ function AppContent () {
     artPalette,
   })
 
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Writes `data-theme` onto the document root, which no render reaches.
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Marks `body`, which is what the ambient animation hangs off.
   useEffect(() => {
-    // `auto` is already collapsed by the settings context — the stylesheet only
-    // ever sees `dark`, `light` or `custom`, which is what keeps a single
-    // `[data-theme='light']` block in tokens.css.
-    document.documentElement.setAttribute('data-theme', resolvedTheme)
-  }, [ resolvedTheme ])
+    document.body.toggleAttribute('data-playing', isPlaying)
+  }, [ isPlaying ])
+}
 
-  return <AppLayout
-    titlebar={
-      <Titlebar>
-        <LibrarySearch />
-      </Titlebar>
-    }
-    sidebar={ <LibrarySidebar /> }
-    main={ <LibraryView /> }
-    player={ <Player /> }
-    overlays={ <OverlayHost /> } />
+/**
+ * What the app does beside being drawn.
+ *
+ * It renders nothing, and that is why it is a component: it listens to playback
+ * and to every setting, and as part of the layout it would take the whole page
+ * along each time the volume slider moved by a pixel.
+ */
+function AppBehaviour () {
+  useKeyboardShortcuts()
+  useAutoNowPlaying()
+  useFolderDrop()
+  usePlaybackSession()
+  useDocumentAppearance()
+
+  return null
 }
 
 export function App () {
-  return <UIProvider>
-    <SettingsProvider>
+  return <SettingsProvider>
+    <UIProvider>
       <LibraryProvider>
         <AudioProvider>
-          <AppContent />
+          <NowPlayingProvider>
+            <AppBehaviour />
+
+            <AppLayout
+              titlebar={
+                <Titlebar>
+                  <LibrarySearch />
+                </Titlebar>
+              }
+              sidebar={ <LibrarySidebar /> }
+              main={ <LibraryView /> }
+              player={ <Player /> }
+              overlays={ <>
+                <OverlayHost />
+                <Notices />
+              </> } />
+          </NowPlayingProvider>
         </AudioProvider>
       </LibraryProvider>
-    </SettingsProvider>
-  </UIProvider>
+    </UIProvider>
+  </SettingsProvider>
 }

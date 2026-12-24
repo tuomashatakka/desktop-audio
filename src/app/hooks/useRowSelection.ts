@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 
 
+const NO_MODIFIERS: SelectionModifiers = { toggle: false, range: false }
+
 /** The modifier keys a click carried, as the platform reports them. */
 export interface SelectionModifiers {
 
@@ -21,8 +23,6 @@ export interface RowSelectionApi {
   readonly replace: (ids: readonly string[]) => void
   readonly clear:   () => void
 }
-
-const NO_MODIFIERS: SelectionModifiers = { toggle: false, range: false }
 
 /**
  * List selection with the modifier conventions every file manager shares:

@@ -13,20 +13,49 @@
  * was counted inside it. Picking a different folder drops the drill-in, since
  * the bucket may not exist there.
  *
- * Presentation preferences (density, grouping, sidebar width, the track
- * table's columns) are persisted, each under its own key; everything else is
- * session-only. The columns live here rather than in the table because
- * Settings offers the same toggles, and two owners of one persisted list is
- * two lists.
+ * Presentation preferences (density, grouping, sort order, the sidebar, the
+ * track table's columns) are persisted; everything else is session-only. The
+ * columns live here rather than in the table because Settings offers the same
+ * toggles, and two owners of one persisted list is two lists.
  *
  * Does NOT own library data, audio playback, or user settings — see
  * {@link LibraryContext}, {@link AudioContext}, {@link SettingsContext}.
  */
 import type { ReactNode, SetStateAction } from 'react'
-import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import { useColumnConfig } from '../hooks/useColumnConfig'
 import type { ColumnConfigApi } from '../hooks/useColumnConfig'
+import { useStoredState } from '../hooks/useStoredState'
+import type { SortDir, SortKey } from '../utils/order'
+import { readStored } from '../utils/storage'
 
+
+const UIContext = createContext<UIContextValue | null>(null)
+
+const VIEW_KEY = 'desktop-audio-view'
+
+const DENSITIES: readonly Density[]  = [ 'compact', 'normal', 'relaxed', 'grid-sm', 'grid-lg' ]
+const GROUPINGS: readonly Grouping[] = [ 'none', 'album', 'artist', 'path' ]
+
+export const MIN_SIDEBAR_WIDTH     = 180
+export const MAX_SIDEBAR_WIDTH     = 400
+export const DEFAULT_SIDEBAR_WIDTH = 220
+
+/** Clears every scope — see the module docstring. */
+const NO_SCOPE = {
+  selectedFolderPath: null,
+  selectedPlaylistId: null,
+  selectedList:       null,
+  selectedGroup:      null,
+} as const
+
+const INITIAL_VIEW: ViewState = {
+  overlay:         null,
+  playerMode:      'default',
+  lyricsOpen:      false,
+  editingTrackIds: [],
+  ...NO_SCOPE,
+}
 
 /** The dialogs that can sit over the library. Only one at a time. */
 export type OverlayName = 'player' | 'dsp' | 'settings' | 'tag-editor'
@@ -84,16 +113,28 @@ export type PlaybackList = 'queue' | 'history'
 /** The two card-grid densities. */
 export type GridDensity = Extract<Density, 'grid-sm' | 'grid-lg'>
 
-/**
- * Is this density a card grid rather than a list? A type predicate, so the
- * call site narrows and neither branch has to re-test the union.
- */
-export function isGridDensity (density: Density): density is GridDensity {
-  return density === 'grid-sm' || density === 'grid-lg'
+/** The densities that are rows of a list. */
+export type RowDensity = Exclude<Density, GridDensity>
+
+/** The column the library is ordered by, and which way. */
+export interface SortOrder {
+  readonly key: SortKey
+  readonly dir: SortDir
 }
 
-/** Read-only snapshot of UI state. */
-interface UIState {
+/** How the library is presented; survives a restart. */
+interface ViewPreferences {
+  readonly density:  Density
+  readonly grouping: Grouping
+
+  /** `null` until a column is picked: titles A–Z, or records in running order. */
+  readonly sort:         SortOrder | null
+  readonly sidebarOpen:  boolean
+  readonly sidebarWidth: number
+}
+
+/** What is showing right now; starts afresh every session. */
+interface ViewState {
   readonly overlay:    OverlayName | null
   readonly playerMode: PlayerMode
 
@@ -107,46 +148,74 @@ interface UIState {
    */
   readonly lyricsOpen: boolean
 
-  readonly sidebarOpen:        boolean
   readonly selectedFolderPath: string | null
   readonly selectedPlaylistId: string | null
   readonly selectedList:       PlaybackList | null
   readonly selectedGroup:      GroupScope | null
-  readonly editingTrackId:     string | null
-  readonly density:            Density
-  readonly grouping:           Grouping
-  readonly sidebarWidth:       number
+
+  /** The tracks open in the tag editor; several are edited as one. */
+  readonly editingTrackIds: readonly string[]
 }
 
-/** UI state plus the actions that mutate it. */
-interface UIContextValue extends UIState, ColumnConfigApi {
-  readonly openOverlay:     (name: OverlayName) => void
-  readonly closeOverlay:    () => void
-  readonly setPlayerMode:   (mode: PlayerMode) => void
-  readonly toggleLyrics:    () => void
-  readonly toggleSidebar:   () => void
-  readonly selectFolder:    (path: string | null) => void
-  readonly selectPlaylist:  (id: string | null) => void
-  readonly selectList:      (list: PlaybackList | null) => void
-  readonly selectGroup:     (scope: GroupScope | null) => void
-  readonly setEditingTrack: (id: string | null) => void
-  readonly setDensity:      (d: Density) => void
-  readonly setGrouping:     (g: Grouping) => void
+/** The actions that change either. */
+interface UIActions {
+  readonly openOverlay:    (name: OverlayName) => void
+  readonly closeOverlay:   () => void
+  readonly setPlayerMode:  (mode: PlayerMode) => void
+  readonly toggleLyrics:   () => void
+  readonly toggleSidebar:  () => void
+  readonly selectFolder:   (path: string | null) => void
+  readonly selectPlaylist: (id: string | null) => void
+
+  /**
+   * The queue and the history are their own lists, like a playlist — a folder
+   * or a drilled-into album would otherwise filter what playback actually did,
+   * which is not a thing either list can mean.
+   */
+  readonly selectList: (list: PlaybackList | null) => void
+
+  /**
+   * A group **narrows within** the folder rather than replacing it — the card
+   * the user clicked was counted inside that folder, so the list it opens has
+   * to be the same set. Clearing the folder here made a card labelled
+   * "52 tracks" open 147: the same album, but library-wide.
+   */
+  readonly selectGroup: (scope: GroupScope | null) => void
+
+  /** Open the tag editor on these tracks. */
+  readonly editTracks:      (trackIds: readonly string[]) => void
+  readonly setDensity:      (density: Density) => void
+  readonly setGrouping:     (grouping: Grouping) => void
+  readonly setSort:         (sort: SortOrder | null) => void
   readonly setSidebarWidth: (width: SetStateAction<number>) => void
 }
 
-const UIContext = createContext<UIContextValue | null>(null)
+/** UI state plus the actions that mutate it. */
+interface UIContextValue extends ViewState, ViewPreferences, UIActions, ColumnConfigApi {}
 
-const DENSITY_KEY       = 'desktop-audio-density'
-const GROUPING_KEY      = 'desktop-audio-grouping'
-const SIDEBAR_WIDTH_KEY = 'desktop-audio-sidebar-width'
+/**
+ * Wraps the app and provides {@link UIContextValue}. Pass `value` to inject
+ * pre-built state for tests; otherwise local state is used.
+ */
+type UIProviderProps = { readonly children: ReactNode; value?: Partial<UIContextValue> }
 
-const DENSITIES: readonly Density[]  = [ 'compact', 'normal', 'relaxed', 'grid-sm', 'grid-lg' ]
-const GROUPINGS: readonly Grouping[] = [ 'none', 'album', 'artist', 'path' ]
+/**
+ * Is this density a card grid rather than a list? A type predicate, so the
+ * call site narrows and neither branch has to re-test the union.
+ */
+export function isGridDensity (density: Density): density is GridDensity {
+  return density === 'grid-sm' || density === 'grid-lg'
+}
 
-export const MIN_SIDEBAR_WIDTH     = 180
-export const MAX_SIDEBAR_WIDTH     = 400
-export const DEFAULT_SIDEBAR_WIDTH = 220
+/**
+ * A drilled-into scope renders as a list even while a grid density is
+ * selected, so the table has to have an answer for one. Normal rows are it —
+ * and the selected density is left untouched so backing out of the scope
+ * restores the grid.
+ */
+export function rowDensityOf (density: Density): RowDensity {
+  return isGridDensity(density) ? 'normal' : density
+}
 
 export function clampSidebarWidth (width: number): number {
   if (!Number.isFinite(width))
@@ -155,215 +224,86 @@ export function clampSidebarWidth (width: number): number {
   return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width))
 }
 
-/**
- * `localStorage` throws, it does not merely return null.
- *
- * A second Electron instance sharing this profile finds the leveldb backing
- * store already locked, and the preference readers run inside
-  * `useState` initialisers, so an unhandled throw there takes down the whole
- * React tree before it mounts — and the window is frameless and transparent,
- * so the result is a live process showing nothing at all. Defaults are a fine
- * answer to "I can't read your preferences"; a blank app is not.
- */
-function readSetting (key: string): string | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
-  }
-  catch {
-    return null
-  }
+/** `value` if it is one of `allowed`, whatever it came out of storage as. */
+function oneOf<T extends string> (allowed: readonly T[], value: unknown, fallback: T): T {
+  return allowed.find(candidate =>
+    candidate === value) ?? fallback
 }
-
-/** The write half of {@link readSetting}, throwing for the same reasons. */
-function writeSetting (key: string, value: string): void {
-  try {
-    if (typeof localStorage !== 'undefined')
-      localStorage.setItem(key, value)
-  }
-  catch {
-    // A preference we could not persist is not worth losing the window over.
-  }
-}
-
-function loadDensity (): Density {
-  const stored = readSetting(DENSITY_KEY) as Density | null
-  return stored !== null && DENSITIES.includes(stored) ? stored : 'normal'
-}
-
-function loadGrouping (): Grouping {
-  const stored = readSetting(GROUPING_KEY) as Grouping | null
-  return stored !== null && GROUPINGS.includes(stored) ? stored : 'none'
-}
-
-function loadSidebarWidth (): number {
-  const stored = readSetting(SIDEBAR_WIDTH_KEY)
-  return stored === null
-    ? DEFAULT_SIDEBAR_WIDTH
-    : clampSidebarWidth(Number(stored))
-}
-
-/** Clears every scope — see the module docstring. */
-const NO_SCOPE = {
-  selectedFolderPath: null,
-  selectedPlaylistId: null,
-  selectedList:       null,
-  selectedGroup:      null,
-} as const
 
 /**
- * Wraps the app and provides {@link UIContextValue}. Pass `value` to inject
- * pre-built state for tests; otherwise local state is used.
+ * Density, grouping and width used to have a key each. Reading them as the
+ * fallback is what carries an older build's layout over once.
  */
-type UIProviderProps = { readonly children: ReactNode; value?: Partial<UIContextValue> }
+function normalizeView (stored: unknown): ViewPreferences {
+  const view = (stored ?? {}) as Partial<ViewPreferences>
+
+  return {
+    density:      oneOf(DENSITIES, view.density ?? readStored('desktop-audio-density'), 'normal'),
+    grouping:     oneOf(GROUPINGS, view.grouping ?? readStored('desktop-audio-grouping'), 'none'),
+    sort:         view.sort?.key && view.sort.dir ? view.sort : null,
+    sidebarOpen:  view.sidebarOpen ?? false,
+    sidebarWidth: clampSidebarWidth(Number(
+      view.sidebarWidth ?? readStored('desktop-audio-sidebar-width') ?? DEFAULT_SIDEBAR_WIDTH
+    )),
+  }
+}
 
 export function UIProvider ({ children, value }: UIProviderProps) {
-  const [ state, setState ] = useState<UIState>(() =>
-    ({
-      overlay:        null,
-      playerMode:     'default',
-      lyricsOpen:     false,
-      sidebarOpen:    false,
-      ...NO_SCOPE,
-      editingTrackId: null,
-      density:        loadDensity(),
-      grouping:       loadGrouping(),
-      sidebarWidth:   loadSidebarWidth(),
-    }))
+  const [ state, setState ]             = useState(INITIAL_VIEW)
+  const [ preferences, setPreferences ] = useStoredState(VIEW_KEY, normalizeView)
+  const columnConfig                    = useColumnConfig()
 
-  const columnConfig = useColumnConfig()
+  const actions = useMemo<UIActions>(() => {
+    const show = (change: Partial<ViewState>) =>
+      setState(current =>
+        ({ ...current, ...change }))
+    const prefer = (change: Partial<ViewPreferences>) =>
+      setPreferences(current =>
+        ({ ...current, ...change }))
 
-  const openOverlay = useCallback((name: OverlayName) => {
-    setState(s =>
-      s.overlay === name ? s : { ...s, overlay: name })
-  }, [])
+    return {
+      openOverlay: overlay =>
+        show({ overlay }),
+      closeOverlay: () =>
+        show({ overlay: null }),
+      setPlayerMode: playerMode =>
+        show({ playerMode }),
+      toggleLyrics: () =>
+        setState(current =>
+          ({ ...current, lyricsOpen: !current.lyricsOpen })),
 
-  const closeOverlay = useCallback(() => {
-    setState(s =>
-      s.overlay === null ? s : { ...s, overlay: null })
-  }, [])
+      selectFolder: path =>
+        show({ ...NO_SCOPE, selectedFolderPath: path }),
+      selectPlaylist: id =>
+        show({ ...NO_SCOPE, selectedPlaylistId: id }),
+      selectList: list =>
+        show({ ...NO_SCOPE, selectedList: list }),
+      selectGroup: scope =>
+        show({ selectedPlaylistId: null, selectedList: null, selectedGroup: scope }),
 
-  const setPlayerMode = useCallback((mode: PlayerMode) => {
-    setState(s =>
-      s.playerMode === mode ? s : { ...s, playerMode: mode })
-  }, [])
+      editTracks: editingTrackIds =>
+        show({ editingTrackIds, overlay: 'tag-editor' }),
 
-  const toggleLyrics = useCallback(() => {
-    setState(s =>
-      ({ ...s, lyricsOpen: !s.lyricsOpen }))
-  }, [])
-
-  const toggleSidebar = useCallback(() => {
-    setState(s =>
-      ({ ...s, sidebarOpen: !s.sidebarOpen }))
-  }, [])
-
-  const selectFolder = useCallback((path: string | null) => {
-    setState(s =>
-      ({ ...s, ...NO_SCOPE, selectedFolderPath: path }))
-  }, [])
-
-  const selectPlaylist = useCallback((id: string | null) => {
-    setState(s =>
-      ({ ...s, ...NO_SCOPE, selectedPlaylistId: id }))
-  }, [])
-
-  /**
-   * The queue and the history are their own lists, like a playlist — a folder
-   * or a drilled-into album would otherwise filter what playback actually did,
-   * which is not a thing either list can mean.
-   */
-  const selectList = useCallback((list: PlaybackList | null) => {
-    setState(s =>
-      ({ ...s, ...NO_SCOPE, selectedList: list }))
-  }, [])
-
-  /**
-   * A group **narrows within** the folder rather than replacing it — the card
-   * the user clicked was counted inside that folder, so the list it opens has
-   * to be the same set. Clearing the folder here made a card labelled
-   * "52 tracks" open 147: the same album, but library-wide.
-   */
-  const selectGroup = useCallback((scope: GroupScope | null) => {
-    setState(s =>
-      ({ ...s, selectedPlaylistId: null, selectedList: null, selectedGroup: scope }))
-  }, [])
-
-  const setEditingTrack = useCallback((id: string | null) => {
-    setState(s =>
-      ({ ...s, editingTrackId: id, overlay: id ? 'tag-editor' : s.overlay }))
-  }, [])
-
-  // These two persist in the setter rather than in an effect watching the
-  // state: the value is known here, and writing it here is what makes the
-  // write an event rather than a consequence. `setSidebarWidth` below cannot
-  // do the same — it derives the stored value inside the updater, and an
-  // updater may run twice.
-  const setDensity = useCallback((d: Density) => {
-    writeSetting(DENSITY_KEY, d)
-    setState(s =>
-      ({ ...s, density: d }))
-  }, [])
-
-  const setGrouping = useCallback((g: Grouping) => {
-    writeSetting(GROUPING_KEY, g)
-    setState(s =>
-      ({ ...s, grouping: g }))
-  }, [])
-
-  const setSidebarWidth = useCallback((width: SetStateAction<number>) => {
-    setState(state => {
-      const nextWidth = typeof width === 'function'
-        ? width(state.sidebarWidth)
-        : width
-
-      return { ...state, sidebarWidth: clampSidebarWidth(nextWidth) }
-    })
-  }, [])
-
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- The stored width is derived inside the state updater, which may run twice; persisting from the committed value is the only pure place to do it.
-  useEffect(() => {
-    writeSetting(SIDEBAR_WIDTH_KEY, String(state.sidebarWidth))
-  }, [ state.sidebarWidth ])
+      setDensity: density =>
+        prefer({ density }),
+      setGrouping: grouping =>
+        prefer({ grouping }),
+      setSort: sort =>
+        prefer({ sort }),
+      toggleSidebar: () =>
+        setPreferences(current =>
+          ({ ...current, sidebarOpen: !current.sidebarOpen })),
+      setSidebarWidth: width =>
+        setPreferences(current =>
+          ({ ...current,
+            sidebarWidth: clampSidebarWidth(typeof width === 'function' ? width(current.sidebarWidth) : width) })),
+    }
+  }, [ setPreferences ])
 
   // `value` is the test-injection escape hatch — spread last so a test can
-  // override any slice of this without having to build all of it. Memoised so
-  // consumers don't re-render on every provider render.
-  const contextValue = useMemo(() =>
-    ({
-      ...state,
-      ...columnConfig,
-      openOverlay,
-      closeOverlay,
-      setPlayerMode,
-      toggleLyrics,
-      toggleSidebar,
-      selectFolder,
-      selectPlaylist,
-      selectList,
-      selectGroup,
-      setEditingTrack,
-      setDensity,
-      setGrouping,
-      setSidebarWidth,
-      ...value,
-    }), [
-    value,
-    state,
-    columnConfig,
-    openOverlay,
-    closeOverlay,
-    setPlayerMode,
-    toggleLyrics,
-    toggleSidebar,
-    selectFolder,
-    selectPlaylist,
-    selectList,
-    selectGroup,
-    setEditingTrack,
-    setDensity,
-    setGrouping,
-    setSidebarWidth,
-  ])
+  // override any slice of this without having to build all of it.
+  const contextValue = useMemo<UIContextValue>(() =>
+    ({ ...state, ...preferences, ...columnConfig, ...actions, ...value }), [ state, preferences, columnConfig, actions, value ])
 
   return <UIContext.Provider value={ contextValue }>
     {children}

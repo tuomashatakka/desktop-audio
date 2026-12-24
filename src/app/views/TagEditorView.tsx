@@ -1,40 +1,31 @@
 /* eslint-disable react-strict/no-style-prop -- The artwork preview paints the
    track's own image data or its generated cover colour. */
 /**
- * TagEditorView — edits every tag the library stores for a track.
+ * TagEditorView — edits the tags of one track, or of several as one.
  *
- * Two things worth knowing before changing this:
+ * Only what the user *changed* is saved. With several tracks open, a field they
+ * disagree on is shown empty and says so, and leaving it alone leaves every one
+ * of them alone — which is what makes it safe to select an album and fix
+ * nothing but the year.
  *
- * 1. Saving writes to the app's own database, **not** into the audio file.
- *    Nothing in the dependency tree can write ID3/Vorbis frames, so the tags
- *    shown across the app are the edited ones while the file on disk is
- *    untouched. The scanner cooperates: an edit leaves `mtime_ms` alone, so
- *    the next scan sees an unchanged file, serves the stored row, and the
- *    edit survives.
- * 2. Only the seven fields in `PRIMARY_TAG_FIELDS` are shown up front. The
- *    rest — and there are a lot of them — live behind a disclosure, because a
- *    twenty-field wall is not a form anyone reads.
+ * Edits go to the library. They go into the audio files too only if the setting
+ * says so; either way the scanner takes them as they are, because an edit never
+ * looks to it like a file that changed.
  */
-import { useState, useRef } from 'react'
-import type { FormEvent, ChangeEvent } from 'react'
-import { useUI, useLibrary } from '../contexts'
-import type { Track } from '../models'
-import type { TagField, TrackDTO } from '../services/types'
-import { PRIMARY_TAG_FIELDS, EXTENDED_TAG_FIELDS } from '../services/types'
+import { useEffect, useMemo, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import { useLibrary, useSettings, useUI } from '../contexts'
+import type { Track } from '../contexts'
 import { useData } from '../data'
 import { useArtwork } from '../hooks/useArtwork'
+import { notify } from '../services/notices'
+import { EXTENDED_TAG_FIELDS, PRIMARY_TAG_FIELDS } from '../services/types'
+import type { TagField, TrackPatch } from '../services/types'
 import { Button, Icon, Input, Rating } from '../components/atomic'
 import { formatTime, isoDuration } from '../utils/time'
 
 
-/** Label and input type per editable field. Numeric fields parse on save. */
-/** How a tag field is presented: its visible label and which control it gets. */
-interface TagFieldMeta {
-  label: string
-  type:  'text' | 'number' | 'multiline' | 'rating'
-}
-
-const FIELD_META: Record<TagField, TagFieldMeta> = {
+const FIELD_META: Readonly<Record<TagField, TagFieldMeta>> = {
   title:       { label: 'Title', type: 'text' },
   artist:      { label: 'Artist', type: 'text' },
   album:       { label: 'Album', type: 'text' },
@@ -59,24 +50,54 @@ const FIELD_META: Record<TagField, TagFieldMeta> = {
   lyrics:      { label: 'Lyrics', type: 'multiline' },
 }
 
-/** Every editable field as a string, which is what form controls deal in. */
-type FormState = Record<TagField, string>
+/** What identifies one track among others; pointless to set for several at once. */
+const SINGLE_TRACK_FIELDS: ReadonlySet<TagField> = new Set<TagField>([ 'title', 'trackNumber', 'isrc', 'lyrics' ])
 
-const ALL_FIELDS: readonly TagField[] = [ ...PRIMARY_TAG_FIELDS, ...EXTENDED_TAG_FIELDS ]
+/** The library cannot show a track without these, so they cannot be blanked. */
+const REQUIRED_FIELDS: ReadonlySet<TagField> = new Set<TagField>([ 'title', 'artist', 'album' ])
 
 /** Textarea heights: lyrics get a real column, other free text a few lines. */
 const LYRICS_ROWS    = 10
 const MULTILINE_ROWS = 3
 
-function readForm (track: Track): FormState {
-  const source = track as unknown as Record<string, unknown>
-  const state  = {} as FormState
+/** How a tag field is presented: its visible label and which control it gets. */
+interface TagFieldMeta {
+  readonly label: string
+  readonly type:  'text' | 'number' | 'multiline' | 'rating'
+}
 
-  for (const field of ALL_FIELDS) {
-    const value  = source[field]
-    state[field] = value === undefined || value === null ? '' : String(value)
-  }
-  return state
+/** Only the fields that have been touched, as what their controls hold. */
+type Edits = Partial<Record<TagField, string>>
+
+interface TagInputProps {
+  readonly field: TagField
+
+  /** `null` where the tracks being edited disagree. */
+  readonly value:    string | null
+  readonly onChange: (field: TagField, value: string) => void
+}
+
+interface ArtworkFieldProps {
+  readonly src?:    string
+  readonly color?:  string
+  readonly label:   string
+  readonly onPick:  (image: File) => void
+  readonly onClear: () => void
+}
+
+interface FileInfoProps { readonly track: Track }
+
+interface TagEditorFormProps {
+  readonly tracks:  readonly Track[]
+  readonly onClose: () => void
+}
+
+/** What several tracks agree on for a field; `null` when they do not. */
+function sharedValue (tracks: readonly Track[], field: TagField): string | null {
+  const values = new Set(tracks.map(track =>
+    String(track[field] ?? '')))
+  const [ value = '' ] = values
+  return values.size === 1 ? value : null
 }
 
 /** Empty string means "no tag", not "the number zero" — hence the blank check. */
@@ -85,38 +106,25 @@ function parseField (field: TagField, value: string): string | number | undefine
   if (!trimmed)
     return undefined
 
-  if (!(FIELD_META[field].type === 'number' || FIELD_META[field].type === 'rating'))
+  const { type } = FIELD_META[field]
+  if (type === 'text' || type === 'multiline')
     return trimmed
 
   const parsed = Number(trimmed)
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-type TagInputsProps = {
-  readonly fields:   readonly TagField[]
-  readonly form:     FormState
-  readonly onChange: (field: TagField, value: string) => void
-}
-
-type TagInputProps = {
-  readonly field:    TagField
-  readonly value:    string
-  readonly onChange: (field: TagField, value: string) => void
-}
-
-/**
- * One tag row. Split out of `TagInputs` so the map callback stays a plain
- * projection rather than a component definition inlined in JSX.
- */
 function TagInput ({ field, value, onChange }: TagInputProps) {
   const { label, type } = FIELD_META[field]
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-    onChange(field, event.target.value)
+  const control         = {
+    value:       value ?? '',
+    placeholder: value === null ? 'Multiple values' : undefined,
+    onChange:    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange(field, event.target.value),
+  }
 
   // A rating is a fixed 0-5 scale, so it gets a control that says so rather
-  // than a number box the user has to guess the range of. `0` clears it,
-  // which `parseField` maps back to "no tag" via the blank string.
+  // than a number box the user has to guess the range of. `0` clears it.
   if (type === 'rating')
     return <div className='field rating-field'>
       <span>{label}</span>
@@ -131,177 +139,203 @@ function TagInput ({ field, value, onChange }: TagInputProps) {
   if (type === 'multiline')
     return <label className='field'>
       <span>{label}</span>
-
-      <textarea
-        rows={ field === 'lyrics' ? LYRICS_ROWS : MULTILINE_ROWS }
-        value={ value }
-        onChange={ handleChange } />
+      <textarea rows={ field === 'lyrics' ? LYRICS_ROWS : MULTILINE_ROWS } { ...control } />
     </label>
 
   return <Input
     label={ label }
     type={ type }
-    value={ value }
-    onChange={ handleChange } />
-}
-
-function TagInputs ({ fields, form, onChange }: TagInputsProps) {
-  return <>
-    {fields.map(field =>
-      <TagInput key={ field } field={ field } value={ form[field] } onChange={ onChange } />
-    )}
-  </>
+    step={ field === 'bpm' ? 'any' : undefined }
+    required={ REQUIRED_FIELDS.has(field) && value !== null }
+    { ...control } />
 }
 
 /** Artwork preview plus its replace/remove controls. */
-type ArtworkFieldProps = {
-  readonly art?:    string
-  readonly color?:  string
-  readonly album:   string
-  readonly onPick:  (dataUrl: string) => void
-  readonly onClear: () => void
-}
-
-function ArtworkField ({ art, color, album, onPick, onClear }: ArtworkFieldProps) {
-  const fileRef = useRef<HTMLInputElement>(null)
-
-  const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file                = event.currentTarget.files?.[0]
-    event.currentTarget.value = ''
-    if (!file)
-      return
-
-    // Artwork is stored inline as a data URL, the same shape the scanner
-    // produces from an embedded picture frame — so nothing downstream has to
-    // care whether the image came from a tag or from this picker.
-    const reader = new FileReader()
-    reader.addEventListener('load', () => {
-      if (typeof reader.result === 'string')
-        onPick(reader.result)
-    })
-    reader.readAsDataURL(file)
-  }
-
+function ArtworkField ({ src, color, label, onPick, onClear }: ArtworkFieldProps) {
   return <div className='artwork-field'>
     <figure className='art-preview' style={{ backgroundColor: color }}>
-      {art
-        ? <img src={ art } alt={ `Album artwork for ${album}` } />
+      {src
+        ? <img src={ src } alt={ label } />
         : <Icon name='music' />
       }
     </figure>
 
     <menu className='artwork-actions'>
       <li>
-        <Button
-          type='button'
-          variant='secondary'
-          size='sm'
-          onClick={ () =>
-            fileRef.current?.click() }>
-          {art ? 'Replace' : 'Add artwork'}
-        </Button>
+        <label className='button secondary sm'>
+          {src ? 'Replace' : 'Add artwork'}
+
+          <input
+            className='sr-only'
+            aria-label='Choose album artwork'
+            type='file'
+            accept='image/*'
+            onChange={ event => {
+              const [ file ]            = event.currentTarget.files ?? []
+              event.currentTarget.value = ''
+              if (file)
+                onPick(file)
+            } } />
+        </label>
       </li>
 
       <li>
-        <Button type='button' variant='ghost' size='sm' disabled={ !art } onClick={ onClear }>
-          Remove
-        </Button>
+        <Button type='button' variant='ghost' size='sm' disabled={ !src } onClick={ onClear }>Remove</Button>
       </li>
     </menu>
-
-    <input
-      ref={ fileRef }
-      aria-label='Choose album artwork'
-      type='file'
-      accept='image/*'
-      hidden
-      onChange={ handleFile } />
   </div>
 }
 
-interface TagEditorFormProps {
-  readonly track:   Track
-  readonly onClose: () => void
-  readonly onSaved: () => void
+/** A preview URL for a picked file, released with it. */
+function useObjectUrl (file: File | null): string | undefined {
+  const [ url, setUrl ] = useState<string | undefined>(undefined)
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- An object URL has to be revoked, so its lifetime is an effect's.
+  useEffect(() => {
+    if (!file)
+      return
+
+    const created = URL.createObjectURL(file)
+    setUrl(created)
+    return () => {
+      setUrl(undefined)
+      URL.revokeObjectURL(created)
+    }
+  }, [ file ])
+
+  return url
 }
 
-function TagEditorForm ({ track, onClose, onSaved }: TagEditorFormProps) {
-  const data              = useData()
-  const [ form, setForm ] = useState<FormState>(() =>
-    readForm(track))
-  // Artwork is not on the track — it is fetched per id. `artEdit` stays
-  // `undefined` until the user actually touches it, which is what keeps a save
-  // from rewriting (or worse, clearing) a cover nobody meant to change.
-  const storedArt                     = useArtwork(track.id, 'full')
-  const [ artEdit, setArtEdit ]       = useState<string | undefined>(undefined)
-  const [ artCleared, setArtCleared ] = useState(false)
-  const [ status, setStatus ]         = useState<string | null>(null)
+function FileInfo ({ track }: FileInfoProps) {
+  const facts: readonly (readonly [ string, React.ReactNode ])[] = [
+    [ 'File', track.path ],
+    [ 'Format', track.format ],
+    [ 'Duration', <time key='duration' dateTime={ isoDuration(track.duration) }>{formatTime(track.duration)}</time> ],
+    [ 'Bitrate', track.bitrate && `${Math.round(track.bitrate / 1000)} kbps` ],
+    [ 'Sample rate', track.sampleRate && `${track.sampleRate} Hz` ],
+    [ 'Channels', track.channels ],
+  ]
 
-  const art = artCleared ? undefined : artEdit ?? storedArt
+  return <dl className='file-info'>
+    {facts.map(([ term, detail ]) =>
+      detail &&
+        <div key={ term }>
+          <dt>{term}</dt>
+          <dd>{detail}</dd>
+        </div>
+    )}
+  </dl>
+}
 
-  const setArt = (value: string | undefined) => {
-    setArtCleared(value === undefined)
-    setArtEdit(value)
-  }
+/** What has been typed and picked so far, and how to keep it. */
+function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
+  const { updateTracks, setArtwork } = useLibrary()
+  const { writeTagsToFiles }         = useSettings()
+  const [ edits, setEdits ]          = useState<Edits>({})
+
+  /** `undefined` until the cover is touched; `null` to remove it. */
+  const [ cover, setCover ]   = useState<File | null | undefined>(undefined)
+  const [ saving, setSaving ] = useState(false)
 
   const setField = (field: TagField, value: string) =>
-    setForm(current =>
+    setEdits(current =>
       ({ ...current, [field]: value }))
 
-  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const patch = useMemo<TrackPatch>(() =>
+    Object.fromEntries((Object.entries(edits) as [TagField, string][])
+      .filter(([ field, value ]) =>
+        value !== sharedValue(tracks, field))
+      .map(([ field, value ]) =>
+        [ field, parseField(field, value) ])), [ edits, tracks ])
+  const isPatched = Object.keys(patch).length > 0
 
-    // Assigning through the model's setters is what marks it dirty and, in
-    // turn, schedules the write — mutating a copy would update the screen and
-    // persist nothing.
-    const target = track as unknown as Record<string, unknown>
-    for (const field of ALL_FIELDS)
-      target[field] = parseField(field, form[field])
+  const save = async () => {
+    const ids = tracks.map(track =>
+      track.id)
 
-    // Untouched artwork is left off the write entirely rather than assigned
-    // back — the model only sends columns it carries, so silence here means
-    // "leave album_art alone" instead of "set it to whatever I happened to
-    // have loaded".
-    if (artCleared || artEdit !== undefined) {
-      // Seed what the database currently holds before clearing, so removal
-      // registers as a change: the setter ignores an assignment equal to the
-      // value it already has, and a list-hydrated track has none.
-      if (artCleared && storedArt !== undefined)
-        target.albumArt = storedArt
-      target.albumArt = artCleared ? undefined : artEdit
-    }
-
+    setSaving(true)
     try {
-      await data.upsertTrack(track.toDTO() as TrackDTO)
-      setStatus('Saved')
+      if (isPatched)
+        await updateTracks(ids, patch, writeTagsToFiles)
+      if (cover !== undefined)
+        await setArtwork(ids, cover, writeTagsToFiles)
+
+      notify({ message: tracks.length > 1
+        ? `Saved ${tracks.length} tracks`
+        : `Saved “${patch.title ?? tracks[0]?.title ?? ''}”` })
       onSaved()
     }
     catch (error) {
-      console.error('Failed to save tags:', error)
-      setStatus('Could not save — see the console for details')
+      notify({ tone: 'error', message: `Tags: ${error instanceof Error ? error.message : String(error)}` })
+      setSaving(false)
     }
   }
 
+  return {
+    valueOf: (field: TagField) =>
+      edits[field] ?? sharedValue(tracks, field),
+    setField,
+    cover,
+    setCover,
+    canSave: !saving && (cover !== undefined || isPatched),
+    save,
+  }
+}
+
+/** The cover the tracks have in common, or the one picked to replace it. */
+function useEditedCover (tracks: readonly Track[], cover: File | null | undefined): string | undefined {
+  const [ first ] = tracks
+  const isShared  = tracks.every(track =>
+    track.artId === first?.artId)
+  const stored = useArtwork(isShared ? first?.artId : undefined)
+  const picked = useObjectUrl(cover ?? null)
+
+  return cover === null ? undefined : picked ?? stored
+}
+
+function TagEditorForm ({ tracks, onClose }: TagEditorFormProps) {
+  const { writeTagsToFiles } = useSettings()
+  const [ first ]            = tracks
+  const isBatch              = tracks.length > 1
+
+  const { valueOf, setField, cover, setCover, canSave, save } = useTagEdits(tracks, onClose)
+  const art                                                   = useEditedCover(tracks, cover)
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void save()
+  }
+
+  const inputsFor = (fields: readonly TagField[]) =>
+    fields
+      .filter(field =>
+        !isBatch || !SINGLE_TRACK_FIELDS.has(field))
+      .map(field =>
+        <TagInput
+          key={ field }
+          field={ field }
+          value={ valueOf(field) }
+          onChange={ setField } />)
+
   return <article className='tag-editor-view'>
     <header className='tag-editor-header'>
-      <h2>Edit Tags</h2>
-      <Button type='button' variant='ghost' onClick={ onClose }>← Back</Button>
+      <h2>{isBatch ? `Edit ${tracks.length} tracks` : 'Edit Tags'}</h2>
     </header>
 
-    <form onSubmit={ handleSave }>
+    <form onSubmit={ handleSubmit }>
       <div className='editor-layout'>
         <ArtworkField
-          art={ art }
-          color={ track.coverColor }
-          album={ track.album }
-          onPick={ setArt }
+          src={ art }
+          color={ first?.coverColor }
+          label={ `Album artwork for ${first?.album ?? ''}` }
+          onPick={ setCover }
           onClear={ () =>
-            setArt(undefined) } />
+            setCover(null) } />
 
-        <div className='form-stack'>
+        <section className='form-stack'>
           <fieldset className='form-stack'>
             <legend className='sr-only'>Tags</legend>
-            <TagInputs fields={ PRIMARY_TAG_FIELDS } form={ form } onChange={ setField } />
+            {inputsFor(PRIMARY_TAG_FIELDS)}
 
             <details className='tag-extended'>
               <summary>
@@ -309,92 +343,77 @@ function TagEditorForm ({ track, onClose, onSaved }: TagEditorFormProps) {
                 More tags
               </summary>
 
-              <div className='form-stack'>
-                <TagInputs fields={ EXTENDED_TAG_FIELDS } form={ form } onChange={ setField } />
-              </div>
+              <div className='form-stack'>{inputsFor(EXTENDED_TAG_FIELDS)}</div>
             </details>
           </fieldset>
 
-          <dl className='file-info'>
-            <div>
-              <dt>File</dt>
-              <dd>{track.path}</dd>
-            </div>
-
-            <div>
-              <dt>Format</dt>
-              <dd>{track.format}</dd>
-            </div>
-
-            <div>
-              <dt>Duration</dt>
-
-              <dd>
-                <time dateTime={ isoDuration(track.duration) }>{formatTime(track.duration)}</time>
-              </dd>
-            </div>
-
-            {track.bitrate !== undefined &&
-                <div>
-                  <dt>Bitrate</dt>
-
-                  <dd>
-                    {Math.round(track.bitrate / 1000)}
-                    {' '}
-                    kbps
-                  </dd>
-                </div>
-            }
-
-            {track.sampleRate !== undefined &&
-                <div>
-                  <dt>Sample rate</dt>
-
-                  <dd>
-                    {track.sampleRate}
-                    {' '}
-                    Hz
-                  </dd>
-                </div>
-            }
-
-            {track.channels !== undefined &&
-                <div>
-                  <dt>Channels</dt>
-                  <dd>{track.channels}</dd>
-                </div>
-            }
-          </dl>
-        </div>
+          {!isBatch && first && <FileInfo track={ first } />}
+        </section>
       </div>
 
       <footer className='footer-actions'>
-        {status && <p className='status-note' role='status'>{status}</p>}
+        <p className='status-note'>
+          {writeTagsToFiles
+            ? 'Saves to the library and into the audio files'
+            : 'Saves to the library; the files stay as they are'}
+        </p>
+
         <Button type='button' variant='ghost' onClick={ onClose }>Cancel</Button>
-        <Button type='submit' variant='primary'>Save Changes</Button>
+        <Button type='submit' variant='primary' disabled={ !canSave }>Save Changes</Button>
       </footer>
     </form>
   </article>
 }
 
-export function TagEditorView () {
-  const { closeOverlay, editingTrackId } = useUI()
-  const { tracks, setTracks }            = useLibrary()
-  const track                            = tracks.find(candidate =>
-    candidate.id === editingTrackId) || tracks[0]
+/** The tracks being edited, with one alone read in full so its lyrics are there. */
+function useEditedTracks (): readonly Track[] | null {
+  const { editingTrackIds } = useUI()
+  const { trackById }       = useLibrary()
+  const data                = useData()
+  const [ full, setFull ]   = useState<Track | null>(null)
+  const onlyId              = editingTrackIds.length === 1 ? editingTrackIds[0] : undefined
 
-  if (!track)
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Reads the full row asynchronously; list rows leave the lyrics out.
+  useEffect(() => {
+    if (!onlyId)
+      return
+
+    let live = true
+    data.readTrack(onlyId)
+      .catch(() =>
+        null)
+      .then(row => {
+        if (live)
+          setFull(row ?? trackById.get(onlyId) ?? null)
+      })
+    return () => {
+      live = false
+    }
+    // The track is read as it was when the editor opened; nothing that happens
+    // to the library meanwhile may change what is under the user's cursor.
+  }, [ data, onlyId ])
+
+  return useMemo(() => {
+    if (onlyId)
+      return full?.id === onlyId ? [ full ] : null
+
+    return editingTrackIds.map(id =>
+      trackById.get(id)).filter(track =>
+      track !== undefined)
+  }, [ onlyId, full, editingTrackIds, trackById ])
+}
+
+export function TagEditorView () {
+  const { closeOverlay } = useUI()
+  const tracks           = useEditedTracks()
+
+  if (tracks === null)
+    return <article className='tag-editor-view' aria-busy='true' />
+
+  if (tracks.length === 0)
     return <article className='tag-editor-view empty-state'>
       <p>No track selected</p>
     </article>
 
-  return <TagEditorForm
-    key={ track.id }
-    track={ track }
-    onClose={ closeOverlay }
-    onSaved={ () =>
-    // The models were edited in place, so nothing downstream has changed
-    // identity. Republishing them is what tells React to re-render the
-    // library with the new titles.
-      setTracks([ ...tracks ]) } />
+  return <TagEditorForm tracks={ tracks } onClose={ closeOverlay } />
 }

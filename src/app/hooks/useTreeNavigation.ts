@@ -17,6 +17,22 @@ export interface FlatNode {
   readonly parentPath: string | null
 }
 
+interface TreeNavigation {
+  readonly visible:     readonly FlatNode[]
+  readonly focusedPath: string | null
+  readonly setFocused:  (path: string) => void
+  readonly onKeyDown:   (event: React.KeyboardEvent) => void
+}
+
+interface TreeNavigationOptions {
+  readonly folders:  readonly FolderNode[]
+  readonly onSelect: (path: string) => void
+  readonly onToggle: (path: string) => void
+}
+
+/** A key handler; reports whether it consumed the event. */
+type KeyHandler = (entry: FlatNode, index: number) => boolean
+
 /** Depth-first walk of the nodes a user can currently see. */
 export function flattenVisible (
   folders: readonly FolderNode[],
@@ -33,22 +49,6 @@ export function flattenVisible (
 
   return out
 }
-
-interface TreeNavigation {
-  readonly visible:     readonly FlatNode[]
-  readonly focusedPath: string | null
-  readonly setFocused:  (path: string) => void
-  readonly onKeyDown:   (event: React.KeyboardEvent) => void
-}
-
-interface TreeNavigationOptions {
-  readonly folders:  readonly FolderNode[]
-  readonly onSelect: (path: string) => void
-  readonly onToggle: (path: string) => void
-}
-
-/** A key handler; reports whether it consumed the event. */
-type KeyHandler = (entry: FlatNode, index: number) => boolean
 
 /** See module docstring. */
 export function useTreeNavigation ({ folders, onSelect, onToggle }: TreeNavigationOptions): TreeNavigation {

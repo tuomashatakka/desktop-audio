@@ -1,18 +1,20 @@
 .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
+  position:    absolute;
+  inline-size: 1px;
+  block-size:  1px;
+  padding:     0;
+  overflow:    hidden;
+  clip-path:   inset(50%);
   white-space: nowrap;
 }
 
+
 :where(.prompt-actions, .footer-actions) {
-  display: flex;
+  display:         flex;
   justify-content: flex-end;
-  gap: var(--sp-2);
+  gap:             var(--sp-2);
 }
+
 
 :where(
   .library-toolbar h1,
@@ -27,11 +29,12 @@
   .path-item > span,
   .file-info dd
 ) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-inline-size: 0;
+  overflow:        hidden;
+  text-overflow:   ellipsis;
+  white-space:     nowrap;
 }
+
 
 /*
  * The elevated-surface recipe, which several components had each re-written.
@@ -43,12 +46,13 @@
  * a component overriding `box-shadow` directly would silently lose, while
  * setting `--surface-shadow` is read at use time and always wins.
  */
-:where(.surface, .overlay-dialog, .popover-panel, .context-menu-window) {
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
+:where(.surface, .overlay-dialog, .popover-panel, .notice) {
+  background:    var(--bg-raised);
+  border:        1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--surface-shadow, var(--shadow-card));
+  box-shadow:    var(--surface-shadow, var(--shadow-card));
 }
+
 
 /*
  * Edge-fade masks. The literal `#000` is a mask alpha channel, not a colour —
@@ -56,16 +60,17 @@
  */
 :where(.fade-y) {
   --fade-start: 0%;
-  --fade-end: 12%;
-  mask-image: linear-gradient(to bottom,
+  --fade-end:   12%;
+  mask-image:   linear-gradient(to bottom,
     transparent var(--fade-start), #000 var(--fade-end),
     #000 calc(100% - var(--fade-end)), transparent 100%);
 }
 
+
 :where(.fade-x) {
   --fade-start: 0%;
-  --fade-end: 12%;
-  mask-image: linear-gradient(to right,
+  --fade-end:   12%;
+  mask-image:   linear-gradient(to right,
     transparent var(--fade-start), #000 var(--fade-end),
     #000 calc(100% - var(--fade-end)), transparent 100%);
 }

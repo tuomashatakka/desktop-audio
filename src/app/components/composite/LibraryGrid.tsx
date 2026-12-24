@@ -1,24 +1,37 @@
-/* eslint-disable react-strict/no-style-prop -- Virtual item offsets and measured card widths are runtime geometry; CSS still owns presentation. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
-import type { VirtualItem } from '@tanstack/react-virtual'
-import type { BucketGrouping, GridDensity, Grouping, GroupScope, Track } from '../../contexts'
-import { buildGroups } from '../../utils/grouping'
-import type { GroupBlock } from '../../utils/grouping'
-import { setDragPayload } from '../../utils/dnd'
-import { basename } from './Breadcrumbs'
-import { MediaCard } from './MediaCard'
-import type { ContextMenuPoint } from '../../services/types'
-
-
 /**
- * What a right-clicked card stands for. A bucket card has no single track, so
- * the two cannot share one menu: the caller reads the kind and shows the item
- * set that actually applies.
+ * Card browsing for the library.
+ *
+ * What a card *is* follows the grouping: ungrouped there is one per track,
+ * which plays when it is opened, and every other mode has one per bucket, which
+ * opens as a list. Only the cards near the viewport exist, so a grid of six
+ * thousand asks for a few dozen covers.
  */
-export type GridMenuTarget =
-  | { readonly kind: 'track'; readonly track: Track } |
-  { readonly kind: 'group'; readonly tracks: readonly Track[] }
+/* eslint-disable react-strict/no-style-prop -- Where a card is, and how wide, is
+   runtime geometry; CSS still owns what it looks like. */
+import { useMemo, useRef } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
+import { useSettings, useUI } from '../../contexts'
+import type { GridDensity, Grouping, GroupScope, Track } from '../../contexts'
+import { useElementWidth } from '../../hooks/useElementWidth'
+import { useScrollWindow } from '../../hooks/useScrollWindow'
+import { TITLE_ORDER, useSortableTable } from '../../hooks/useSortableTable'
+import { setDragPayload } from '../../utils/dnd'
+import type { DragPayload } from '../../utils/dnd'
+import { afterPointerRelease } from '../../utils/events'
+import { layoutGrid } from '../../utils/gridLayout'
+import type { GridLayout } from '../../utils/gridLayout'
+import { buildGroups } from '../../utils/grouping'
+import { basename } from '../../utils/paths'
+import type { PopoverPoint } from '../atomic/Popover'
+import { MediaCard } from './MediaCard'
+
+
+const MIN_CARD_WIDTH: Readonly<Record<GridDensity, number>> = { 'grid-sm': 128, 'grid-lg': 200 }
+
+/** The two lines under a cover and the card's padding, at the normal type size. */
+const CAPTION_HEIGHT = 52
+
+const GAP = 8
 
 interface LibraryGridProps {
   readonly tracks:   readonly Track[]
@@ -29,251 +42,136 @@ interface LibraryGridProps {
   readonly onOpen: (scope: GroupScope) => void
   readonly onPlay: (tracks: readonly Track[], startIndex: number) => void
 
-  /**
-   * Right-click on a card. Without it the grid has no context menu at all,
-   * which is what once left the tag editor unreachable in every grid density —
-   * the track row's menu is the only other way to open it.
-   */
-  readonly onContextMenu?: (target: GridMenuTarget, point: ContextMenuPoint) => void
+  /** Right-click on a card, with the track or every track it stands for. */
+  readonly onContextMenu?: (tracks: readonly Track[], point: PopoverPoint) => void
 }
 
-interface GridLayout {
-  readonly density:   GridDensity
-  readonly columns:   number
-  readonly cardWidth: number
-  readonly gap:       number
+/** What one tile shows and does, whichever kind it is. */
+interface Card {
+  readonly key:      string
+  readonly title:    string
+  readonly subtitle: string
+
+  /** What it stands for: one track, or a bucket of them. */
+  readonly tracks: readonly Track[]
+  readonly drag:   DragPayload
+  readonly scope:  GroupScope | null
 }
 
-const CARD_WIDTH_BY_DENSITY: Record<GridDensity, number> = {
-  'grid-sm': 128,
-  'grid-lg': 200,
+interface GridCardProps extends Pick<LibraryGridProps, 'onPlay' | 'onContextMenu'> {
+  readonly card:   Card
+  readonly index:  number
+  readonly count:  number
+  readonly layout: GridLayout
+  readonly onOpen: () => void
 }
 
-/** Fallback for `--sp-2` before computed styles are measurable. */
-const DEFAULT_GRID_GAP = 8
+const trackCard = (track: Track): Card =>
+  ({
+    key:      track.id,
+    title:    track.title,
+    subtitle: track.artist,
+    tracks:   [ track ],
+    drag:     { kind: 'tracks', trackIds: [ track.id ], label: track.title },
+    scope:    null,
+  })
 
-/** Cover plus the two single-line labels and the card's own padding. */
-const CARD_CHROME_HEIGHT = 52
+const bucketCards = (tracks: readonly Track[], grouping: Exclude<Grouping, 'none'>, sorted: boolean): readonly Card[] =>
+  buildGroups(tracks, grouping, sorted).map(({ key, label, subtitle, tracks: members }) =>
+    ({
+      key,
+      subtitle,
+      title:  grouping === 'path' ? basename(label) : label,
+      tracks: members,
+      drag:   { kind: 'group', grouping, key, label },
+      scope:  { grouping, key, label },
+    }))
 
-/** Two extra rows make a fast trackpad fling look continuous. */
-const GRID_OVERSCAN_ROWS = 2
+/** How far each arrow key moves, in cards. */
+const steps = (columns: number): Readonly<Record<string, number>> =>
+  ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns })
 
-/** Lets tests and the first pre-measure render show useful content. */
-const INITIAL_VIEWPORT_HEIGHT = 800
+function GridCard ({ card, index, count, layout, onOpen, onPlay, onContextMenu }: GridCardProps) {
+  const { title, subtitle, tracks, drag, scope } = card
+  const { x, y }                                 = layout.position(index)
+  const [ cover ]                                = tracks
 
-function initialLayout (density: GridDensity): GridLayout {
-  return {
-    density,
-    columns:   1,
-    cardWidth: CARD_WIDTH_BY_DENSITY[density],
-    gap:       DEFAULT_GRID_GAP,
-  }
-}
+  const openMenu = (event: MouseEvent) => {
+    event.preventDefault()
 
-function useGridLayout (
-  scrollRef: React.RefObject<HTMLDivElement | null>,
-  density: GridDensity
-): GridLayout {
-  const [ measured, setMeasured ] = useState<GridLayout>(() =>
-    initialLayout(density))
-
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- ResizeObserver is the browser's subscription for the scroll viewport whose width determines the virtualizer's lane count.
-  useEffect(() => {
-    const element = scrollRef.current
-    if (!element || typeof ResizeObserver === 'undefined')
-      return
-
-    const measure = (contentWidth: number) => {
-      const style    = getComputedStyle(element)
-      const minWidth = Number.parseFloat(style.getPropertyValue('--card')) ||
-        CARD_WIDTH_BY_DENSITY[density]
-      const gap       = Number.parseFloat(style.columnGap) || DEFAULT_GRID_GAP
-      const columns   = Math.max(1, Math.floor((contentWidth + gap) / (minWidth + gap)))
-      const cardWidth = contentWidth > 0
-        ? (contentWidth - gap * (columns - 1)) / columns
-        : minWidth
-
-      setMeasured(current => {
-        const next = { density, columns, cardWidth, gap }
-        return current.density === next.density &&
-          current.columns === next.columns &&
-          current.cardWidth === next.cardWidth &&
-          current.gap === next.gap
-          ? current
-          : next
-      })
-    }
-
-    const initialStyle = getComputedStyle(element)
-    measure(Math.max(
-      0,
-      element.clientWidth -
-        Number.parseFloat(initialStyle.paddingLeft) -
-        Number.parseFloat(initialStyle.paddingRight)
-    ))
-
-    const observer = new ResizeObserver(entries => {
-      const entry = entries[0]
-      if (entry)
-        measure(entry.contentRect.width)
-    })
-    observer.observe(element)
-
-    return () =>
-      observer.disconnect()
-  }, [ density, scrollRef ])
-
-  return measured.density === density ? measured : initialLayout(density)
-}
-
-interface VirtualCardProps {
-  readonly item:           VirtualItem
-  readonly itemCount:      number
-  readonly layout:         GridLayout
-  readonly grouping:       Grouping
-  readonly tracks:         readonly Track[]
-  readonly groups:         readonly GroupBlock[]
-  readonly measureElement: (node: HTMLLIElement | null) => void
-  readonly onOpen:         (scope: GroupScope) => void
-  readonly onPlay:         (tracks: readonly Track[], startIndex: number) => void
-  readonly onContextMenu?: (target: GridMenuTarget, point: ContextMenuPoint) => void
-}
-
-/** One mounted card from the virtual list; track and bucket variants share the list item. */
-function VirtualCard ({
-  item, itemCount, layout, grouping, tracks, groups, measureElement, onOpen, onPlay, onContextMenu,
-}: VirtualCardProps) {
-  const style = {
-    width:     layout.cardWidth,
-    transform: `translate3d(${item.lane * (layout.cardWidth + layout.gap)}px, ${item.start}px, 0)`,
-  }
-
-  /** Screen coordinates, like the track table's: the menu is its own window. */
-  const openMenu = (target: GridMenuTarget) =>
-    (event: React.MouseEvent) => {
-      if (!onContextMenu)
-        return
-
-      event.preventDefault()
-      onContextMenu(target, { x: event.screenX, y: event.screenY })
-    }
-
-  let card: React.ReactNode
-
-  if (grouping === 'none') {
-    const track = tracks[item.index]
-    if (!track)
-      return null
-
-    card = <MediaCard
-      title={ track.title }
-      subtitle={ track.artist }
-      trackId={ track.id }
-      color={ track.coverColor }
-      onOpen={ () =>
-        onPlay(tracks, item.index) }
-      onDragStart={ event =>
-        setDragPayload(event.dataTransfer, {
-          kind:     'tracks',
-          trackIds: [ track.id ],
-          label:    track.title,
-        }) }
-      onContextMenu={ openMenu({ kind: 'track', track }) } />
-  }
-  else {
-    const group = groups[item.index]
-    if (!group)
-      return null
-
-    card = <MediaCard
-      title={ grouping === 'path' ? basename(group.label) : group.label }
-      subtitle={ group.subtitle }
-      trackId={ group.tracks[0]?.id }
-      color={ group.tracks[0]?.coverColor }
-      playLabel={ `Play ${group.label}` }
-      onOpen={ () =>
-        onOpen({ grouping: grouping as BucketGrouping, key: group.key, label: group.label }) }
-      onPlay={ () =>
-        onPlay(group.tracks, 0) }
-      onDragStart={ event =>
-        setDragPayload(event.dataTransfer, {
-          kind:     'group',
-          grouping: grouping as BucketGrouping,
-          key:      group.key,
-          label:    group.label,
-        }) }
-      onContextMenu={ openMenu({ kind: 'group', tracks: group.tracks }) } />
+    const point = { x: event.clientX, y: event.clientY }
+    afterPointerRelease(event.buttons, () =>
+      onContextMenu?.(tracks, point))
   }
 
   return <li
-    ref={ measureElement }
-    style={ style }
-    data-index={ item.index }
-    aria-posinset={ item.index + 1 }
-    aria-setsize={ itemCount }>
-    {card}
+    style={{ width: layout.cardWidth, height: layout.cardHeight, transform: `translate(${x}px, ${y}px)` }}
+    data-index={ index }
+    aria-posinset={ index + 1 }
+    aria-setsize={ count }>
+    <MediaCard
+      title={ title }
+      subtitle={ subtitle }
+      artId={ cover?.artId }
+      color={ cover?.coverColor }
+      onOpen={ onOpen }
+      onPlay={ scope
+        ? () =>
+          onPlay(tracks, 0)
+        : undefined }
+      onDragStart={ event =>
+        setDragPayload(event.dataTransfer, drag) }
+      onContextMenu={ openMenu } />
   </li>
 }
 
-/**
- * Card browsing for the library.
- *
- * What a card *is* follows the grouping selector: ungrouped shows one card per
- * track that plays when clicked, and every other mode shows one card per
- * bucket that opens as a list. The flat semantic list is virtualized in lanes,
- * so a 6000-track grid mounts only the cards around the viewport and therefore
- * requests artwork only for those cards.
- */
 export function LibraryGrid ({ tracks, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const groups    = useMemo(() =>
-    buildGroups(tracks, grouping), [ tracks, grouping ])
-  const layout = useGridLayout(scrollRef, density)
-
-  const itemCount = grouping === 'none' ? tracks.length : groups.length
-
-  const itemKey = useCallback((index: number) =>
-    grouping === 'none'
-      ? tracks[index]?.id ?? index
-      : groups[index]?.key ?? index, [ grouping, tracks, groups ])
-
-  const virtualizer = useVirtualizer<HTMLDivElement, HTMLLIElement>({
-    count:            itemCount,
-    getScrollElement: () =>
-      scrollRef.current,
-    estimateSize: () =>
-      layout.cardWidth + CARD_CHROME_HEIGHT,
-    getItemKey: itemKey,
-    gap:        layout.gap,
-    lanes:      layout.columns,
-    overscan:   layout.columns * GRID_OVERSCAN_ROWS,
-
-    // React 19 can schedule these scroll updates naturally; forcing flushSync
-    // works against the non-blocking library commits feeding this grid.
-    useFlushSync:                        false,
-    useAnimationFrameWithResizeObserver: true,
-    initialRect:                         {
-      width:  layout.cardWidth,
-      height: INITIAL_VIEWPORT_HEIGHT,
-    },
+  const scrollRef         = useRef<HTMLDivElement>(null)
+  const listRef           = useRef<HTMLUListElement>(null)
+  const { sort, setSort } = useUI()
+  const { fontScale }     = useSettings()
+  const { sorted, order } = useSortableTable(tracks, {
+    sort, setSort, naturalOrder: null, fallback: grouping === 'none' ? TITLE_ORDER : null,
   })
 
-  const size      = density === 'grid-lg' ? 'lg' : 'sm'
-  const listStyle = { height: virtualizer.getTotalSize() }
+  const cards = useMemo(() =>
+    grouping === 'none' ? sorted.map(trackCard) : bucketCards(sorted, grouping, order !== null), [ sorted, grouping, order ])
 
-  return <div ref={ scrollRef } className='library-grid-scroll' data-size={ size }>
-    <ul className='library-grid' style={ listStyle } data-size={ size }>
-      {virtualizer.getVirtualItems().map(item =>
-        <VirtualCard
-          key={ item.key }
-          item={ item }
-          itemCount={ itemCount }
+  const width  = useElementWidth(scrollRef)
+  const layout = useMemo(() =>
+    layoutGrid(cards.length, {
+      width,
+      minCardWidth:  MIN_CARD_WIDTH[density],
+      captionHeight: CAPTION_HEIGHT * fontScale,
+      gap:           GAP,
+    }), [ cards.length, width, density, fontScale ])
+
+  const { from, to }   = useScrollWindow(scrollRef, listRef)
+  const { start, end } = layout.cardsIn(from, to)
+
+  /** Arrow keys move between cards the way they are laid out. */
+  const handleKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    const step  = steps(layout.columns)[event.key]
+    const index = Number((event.target as HTMLElement).closest('li')?.dataset.index)
+    const next  = index + (step ?? NaN)
+    if (!(next >= 0 && next < cards.length))
+      return
+
+    event.preventDefault()
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${next}"] .card-open`)?.focus()
+  }
+
+  return <div ref={ scrollRef } className='library-grid-scroll'>
+    <ul ref={ listRef } className='library-grid' style={{ height: layout.height }} onKeyDown={ handleKeyDown }>
+      {cards.slice(start, end).map((card, i) =>
+        <GridCard
+          key={ card.key }
+          card={ card }
+          index={ start + i }
+          count={ cards.length }
           layout={ layout }
-          grouping={ grouping }
-          tracks={ tracks }
-          groups={ groups }
-          measureElement={ virtualizer.measureElement }
-          onOpen={ onOpen }
+          onOpen={ () =>
+            card.scope ? onOpen(card.scope) : onPlay(sorted, start + i) }
           onPlay={ onPlay }
           onContextMenu={ onContextMenu } />)}
     </ul>

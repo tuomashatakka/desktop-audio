@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import {
   useSettings, useAudio, DSP_RANGES,
   withEqGain, withFlatEq, withEqEnabled, withCompressor, withLimiter,
 } from '../../contexts'
 import type { DspSettings, DynamicsModule } from '../../contexts'
+import { useFrameLoop } from '../../hooks/useFrameLoop'
 import { Button, Knob } from '../atomic'
 import { EqCurve } from './EqCurve'
 
@@ -21,6 +22,24 @@ interface KnobSpec {
   readonly step:   number
   readonly unit:   string
   readonly change: (value: number) => (dsp: DspSettings) => DspSettings
+}
+
+interface ReductionMeterProps {
+  readonly module: DynamicsModule
+  readonly label:  string
+}
+
+interface ModuleHeaderProps {
+  readonly title:     string
+  readonly enabled:   boolean
+  readonly onToggle:  (on: boolean) => void
+  readonly children?: React.ReactNode
+}
+
+interface KnobRowProps {
+  readonly specs:    readonly KnobSpec[]
+  readonly disabled: boolean
+  readonly onChange: (change: (dsp: DspSettings) => DspSettings) => void
 }
 
 function compressorKnobs (dsp: DspSettings): readonly KnobSpec[] {
@@ -49,11 +68,6 @@ function limiterKnobs (dsp: DspSettings): readonly KnobSpec[] {
   ]
 }
 
-interface ReductionMeterProps {
-  readonly module: DynamicsModule
-  readonly label:  string
-}
-
 /**
  * Live gain reduction for one module.
  *
@@ -66,27 +80,12 @@ function ReductionMeter ({ module, label }: ReductionMeterProps) {
   const { reductionOf } = useAudio()
   const meterRef        = useRef<HTMLMeterElement | null>(null)
 
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Owns a `requestAnimationFrame` loop that reads gain reduction off a live Web Audio node and writes it onto a `<meter>` through a ref, so React renders it once.
-  useEffect(() => {
-    let frame = 0
-
-    const paint = () => {
-      // `reduction` is negative dB; a meter fills from its start, so the
-      // magnitude is what gets shown.
-      if (meterRef.current)
-        meterRef.current.value = Math.min(METER_RANGE, -reductionOf(module))
-
-      frame = requestAnimationFrame(paint)
-    }
-
-    // Once synchronously as well as from the loop: rAF is suspended while the
-    // window is hidden or occluded, and without this the meter opens empty and
-    // stays that way until the window comes forward.
-    paint()
-
-    return () =>
-      cancelAnimationFrame(frame)
-  }, [ reductionOf, module ])
+  // `reduction` is negative dB; a meter fills from its start, so the magnitude
+  // is what gets shown.
+  useFrameLoop(true, () => {
+    if (meterRef.current)
+      meterRef.current.value = Math.min(METER_RANGE, -reductionOf(module))
+  })
 
   return <meter
     ref={ meterRef }
@@ -95,13 +94,6 @@ function ReductionMeter ({ module, label }: ReductionMeterProps) {
     min={ 0 }
     max={ METER_RANGE }
     value={ 0 } />
-}
-
-interface ModuleHeaderProps {
-  readonly title:     string
-  readonly enabled:   boolean
-  readonly onToggle:  (on: boolean) => void
-  readonly children?: React.ReactNode
 }
 
 /**
@@ -127,12 +119,6 @@ function ModuleHeader ({ title, enabled, onToggle, children }: ModuleHeaderProps
 
     {children}
   </legend>
-}
-
-interface KnobRowProps {
-  readonly specs:    readonly KnobSpec[]
-  readonly disabled: boolean
-  readonly onChange: (change: (dsp: DspSettings) => DspSettings) => void
 }
 
 function KnobRow ({ specs, disabled, onChange }: KnobRowProps) {

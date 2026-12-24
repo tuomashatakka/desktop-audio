@@ -17,12 +17,12 @@
  * deeper in the tree, and children flush their effects first), so the accent
  * chosen here wins over the defaults that hook restores.
  */
-import { useEffect } from 'react'
-import { UI_FONT_STACKS, UI_DISPLAY_STACKS, MONO_FONT_STACKS } from '../contexts/SettingsContext'
-import type { Theme, UiFont, MonoFont, AccentSource, UiDensity, CornerStyle } from '../contexts/SettingsContext'
+import { useLayoutEffect } from 'react'
+import { UI_FONT_STACKS, MONO_FONT_STACKS } from '../services/settings'
+import type { Theme, UiFont, MonoFont, AccentSource, UiDensity, CornerStyle } from '../services/settings'
 import { parseColor, contrastLift, toCss } from '../utils/color'
 import type { Rgb } from '../utils/color'
-import type { ArtPalette } from './useAmbientPalette'
+import type { ArtPalette } from '../utils/palette'
 
 
 /** Base root font size, in px, that a scale of 1 corresponds to. */
@@ -34,16 +34,6 @@ const FALLBACK_BG_LIGHT: Rgb = [ 244, 244, 248 ]
 
 /** Above this perceived brightness, text on the accent goes dark. */
 const CONTRAST_FLIP = 0.6
-
-/**
- * Perceived brightness of a colour, 0–1, using the Rec. 601 weights. Good
- * enough to decide whether text on top of it should be black or white — which
- * is all `--accent-contrast` is for. Deliberately *not* WCAG relative
- * luminance: this is a "does it look light" question, not a contrast one.
- */
-function perceivedBrightness ([ r, g, b ]: Rgb): number {
-  return (r * 0.299 + g * 0.587 + b * 0.114) / 255
-}
 
 interface Appearance {
   readonly theme:           Theme
@@ -58,10 +48,20 @@ interface Appearance {
   readonly artPalette:      ArtPalette | null
 }
 
+/**
+ * Perceived brightness of a colour, 0–1, using the Rec. 601 weights. Good
+ * enough to decide whether text on top of it should be black or white — which
+ * is all `--accent-contrast` is for. Deliberately *not* WCAG relative
+ * luminance: this is a "does it look light" question, not a contrast one.
+ */
+function perceivedBrightness ([ r, g, b ]: Rgb): number {
+  return (r * 0.299 + g * 0.587 + b * 0.114) / 255
+}
+
 function applyFont (root: HTMLElement, uiFont: UiFont, monoFont: MonoFont): void {
-  root.style.setProperty('--font', UI_FONT_STACKS[uiFont] ?? UI_FONT_STACKS.montserrat)
-  root.style.setProperty('--font-display', UI_DISPLAY_STACKS[uiFont] ?? UI_DISPLAY_STACKS.montserrat)
-  root.style.setProperty('--font-mono', MONO_FONT_STACKS[monoFont] ?? MONO_FONT_STACKS.system)
+  root.style.setProperty('--font', UI_FONT_STACKS[uiFont])
+  root.style.setProperty('--font-display', UI_FONT_STACKS[uiFont])
+  root.style.setProperty('--font-mono', MONO_FONT_STACKS[monoFont])
 }
 
 function applyScale (root: HTMLElement, fontScale: number): void {
@@ -111,9 +111,9 @@ function resolveAccent (
   // Read the background rather than assuming it: a custom theme, or a future
   // one, can put anything here, and the lift is only meaningful against the
   // surface the accent will actually sit on.
-  const computed = getComputedStyle(root).getPropertyValue('--bg')
-  const background = parseColor(computed)
-    ?? (theme === 'light' ? FALLBACK_BG_LIGHT : FALLBACK_BG_DARK)
+  const computed   = getComputedStyle(root).getPropertyValue('--bg')
+  const background = parseColor(computed) ??
+    (theme === 'light' ? FALLBACK_BG_LIGHT : FALLBACK_BG_DARK)
 
   return toCss(contrastLift(vibrant, background))
 }
@@ -154,8 +154,7 @@ export function useAppearance ({
   cornerStyle,
   artPalette,
 }: Appearance) {
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Writes to `document.documentElement`, which no render can reach: these custom properties feed `@layer tokens`, which nothing renders.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
 
     applyFont(root, uiFont, monoFont)

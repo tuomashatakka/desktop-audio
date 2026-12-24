@@ -39,6 +39,8 @@ const DRAWING: Record<IconName, ReactNode> = {
   'spectrum':        <path d='M4 15h16M4 19h16M6 15l2-6 4 8 3-9 2 7' />,
   'star':            <path d='m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8L12 3.5Z' />,
   'trash':           <path d='M5 7h14M10 7V5h4v2m-8 0 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12' />,
+  'volume':          <path d='M4 10v4h3l5 4V6L7 10H4Zm11.5-1a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11' />,
+  'volume-off':      <path d='M4 10v4h3l5 4V6L7 10H4Zm12 0 5 5m0-5-5 5' />,
   'waveform':        <path d='M3 12h3l2-6 4 12 2-6h7' />,
 }
 

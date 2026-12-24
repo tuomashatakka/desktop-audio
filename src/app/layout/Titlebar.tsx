@@ -31,39 +31,41 @@ export function Titlebar ({ children }: TitlebarProps) {
     <Icon className='logo-icon' name='waveform' />
     {children && <div className='titlebar-context'>{children}</div>}
 
-    <menu className='titlebar-controls' aria-label='Window controls'>
-      <li>
-        <button
-          className='titlebar-btn'
-          aria-label='Minimize'
-          type='button'
-          onClick={ () =>
-            host.minimizeWindow() }>
-          <Icon name='minimize' />
-        </button>
-      </li>
+    {host.hasWindowControls &&
+      <menu className='titlebar-controls' aria-label='Window controls'>
+        <li>
+          <button
+            className='titlebar-btn'
+            aria-label='Minimize'
+            type='button'
+            onClick={ () =>
+              host.minimizeWindow() }>
+            <Icon name='minimize' />
+          </button>
+        </li>
 
-      <li>
-        <button
-          className='titlebar-btn'
-          aria-label='Maximize'
-          type='button'
-          onClick={ () =>
-            host.maximizeWindow() }>
-          <Icon name='maximize' />
-        </button>
-      </li>
+        <li>
+          <button
+            className='titlebar-btn'
+            aria-label='Maximize'
+            type='button'
+            onClick={ () =>
+              host.maximizeWindow() }>
+            <Icon name='maximize' />
+          </button>
+        </li>
 
-      <li>
-        <button
-          className='titlebar-btn titlebar-btn-close'
-          aria-label='Close'
-          type='button'
-          onClick={ () =>
-            host.closeWindow() }>
-          <Icon name='close' />
-        </button>
-      </li>
-    </menu>
+        <li>
+          <button
+            className='titlebar-btn titlebar-btn-close'
+            aria-label='Close'
+            type='button'
+            onClick={ () =>
+              host.closeWindow() }>
+            <Icon name='close' />
+          </button>
+        </li>
+      </menu>
+    }
   </>
 }

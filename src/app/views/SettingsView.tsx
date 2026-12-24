@@ -1,14 +1,17 @@
-import { useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
-import {
-  useSettings,
-  UI_FONT_LABELS, MONO_FONT_LABELS, UI_DENSITY_LABELS, CORNER_STYLE_LABELS,
-  MIN_FONT_SCALE, MAX_FONT_SCALE, MIN_AMBIENT_STRENGTH, MAX_AMBIENT_STRENGTH,
-} from '../contexts/SettingsContext'
-import type { RepeatMode, Theme, CustomTheme, UiFont, MonoFont, AccentSource, UiDensity, CornerStyle } from '../contexts/SettingsContext'
-import { useData } from '../data'
-import { useUI } from '../contexts'
+import { useEffect, useRef, useState } from 'react'
+import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
+import { useLibrary, useSettings, useUI } from '../contexts'
+import type { RepeatMode } from '../contexts'
+import { useData, useHost } from '../data'
 import { useKeybindings } from '../hooks'
+import { notify } from '../services/notices'
+import { basename } from '../utils/paths'
+import {
+  ACCENT_SOURCE_LABELS, AMBIENT_BOUNDS, CORNER_STYLE_LABELS, CROSSFADE_BOUNDS, FONT_SCALE_BOUNDS,
+  MONO_FONT_LABELS, REPEAT_LABELS, THEME_LABELS, UI_DENSITY_LABELS, UI_FONT_LABELS, VOLUME_BOUNDS,
+} from '../services/settings'
+import type { Bounds } from '../services/settings'
+import type { CustomTheme } from '../utils/theme'
 import { formatShortcut, shortcutFromEvent } from '../../keybindings'
 import { Button, Icon } from '../components/atomic'
 
@@ -34,93 +37,496 @@ const SETTINGS_SECTIONS = [
   { id: 'settings-about', label: 'About' },
 ] as const
 
-export function SettingsView () {
-  const {
-    libraryPaths, theme, customTheme, defaultDensity,
-    volume, repeatMode, shuffle,
-    uiFont, monoFont, fontScale,
-    accentDark, accentLight, accentSource, ambientStrength,
-    uiDensity, cornerStyle,
-    showSubfolders, showBeatMarkers, showChordAnalysis, showKeyAnalysis, showSpectrumNotes,
-    addLibraryPath, removeLibraryPath,
-    setTheme, setCustomTheme, exportTheme, importTheme, setDefaultDensity,
-    setVolume, setRepeatMode, setShuffle,
-    setUiFont, setMonoFont, setFontScale, setAccent,
-    setAccentSource, setAmbientStrength, setUiDensity, setCornerStyle,
-    setShowSubfolders, setShowBeatMarkers, setShowChordAnalysis, setShowKeyAnalysis,
-    setShowSpectrumNotes,
-  }                                                   = useSettings()
-  const data                                          = useData()
-  const themeFileRef                                  = useRef<HTMLInputElement>(null)
-  const { bindings, updateBinding, resetKeybindings } = useKeybindings()
-  const { columns, toggleColumn, resetColumns }       = useUI()
-  const [ shortcutStatus, setShortcutStatus ]         = useState('Select a shortcut field, then press the new keys.')
-  const isMac                                         = typeof navigator !== 'undefined' && (/mac/i).test(navigator.userAgent)
+const isMac = typeof navigator !== 'undefined' && (/mac/i).test(navigator.userAgent)
 
-  const handleAddPath = async () => {
+type SectionId = typeof SETTINGS_SECTIONS[number]['id']
+
+// ─── Fields ───────────────────────────────────────────────────────────────────
+
+interface SectionProps {
+  readonly id:       SectionId
+  readonly children: ReactNode
+}
+
+interface CheckboxFieldProps {
+  readonly label:     string
+  readonly hint?:     string
+  readonly checked:   boolean
+  readonly disabled?: boolean
+  readonly onChange:  (checked: boolean) => void
+}
+
+interface SliderFieldProps extends Bounds {
+  readonly id:       string
+  readonly label:    string
+  readonly value:    number
+  readonly step:     number
+  readonly format:   (value: number) => string
+  readonly onChange: (value: number) => void
+}
+
+interface ChoiceProps<T extends string> {
+  readonly label:    string
+  readonly value:    T
+  readonly choices:  Readonly<Record<T, string>>
+  readonly onChange: (value: T) => void
+}
+
+interface ColorFieldProps {
+  readonly label:     string
+  readonly value:     string
+  readonly disabled?: boolean
+  readonly onChange:  (value: string) => void
+}
+
+const percent = (value: number) =>
+  `${Math.round(value * 100)}%`
+
+/** One panel, titled by its entry in the navigation. */
+function Section ({ id, children }: SectionProps) {
+  return <section id={ id } aria-labelledby={ `${id}-heading` }>
+    <h2 id={ `${id}-heading` }>{SETTINGS_SECTIONS.find(section =>
+      section.id === id)?.label}
+    </h2>
+
+    {children}
+  </section>
+}
+
+function CheckboxField ({ label, hint, checked, disabled, onChange }: CheckboxFieldProps) {
+  return <label className='field checkbox-field'>
+    <input
+      type='checkbox'
+      checked={ checked }
+      disabled={ disabled }
+      onChange={ event =>
+        onChange(event.target.checked) } />
+
+    <span>
+      {label}
+      {hint && <small>{hint}</small>}
+    </span>
+  </label>
+}
+
+function SliderField ({ id, label, value, min, max, step, format, onChange }: SliderFieldProps) {
+  return <label className='field' htmlFor={ id }>
+    <span>{label}</span>
+
+    <span className='volume-setting'>
+      <input
+        id={ id }
+        className='slider'
+        type='range'
+        min={ min }
+        max={ max }
+        step={ step }
+        value={ value }
+        onChange={ event =>
+          onChange(event.currentTarget.valueAsNumber) } />
+
+      <output className='volume-value' htmlFor={ id }>{format(value)}</output>
+    </span>
+  </label>
+}
+
+const entriesOf = <T extends string>(choices: Readonly<Record<T, string>>) =>
+  Object.entries(choices) as [T, string][]
+
+function SelectField<T extends string> ({ label, value, choices, onChange }: ChoiceProps<T>) {
+  return <label className='field'>
+    <span>{label}</span>
+
+    <select
+      value={ value }
+      onChange={ event =>
+        onChange(event.target.value as T) }>
+      {entriesOf(choices).map(([ choice, name ]) =>
+        <option key={ choice } value={ choice }>{name}</option>
+      )}
+    </select>
+  </label>
+}
+
+function RadioField<T extends string> ({ label, value, choices, onChange }: ChoiceProps<T>) {
+  return <fieldset className='field settings-radio-group'>
+    <legend>{label}</legend>
+
+    {entriesOf(choices).map(([ choice, name ]) =>
+      <label key={ choice } className='radio-option'>
+        <input
+          type='radio'
+          name={ label }
+          value={ choice }
+          checked={ value === choice }
+          onChange={ () =>
+            onChange(choice) } />
+
+        <span>{name}</span>
+      </label>
+    )}
+  </fieldset>
+}
+
+function ColorField ({ label, value, disabled, onChange }: ColorFieldProps) {
+  return <label className='color-field'>
+    <span>{label}</span>
+
+    <input
+      type='color'
+      value={ value }
+      disabled={ disabled }
+      onChange={ event =>
+        onChange(event.target.value) } />
+
+    <span className='color-value'>{value}</span>
+  </label>
+}
+
+// ─── Sections ─────────────────────────────────────────────────────────────────
+
+function LibrarySettings () {
+  const {
+    libraryPaths, addLibraryPath, removeLibraryPath, showSubfolders, setShowSubfolders,
+    writeTagsToFiles, setWriteTagsToFiles,
+  }                                             = useSettings()
+  const { columns, toggleColumn, resetColumns } = useUI()
+  const { rescan, scanning, scanned }           = useLibrary()
+  const { revealFile }                          = useHost()
+  const data                                    = useData()
+
+  /** Its tracks go with it, edits and all, so there is a moment to undo it. */
+  const removeFolder = (path: string) => {
+    removeLibraryPath(path)
+    notify({
+      message: `Removed “${basename(path)}” from the library`,
+      action:  { label:    'Undo',
+        onSelect: () =>
+          addLibraryPath(path) },
+    })
+  }
+
+  const addFolder = async () => {
     try {
       const path = await data.addRoot()
       if (path)
         addLibraryPath(path)
     }
     catch (error) {
-      console.error('Failed to add path:', error)
+      notify({ tone: 'error', message: `Could not add that folder — ${String(error)}` })
     }
   }
 
-  const handleColorChange = (
-    key: typeof THEME_COLORS[number]['key'],
-    value: string
-  ) => {
-    if (theme !== 'custom')
-      setTheme('custom')
+  return <Section id='settings-library'>
+    <p className='section-description'>
+      Folders to look for music in. They are watched while the app is open, so
+      files you add or remove show up on their own.
+    </p>
 
-    setCustomTheme({ ...exportTheme(), [key]: value })
-  }
+    {libraryPaths.length === 0
+      ? <p className='status-message'>No library folders yet</p>
+      : <ul className='path-list'>
+        {libraryPaths.map(path =>
+          <li key={ path } className='path-item'>
+            <span title={ path }>{path}</span>
 
-  const handleIntensityChange = (
-    key: typeof THEME_INTENSITIES[number]['key'],
-    value: number
-  ) => {
-    if (theme !== 'custom')
-      setTheme('custom')
+            <Button
+              aria-label={ `Remove ${path}` }
+              type='button'
+              variant='ghost'
+              size='sm'
+              onClick={ () =>
+                removeFolder(path) }>
+              <Icon name='close' />
+            </Button>
+          </li>
+        )}
+      </ul>
+    }
 
-    setCustomTheme({ ...exportTheme(), [key]: value })
-  }
+    <menu className='settings-actions'>
+      <li>
+        <Button type='button' variant='secondary' onClick={ addFolder }>Add Folder</Button>
+      </li>
 
-  const handleExportTheme = () => {
-    const themeData = exportTheme()
-    const blob      = new Blob([ JSON.stringify(themeData, null, 2) ], { type: 'application/json' })
-    const url       = URL.createObjectURL(blob)
-    const link      = document.createElement('a')
-    link.href       = url
-    link.download   = `${themeData.name || 'custom-theme'}.json`
+      <li>
+        <Button
+          type='button'
+          variant='ghost'
+          disabled={ scanning || libraryPaths.length === 0 }
+          onClick={ rescan }>
+          {scanning ? `Scanning… ${scanned > 0 ? scanned.toLocaleString() : ''}` : 'Rescan now'}
+        </Button>
+      </li>
+    </menu>
+
+    <CheckboxField label='Show subfolders in the track list' checked={ showSubfolders } onChange={ setShowSubfolders } />
+
+    {/* Only a host that can reach the file system has files to write to. */}
+    {revealFile &&
+      <CheckboxField
+        label='Write tag edits into the audio files'
+        hint='Off, edits live in this app’s library and the files stay as they are.'
+        checked={ writeTagsToFiles }
+        onChange={ setWriteTagsToFiles } />
+    }
+
+    <fieldset className='field settings-columns'>
+      <legend>Track list columns</legend>
+
+      <p className='section-description'>
+        The same list the track table&apos;s header offers on right-click.
+        Title, artwork and the row number are always shown.
+      </p>
+
+      {columns.map(column =>
+        <CheckboxField
+          key={ column.key }
+          label={ column.name ?? column.label }
+          checked={ column.visible }
+          disabled={ column.fixed }
+          onChange={ () =>
+            toggleColumn(column.key) } />
+      )}
+
+      <Button type='button' variant='secondary' onClick={ resetColumns }>Reset Columns</Button>
+    </fieldset>
+  </Section>
+}
+
+/** Three colours and three intensities; everything else is derived from them. */
+function ThemeEditor () {
+  const { customTheme, setCustomTheme, exportTheme, importTheme } = useSettings()
+  const fileRef                                                   = useRef<HTMLInputElement>(null)
+  const current                                                   = customTheme ?? exportTheme()
+
+  const edit = (change: Partial<CustomTheme>) =>
+    setCustomTheme({ ...current, ...change })
+
+  const saveFile = () => {
+    const url     = URL.createObjectURL(new Blob([ JSON.stringify(current, null, 2) ], { type: 'application/json' }))
+    const link    = document.createElement('a')
+    link.href     = url
+    link.download = `${current.name || 'custom-theme'}.json`
     link.click()
     URL.revokeObjectURL(url)
   }
 
-  const handleThemeFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file                = event.currentTarget.files?.[0]
-    event.currentTarget.value = ''
+  const loadFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file  = input.files?.[0]
+    input.value = ''
     if (!file)
       return
 
     try {
-      const imported = JSON.parse(await file.text()) as CustomTheme
-      if (imported && typeof imported === 'object')
-        importTheme(imported)
+      importTheme(JSON.parse(await file.text()) as CustomTheme)
     }
     catch {
-      // An invalid theme leaves the current theme untouched.
+      notify({ tone: 'error', message: `${file.name} is not a theme file` })
     }
   }
 
-  const handleSaveTheme = () => {
-    const themeData = exportTheme()
-    localStorage.setItem('desktop-audio-custom-theme', JSON.stringify(themeData))
-  }
+  return <section className='theme-editor' aria-labelledby='custom-theme-heading'>
+    <h3 id='custom-theme-heading'>Custom theme</h3>
 
-  const handleShortcutKey = (id: string, event: React.KeyboardEvent<HTMLInputElement>) => {
+    <fieldset className='theme-control-group color-grid'>
+      <legend>Base colours</legend>
+
+      {THEME_COLORS.map(({ key, label }) =>
+        <ColorField
+          key={ key }
+          label={ label }
+          value={ current[key] }
+          onChange={ value =>
+            edit({ [key]: value }) } />
+      )}
+    </fieldset>
+
+    <fieldset className='theme-control-group intensity-grid'>
+      <legend>Derived interaction palette</legend>
+
+      {THEME_INTENSITIES.map(({ key, label }) =>
+        <SliderField
+          key={ key }
+          id={ `custom-theme-${key}` }
+          label={ label }
+          value={ current[key] }
+          min={ 0 }
+          max={ 1 }
+          step={ 0.05 }
+          format={ percent }
+          onChange={ value =>
+            edit({ [key]: value }) } />
+      )}
+    </fieldset>
+
+    <p className='section-description'>
+      Raised surfaces, muted text, borders, hover colours and focus rings
+      are calculated from these six controls.
+    </p>
+
+    <menu className='settings-actions'>
+      <li>
+        <Button type='button' variant='secondary' size='sm' onClick={ saveFile }>Export</Button>
+      </li>
+
+      <li>
+        <Button
+          type='button'
+          variant='secondary'
+          size='sm'
+          onClick={ () =>
+            fileRef.current?.click() }>
+          Import
+        </Button>
+      </li>
+    </menu>
+
+    <input
+      ref={ fileRef }
+      aria-label='Import custom theme'
+      type='file'
+      accept='.json,application/json'
+      hidden
+      onChange={ loadFile } />
+  </section>
+}
+
+function AppearanceSettings () {
+  const {
+    theme, setTheme, uiFont, setUiFont, fontScale, setFontScale, monoFont, setMonoFont,
+    accentSource, setAccentSource, ambientStrength, setAmbientStrength, uiDensity, setUiDensity,
+    cornerStyle, setCornerStyle, accentDark, accentLight, setAccent,
+  }                    = useSettings()
+  const followsArtwork = accentSource === 'artwork'
+
+  return <Section id='settings-appearance'>
+    <SelectField label='Theme' value={ theme } choices={ THEME_LABELS } onChange={ setTheme } />
+    {theme === 'custom' && <ThemeEditor />}
+    <SelectField label='UI Font' value={ uiFont } choices={ UI_FONT_LABELS } onChange={ setUiFont } />
+
+    <p className='section-description'>
+      Poppins and Helvetica are used only if they are installed on this system.
+      The rest come with the app.
+    </p>
+
+    <SliderField
+      id='settings-font-scale'
+      label='Font Size'
+      value={ fontScale }
+      step={ 0.05 }
+      format={ percent }
+      { ...FONT_SCALE_BOUNDS }
+      onChange={ setFontScale } />
+
+    <RadioField label='Monospace Font' value={ monoFont } choices={ MONO_FONT_LABELS } onChange={ setMonoFont } />
+    <RadioField label='Accent Source' value={ accentSource } choices={ ACCENT_SOURCE_LABELS } onChange={ setAccentSource } />
+
+    {/* Two swatches, not one: an accent tuned for a near-black surface
+          rarely holds up on a light one, and vice versa. */}
+    <fieldset className='field accent-picker' data-disabled={ followsArtwork || undefined }>
+      <legend>Accent Colour</legend>
+
+      <ColorField
+        label='Dark theme'
+        value={ accentDark }
+        disabled={ followsArtwork }
+        onChange={ color =>
+          setAccent('dark', color) } />
+
+      <ColorField
+        label='Light theme'
+        value={ accentLight }
+        disabled={ followsArtwork }
+        onChange={ color =>
+          setAccent('light', color) } />
+
+      <p className='section-description'>
+        {followsArtwork
+          ? 'Accent follows the playing track\'s artwork.'
+          : 'Pick a custom accent for each built-in theme.'}
+      </p>
+    </fieldset>
+
+    <SliderField
+      id='settings-ambient-strength'
+      label='Ambient Strength'
+      value={ ambientStrength }
+      step={ 0.05 }
+      format={ percent }
+      { ...AMBIENT_BOUNDS }
+      onChange={ setAmbientStrength } />
+
+    <RadioField label='Interface Spacing' value={ uiDensity } choices={ UI_DENSITY_LABELS } onChange={ setUiDensity } />
+    <RadioField label='Corner Style' value={ cornerStyle } choices={ CORNER_STYLE_LABELS } onChange={ setCornerStyle } />
+  </Section>
+}
+
+function PlaybackSettings () {
+  const {
+    volume, setVolume, repeatMode, setRepeatMode, shuffle, setShuffle, crossfade, setCrossfade,
+    openPlayerOnPlay, setOpenPlayerOnPlay,
+  } = useSettings()
+
+  return <Section id='settings-playback'>
+    <SliderField
+      id='settings-volume'
+      label='Volume'
+      value={ volume }
+      step={ 0.01 }
+      format={ percent }
+      { ...VOLUME_BOUNDS }
+      onChange={ setVolume } />
+
+    <SliderField
+      id='settings-crossfade'
+      label='Crossfade'
+      value={ crossfade }
+      step={ 1 }
+      format={ seconds =>
+        seconds === 0 ? 'Off' : `${seconds} s` }
+      { ...CROSSFADE_BOUNDS }
+      onChange={ setCrossfade } />
+
+    <p className='section-description'>
+      Off, tracks run straight into each other with no gap, the way a live
+      album or a mix was cut.
+    </p>
+
+    <SelectField<RepeatMode> label='Repeat Mode' value={ repeatMode } choices={ REPEAT_LABELS } onChange={ setRepeatMode } />
+    <CheckboxField label='Shuffle' checked={ shuffle } onChange={ setShuffle } />
+    <CheckboxField label='Open Now Playing when I play something new' checked={ openPlayerOnPlay } onChange={ setOpenPlayerOnPlay } />
+  </Section>
+}
+
+function AnalysisSettings () {
+  const {
+    showBeatMarkers, setShowBeatMarkers, showChordAnalysis, setShowChordAnalysis,
+    showKeyAnalysis, setShowKeyAnalysis, showSpectrumNotes, setShowSpectrumNotes,
+  } = useSettings()
+
+  return <Section id='settings-analysis'>
+    <p className='section-description'>
+      Musical analysis shown in the now-playing analysis view and on the waveform.
+    </p>
+
+    <CheckboxField label='Beat markers on waveform' checked={ showBeatMarkers } onChange={ setShowBeatMarkers } />
+    <CheckboxField label='Chord analysis' checked={ showChordAnalysis } onChange={ setShowChordAnalysis } />
+    <CheckboxField label='Key and tempo analysis' checked={ showKeyAnalysis } onChange={ setShowKeyAnalysis } />
+    <CheckboxField label='Note names over the spectrum' checked={ showSpectrumNotes } onChange={ setShowSpectrumNotes } />
+  </Section>
+}
+
+function HotkeySettings () {
+  const { bindings, updateBinding, resetKeybindings } = useKeybindings()
+  const [ status, setStatus ]                         = useState('Select a shortcut field, then press the new keys.')
+
+  const record = (id: string, event: KeyboardEvent<HTMLInputElement>) => {
+    // Tab still has to get out of the field, or the keyboard is trapped in it.
+    if (event.key === 'Tab')
+      return
+
     event.preventDefault()
     event.stopPropagation()
 
@@ -129,22 +535,76 @@ export function SettingsView () {
       return
     }
 
-    const clear = (event.key === 'Backspace' || event.key === 'Delete') &&
-      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-    const shortcut = clear ? '' : shortcutFromEvent(event)
+    const isModified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    const clear      = !isModified && (event.key === 'Backspace' || event.key === 'Delete')
+    const shortcut   = clear ? '' : shortcutFromEvent(event)
     if (shortcut === null)
       return
 
-    if (updateBinding(id, shortcut)) {
-      setShortcutStatus(clear ? 'Shortcut cleared.' : `Shortcut changed to ${formatShortcut(shortcut, isMac)}.`)
-      event.currentTarget.blur()
+    if (!updateBinding(id, shortcut)) {
+      setStatus('That shortcut is already assigned.')
+      return
     }
-    else
-      setShortcutStatus('That shortcut is already assigned.')
+    setStatus(clear ? 'Shortcut cleared.' : `Shortcut changed to ${formatShortcut(shortcut, isMac)}.`)
+    event.currentTarget.blur()
   }
 
-  const currentTheme = customTheme ?? exportTheme()
+  return <Section id='settings-hotkeys'>
+    <p className='section-description'>
+      Focus a shortcut and press its replacement. Backspace or Delete clears it.
+      Media keys work without being listed here.
+    </p>
 
+    <fieldset className='hotkey-list'>
+      <legend className='sr-only'>Keyboard shortcuts</legend>
+
+      {bindings.map(binding =>
+        <label key={ binding.id } className='hotkey-field'>
+          <span>{binding.label}</span>
+
+          <input
+            aria-describedby='shortcut-status'
+            type='text'
+            readOnly
+            value={ formatShortcut(binding.shortcut, isMac) }
+            onFocus={ event =>
+              event.currentTarget.select() }
+            onKeyDown={ event =>
+              record(binding.id, event) } />
+        </label>
+      )}
+    </fieldset>
+
+    <output className='hotkey-status' id='shortcut-status' aria-live='polite'>{status}</output>
+
+    <Button type='button' variant='secondary' size='sm' onClick={ resetKeybindings }>
+      Reset shortcuts
+    </Button>
+  </Section>
+}
+
+function AboutSettings () {
+  const host                    = useHost()
+  const { tracks }              = useLibrary()
+  const [ version, setVersion ] = useState('')
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Asks the host for its version, which only it knows.
+  useEffect(() => {
+    host.getVersion().then(setVersion)
+      .catch(() => {
+        // The name alone will do.
+      })
+  }, [ host ])
+
+  return <Section id='settings-about'>
+    <p>Desktop Audio {version}</p>
+    <p>{tracks.length.toLocaleString()} tracks in the library</p>
+    <p>Built with Electron + React</p>
+  </Section>
+}
+
+/** The hash picks one of these permanently mounted panels; see views.css. */
+export function SettingsView () {
   return <div className='settings-view'>
     <nav className='settings-nav' aria-label='Settings sections'>
       <ul>
@@ -157,501 +617,12 @@ export function SettingsView () {
     </nav>
 
     <section className='settings-pane'>
-      <section id='settings-library' aria-labelledby='settings-library-heading'>
-        <h2 id='settings-library-heading'>Library</h2>
-        <p className='section-description'>Library folders to scan for audio files</p>
-
-        {libraryPaths.length === 0
-          ? <p className='status-message'>No library paths added</p>
-          : <ul className='path-list'>
-            {libraryPaths.map(path =>
-              <li key={ path } className='path-item'>
-                <span title={ path }>{path}</span>
-
-                <Button
-                  aria-label={ `Remove ${path}` }
-                  type='button'
-                  variant='ghost'
-                  size='sm'
-                  onClick={ () =>
-                    removeLibraryPath(path) }>
-                  <Icon name='close' />
-                </Button>
-              </li>
-            )}
-          </ul>
-        }
-
-        <Button type='button' variant='secondary' onClick={ handleAddPath }>Add Folder</Button>
-
-        <label className='field checkbox-field'>
-          <input
-            type='checkbox'
-            checked={ showSubfolders }
-            onChange={ event =>
-              setShowSubfolders(event.target.checked) } />
-
-          <span>Show subfolders in the track list</span>
-        </label>
-
-        <fieldset className='field settings-columns'>
-          <legend>Track list columns</legend>
-
-          <p className='section-description'>
-            The same list the track table&apos;s header offers on right-click.
-            Title, artwork and the row number are always shown.
-          </p>
-
-          {columns.map(column =>
-            <label key={ column.key } className='field checkbox-field'>
-              <input
-                type='checkbox'
-                checked={ column.visible }
-                disabled={ column.fixed }
-                onChange={ () =>
-                  toggleColumn(column.key) } />
-
-              <span>{column.label || column.key}</span>
-            </label>
-          )}
-
-          <Button type='button' variant='secondary' onClick={ resetColumns }>Reset Columns</Button>
-        </fieldset>
-
-        <label className='field default-density'>
-          <span>Default Row Density</span>
-
-          <select
-            value={ defaultDensity }
-            onChange={ event =>
-              setDefaultDensity(event.target.value as typeof defaultDensity) }>
-            <option value='compact'>Compact</option>
-            <option value='normal'>Normal</option>
-            <option value='relaxed'>Relaxed</option>
-          </select>
-        </label>
-      </section>
-
-      <section id='settings-appearance' aria-labelledby='settings-appearance-heading'>
-        <h2 id='settings-appearance-heading'>Appearance</h2>
-
-        <label className='field'>
-          <span>Theme</span>
-
-          <select
-            value={ theme }
-            onChange={ event =>
-              setTheme(event.target.value as Theme) }>
-            <option value='dark'>Dark</option>
-            <option value='light'>Light</option>
-            <option value='auto'>Auto (follows OS)</option>
-            <option value='custom'>Custom</option>
-          </select>
-        </label>
-
-        <label className='field'>
-          <span>UI Font</span>
-
-          <select
-            value={ uiFont }
-            onChange={ event =>
-              setUiFont(event.target.value as UiFont) }>
-            {(Object.keys(UI_FONT_LABELS) as UiFont[]).map(font =>
-              <option key={ font } value={ font }>{UI_FONT_LABELS[font]}</option>
-            )}
-          </select>
-        </label>
-
-        <p className='section-description'>
-          Montserrat ships with the app. Poppins and Helvetica are used only
-          if they are installed on this system.
-        </p>
-
-        <label className='field'>
-          <span>Font Size</span>
-
-          <span className='volume-setting'>
-            <input
-              className='slider'
-              id='settings-font-scale'
-              type='range'
-              min={ MIN_FONT_SCALE }
-              max={ MAX_FONT_SCALE }
-              step={ 0.05 }
-              value={ fontScale }
-              onChange={ event =>
-                setFontScale(Number(event.target.value)) } />
-
-            <output className='volume-value' htmlFor='settings-font-scale'>
-              {Math.round(fontScale * 100)}
-              %
-            </output>
-          </span>
-        </label>
-
-        <fieldset className='field settings-radio-group'>
-          <legend>Monospace Font</legend>
-
-          {([ 'geist-mono', 'departure', 'system' ] as MonoFont[]).map(font =>
-            <label key={ font } className='radio-option'>
-              <input
-                type='radio'
-                name='monoFont'
-                value={ font }
-                checked={ monoFont === font }
-                onChange={ () =>
-                  setMonoFont(font) } />
-
-              <span>{MONO_FONT_LABELS[font]}</span>
-            </label>
-          )}
-        </fieldset>
-
-        <fieldset className='field settings-radio-group'>
-          <legend>Accent Source</legend>
-
-          {([ 'artwork', 'custom' ] as AccentSource[]).map(source =>
-            <label key={ source } className='radio-option'>
-              <input
-                type='radio'
-                name='accentSource'
-                value={ source }
-                checked={ accentSource === source }
-                onChange={ () =>
-                  setAccentSource(source) } />
-
-              <span>{source === 'artwork' ? 'From artwork' : 'Custom colour'}</span>
-            </label>
-          )}
-        </fieldset>
-
-        <label className='field'>
-          <span>Ambient Strength</span>
-
-          <span className='volume-setting'>
-            <input
-              className='slider'
-              id='settings-ambient-strength'
-              type='range'
-              min={ MIN_AMBIENT_STRENGTH }
-              max={ MAX_AMBIENT_STRENGTH }
-              step={ 0.05 }
-              value={ ambientStrength }
-              onChange={ event =>
-                setAmbientStrength(Number(event.target.value)) } />
-
-            <output className='volume-value' htmlFor='settings-ambient-strength'>
-              {Math.round(ambientStrength * 100)}
-              %
-            </output>
-          </span>
-        </label>
-
-        <fieldset className='field settings-radio-group'>
-          <legend>Interface Spacing</legend>
-
-          {(Object.keys(UI_DENSITY_LABELS) as UiDensity[]).map(density =>
-            <label key={ density } className='radio-option'>
-              <input
-                type='radio'
-                name='uiDensity'
-                value={ density }
-                checked={ uiDensity === density }
-                onChange={ () =>
-                  setUiDensity(density) } />
-
-              <span>{UI_DENSITY_LABELS[density]}</span>
-            </label>
-          )}
-        </fieldset>
-
-        <fieldset className='field settings-radio-group'>
-          <legend>Corner Style</legend>
-
-          {(Object.keys(CORNER_STYLE_LABELS) as CornerStyle[]).map(style =>
-            <label key={ style } className='radio-option'>
-              <input
-                type='radio'
-                name='cornerStyle'
-                value={ style }
-                checked={ cornerStyle === style }
-                onChange={ () =>
-                  setCornerStyle(style) } />
-
-              <span>{CORNER_STYLE_LABELS[style]}</span>
-            </label>
-          )}
-        </fieldset>
-
-        {/* Two swatches, not one: an accent tuned for a near-black surface
-              rarely holds up on a light one, and vice versa. */}
-        <fieldset
-          className='field accent-picker'
-          data-disabled={ accentSource === 'artwork' || undefined }>
-          <legend>Accent Colour</legend>
-
-          <label>
-            <span>Dark theme</span>
-
-            <input
-              type='color'
-              value={ accentDark }
-              disabled={ accentSource === 'artwork' }
-              onChange={ event =>
-                setAccent('dark', event.target.value) } />
-
-            <span className='color-value'>{accentDark}</span>
-          </label>
-
-          <label>
-            <span>Light theme</span>
-
-            <input
-              type='color'
-              value={ accentLight }
-              disabled={ accentSource === 'artwork' }
-              onChange={ event =>
-                setAccent('light', event.target.value) } />
-
-            <span className='color-value'>{accentLight}</span>
-          </label>
-
-          <p className='section-description'>
-            {accentSource === 'artwork'
-              ? 'Accent follows the playing track\'s artwork.'
-              : 'Pick a custom accent for each built-in theme.'}
-          </p>
-        </fieldset>
-
-        <section
-          className='theme-editor'
-          aria-labelledby='custom-theme-heading'
-          hidden={ theme !== 'custom' }>
-          <h3 id='custom-theme-heading'>Custom theme</h3>
-
-          <fieldset className='theme-control-group color-grid'>
-            <legend>Base colours</legend>
-
-            {THEME_COLORS.map(({ key, label }) =>
-              <label key={ key } className='color-field'>
-                <span>{label}</span>
-
-                <input
-                  type='color'
-                  value={ currentTheme[key] }
-                  onChange={ event =>
-                    handleColorChange(key, event.target.value) } />
-
-                <span className='color-value'>{currentTheme[key]}</span>
-              </label>
-            )}
-          </fieldset>
-
-          <fieldset className='theme-control-group intensity-grid'>
-            <legend>Derived interaction palette</legend>
-
-            {THEME_INTENSITIES.map(({ key, label }) => {
-              const id = `custom-theme-${key}`
-              return <label key={ key } className='field theme-intensity' htmlFor={ id }>
-                <span>{label}</span>
-
-                <span className='volume-setting'>
-                  <input
-                    id={ id }
-                    className='slider'
-                    type='range'
-                    min={ 0 }
-                    max={ 1 }
-                    step={ 0.05 }
-                    value={ currentTheme[key] }
-                    onChange={ event =>
-                      handleIntensityChange(key, event.currentTarget.valueAsNumber) } />
-
-                  <output className='volume-value' htmlFor={ id }>
-                    {Math.round(currentTheme[key] * 100)}
-                    %
-                  </output>
-                </span>
-              </label>
-            })}
-          </fieldset>
-
-          <p className='section-description'>
-            Raised surfaces, muted text, borders, hover colours and focus rings
-            are calculated from these six controls.
-          </p>
-
-          <menu className='theme-actions'>
-            <li>
-              <Button type='button' variant='secondary' size='sm' onClick={ handleSaveTheme }>Save</Button>
-            </li>
-
-            <li>
-              <Button type='button' variant='secondary' size='sm' onClick={ handleExportTheme }>Export</Button>
-            </li>
-
-            <li>
-              <Button
-                type='button'
-                variant='secondary'
-                size='sm'
-                onClick={ () =>
-                  themeFileRef.current?.click() }>
-                Import
-              </Button>
-            </li>
-          </menu>
-
-          <input
-            ref={ themeFileRef }
-            aria-label='Import custom theme'
-            type='file'
-            accept='.json,application/json'
-            hidden
-            onChange={ handleThemeFile } />
-        </section>
-      </section>
-
-      <section id='settings-playback' aria-labelledby='settings-playback-heading'>
-        <h2 id='settings-playback-heading'>Playback</h2>
-
-        <label className='field'>
-          <span>Default Volume</span>
-
-          <span className='volume-setting'>
-            <input
-              className='slider'
-              id='settings-volume'
-              type='range'
-              min={ 0 }
-              max={ 1 }
-              step={ 0.01 }
-              value={ volume }
-              onChange={ event =>
-                setVolume(Number(event.target.value)) } />
-
-            <output className='volume-value' htmlFor='settings-volume'>
-              {Math.round(volume * 100)}
-              %
-            </output>
-          </span>
-        </label>
-
-        <label className='field'>
-          <span>Repeat Mode</span>
-
-          <select
-            value={ repeatMode }
-            onChange={ event =>
-              setRepeatMode(event.target.value as RepeatMode) }>
-            <option value='none'>No Repeat</option>
-            <option value='one'>Repeat One</option>
-            <option value='all'>Repeat All</option>
-          </select>
-        </label>
-
-        <label className='field checkbox-field'>
-          <input
-            type='checkbox'
-            checked={ shuffle }
-            onChange={ event =>
-              setShuffle(event.target.checked) } />
-
-          <span>Shuffle</span>
-        </label>
-      </section>
-
-      <section id='settings-analysis' aria-labelledby='settings-analysis-heading'>
-        <h2 id='settings-analysis-heading'>Analysis</h2>
-
-        <p className='section-description'>
-          Musical analysis shown in the now-playing analysis view and on the waveform.
-        </p>
-
-        <label className='field checkbox-field'>
-          <input
-            type='checkbox'
-            checked={ showBeatMarkers }
-            onChange={ event =>
-              setShowBeatMarkers(event.target.checked) } />
-
-          <span>Beat markers on waveform</span>
-        </label>
-
-        <label className='field checkbox-field'>
-          <input
-            type='checkbox'
-            checked={ showChordAnalysis }
-            onChange={ event =>
-              setShowChordAnalysis(event.target.checked) } />
-
-          <span>Chord analysis</span>
-        </label>
-
-        <label className='field checkbox-field'>
-          <input
-            type='checkbox'
-            checked={ showKeyAnalysis }
-            onChange={ event =>
-              setShowKeyAnalysis(event.target.checked) } />
-
-          <span>Key and tempo analysis</span>
-        </label>
-
-        {/* Off by default: the analysis view is about chords, and the mesh
-            behind them is decoration. */}
-        <label className='field checkbox-field'>
-          <input
-            type='checkbox'
-            checked={ showSpectrumNotes }
-            onChange={ event =>
-              setShowSpectrumNotes(event.target.checked) } />
-
-          <span>Note names over the spectrum</span>
-        </label>
-      </section>
-
-      <section id='settings-hotkeys' aria-labelledby='settings-hotkeys-heading'>
-        <h2 id='settings-hotkeys-heading'>Hotkeys</h2>
-
-        <p className='section-description'>
-          Focus a shortcut and press its replacement. Backspace or Delete clears it.
-        </p>
-
-        <fieldset className='hotkey-list'>
-          <legend className='sr-only'>Keyboard shortcuts</legend>
-
-          {bindings.map(binding =>
-            <label key={ binding.id } className='hotkey-field'>
-              <span>{binding.label}</span>
-
-              <input
-                aria-describedby='shortcut-status'
-                type='text'
-                readOnly
-                value={ formatShortcut(binding.shortcut, isMac) }
-                onFocus={ event =>
-                  event.currentTarget.select() }
-                onKeyDown={ event =>
-                  handleShortcutKey(binding.id, event) } />
-            </label>
-          )}
-        </fieldset>
-
-        <output className='hotkey-status' id='shortcut-status' aria-live='polite'>
-          {shortcutStatus}
-        </output>
-
-        <Button type='button' variant='secondary' size='sm' onClick={ resetKeybindings }>
-          Reset shortcuts
-        </Button>
-      </section>
-
-      <section id='settings-about' aria-labelledby='settings-about-heading'>
-        <h2 id='settings-about-heading'>About</h2>
-        <p>Desktop Audio Player v1.0.0</p>
-        <p>Built with Electron + React</p>
-      </section>
+      <LibrarySettings />
+      <AppearanceSettings />
+      <PlaybackSettings />
+      <AnalysisSettings />
+      <HotkeySettings />
+      <AboutSettings />
     </section>
   </div>
 }

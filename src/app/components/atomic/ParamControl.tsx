@@ -3,6 +3,12 @@ import { useId, useRef } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 
 
+/** Pixels of travel required to sweep the entire parameter range. */
+const DRAG_RANGE_PX = 360
+
+/** Modifier precision is one tenth of the ordinary step and drag distance. */
+const FINE_FACTOR = 0.1
+
 /** How the same control is painted. See `.param-control` in `components.css`. */
 type ParamShape = 'knob' | 'fader'
 
@@ -26,12 +32,6 @@ interface DragOrigin {
   readonly y:         number
   readonly value:     number
 }
-
-/** Pixels of travel required to sweep the entire parameter range. */
-const DRAG_RANGE_PX = 360
-
-/** Modifier precision is one tenth of the ordinary step and drag distance. */
-const FINE_FACTOR = 0.1
 
 function clamp (value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))

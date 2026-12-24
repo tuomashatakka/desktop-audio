@@ -8,6 +8,8 @@
  * `roots` lets the trail collapse the library root down to its folder name
  * instead of spelling out `/Users/…/Music` one useless segment at a time.
  */
+import { basename, foldersBetween, rootOf } from '../../utils/paths'
+
 
 export interface Crumb {
   readonly label: string
@@ -32,39 +34,15 @@ interface BreadcrumbsProps {
   readonly trail?: readonly Crumb[]
 }
 
-const SEP = /[/\\]/
-
-export function basename (path: string): string {
-  return path.split(SEP).filter(Boolean)
-    .at(-1) ?? path
-}
-
-/** Longest registered root that contains `path`, or `null`. */
-function matchRoot (path: string, roots: readonly string[]): string | null {
-  return [ ...roots ]
-    .filter(r =>
-      path === r || path.startsWith(r.replace(/[/\\]$/, '') + '/'))
-    .sort((a, b) =>
-      b.length - a.length)[0] ?? null
-}
-
 export function buildCrumbs (path: string | null, roots: readonly string[], rootLabel: string): readonly Crumb[] {
-  const crumbs: Crumb[] = [{ label: rootLabel, path: null }]
+  const start: Crumb = { label: rootLabel, path: null }
   if (!path)
-    return crumbs
+    return [ start ]
 
-  const root = matchRoot(path, roots)
-  const base = root?.replace(/[/\\]$/, '') ?? ''
-  if (root)
-    crumbs.push({ label: basename(root), path: root })
-
-  let acc = base
-  for (const segment of path.slice(base.length).split(SEP)
-    .filter(Boolean)) {
-    acc = `${acc}/${segment}`
-    crumbs.push({ label: segment, path: acc })
-  }
-  return crumbs
+  return [ start, ...foldersBetween(rootOf(path, roots) ?? '', path)
+    .filter(Boolean)
+    .map(folder =>
+      ({ label: basename(folder), path: folder })) ]
 }
 
 export function Breadcrumbs ({

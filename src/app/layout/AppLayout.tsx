@@ -36,18 +36,18 @@ export function AppLayout ({ titlebar, sidebar, main, player, overlays }: AppLay
     data-sidebar-open={ sidebarOpen || undefined }>
     {titlebar && <header className='titlebar'>{titlebar}</header>}
 
-    <div className='app-workspace'>
+    <section className='app-workspace'>
       {sidebar &&
           <aside className='app-sidebar' aria-hidden={ !sidebarOpen } inert={ !sidebarOpen }>
             {sidebar}
           </aside>
       }
 
-      <div className='app-content'>
+      <section className='app-content'>
         <main className='app-main view-content'>{main}</main>
         {player && <footer className='app-player'>{player}</footer>}
-      </div>
-    </div>
+      </section>
+    </section>
 
     {overlays}
   </div>

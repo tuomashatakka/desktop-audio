@@ -1,14 +1,17 @@
-import { useUI, useAudio, useSettings } from '../../contexts'
-import { FrequencyMatrix } from './FrequencyMatrix'
-import { AnalysisReadout } from './AnalysisReadout'
-import type { Track, RepeatMode, PlayerMode } from '../../contexts'
-import { Icon, IconButton, Button } from '../atomic'
-import { WaveformProgress } from '../atomic/WaveformProgress'
-import { useTrackAnalysis, useWindowScale, useLyricsScroll, useHeightTier } from '../../hooks'
-import type { TrackAnalysisState } from '../../hooks'
+import { useCallback, useMemo } from 'react'
+import { useAudio, useNowPlaying, usePlaybackTime, useSettings, useUI } from '../../contexts'
+import type { PlayerMode, RepeatMode, Track } from '../../contexts'
+import { useHeightTier, useLyricsScroll, useWindowScale } from '../../hooks'
 import { useArtwork } from '../../hooks/useArtwork'
-import { formatTime, isoDuration } from '../../utils/time'
+import { REPEAT_LABELS } from '../../services/settings'
 import type { BeatMarker } from '../../services/types'
+import { lineAt } from '../../utils/lyrics'
+import type { Lyrics } from '../../utils/lyrics'
+import { formatTime, isoDuration } from '../../utils/time'
+import { Button, Icon, IconButton } from '../atomic'
+import { WaveformProgress } from '../atomic/WaveformProgress'
+import { AnalysisReadout } from './AnalysisReadout'
+import { FrequencyMatrix } from './FrequencyMatrix'
 
 
 /** Cycle order for the repeat button: off → whole queue → single track. */
@@ -18,39 +21,7 @@ const REPEAT_CYCLE: Record<RepeatMode, RepeatMode> = {
   one:  'none',
 }
 
-const REPEAT_LABEL: Record<RepeatMode, string> = {
-  none: 'Repeat off',
-  all:  'Repeat queue',
-  one:  'Repeat track',
-}
-
-
-type PlayerArtworkProps = { readonly track: Track | null }
-
-/**
- * The cover. A picture, and only a picture.
- *
- * It used to be a `<button>` that resized the window, which meant the
- * now-playing view rearranged itself when you clicked the artwork — the same
- * gesture doing two unrelated things depending on how big the window already
- * was. The window-size toggle is its own labelled control in `.player-actions`
- * now, and this is a `<figure>` with an `<img>` in it, which is what it always
- * was.
- */
-function PlayerArtwork ({ track }: PlayerArtworkProps) {
-  // Full resolution, not the list thumbnail — this is the largest the artwork
-  // is ever shown, and there is only ever one current track to pay for it.
-  const art = useArtwork(track?.id, 'full')
-
-  return <figure className='player-art'>
-    <span className='album-art-card'>
-      {art
-        ? <img src={ art } alt='' />
-        : <Icon className='art-fallback' name='music' />
-      }
-    </span>
-  </figure>
-}
+type PlayerArtworkProps = { readonly art: string | undefined }
 
 type PlayerTransportProps = {
   readonly hasTrack:   boolean
@@ -63,6 +34,74 @@ type PlayerTransportProps = {
   readonly onShuffle:  () => void
   readonly repeatMode: RepeatMode
   readonly onRepeat:   () => void
+}
+
+/**
+ * The lyrics layer of the full-window player.
+ *
+ * It is a *layer*, not a mode: it sits down the trailing edge of whatever the
+ * mode put in the middle and nudges that content aside, rather than replacing
+ * it. Reading along used to cost you the spectrum, the EQ and the transport,
+ * all at once, because it was the panel that took their place.
+ *
+ * Always mounted once the overlay is open, and shown by `data-open`, because
+ * the enter and exit transitions are CSS (`allow-discrete` + `@starting-style`,
+ * as everywhere else in this app). Unmounting on close would animate one
+ * direction only.
+ */
+type PlayerLyricsProps = {
+  readonly lyrics:   Lyrics | null | undefined
+  readonly trackId:  string | undefined
+  readonly open:     boolean
+  readonly duration: number
+  readonly onSeek:   (time: number) => void
+}
+
+type PlayerProgressProps = {
+  readonly duration: number
+  readonly waveform: Float32Array | null
+  readonly markers:  readonly BeatMarker[] | undefined
+  readonly onSeek:   (time: number) => void
+}
+
+type PlayerInfoProps = { readonly track: Track | null }
+
+type PlayerActionsProps = {
+  readonly mode:       PlayerMode
+  readonly lyricsOpen: boolean
+  readonly hasTrack:   boolean
+  readonly compact:    boolean
+  readonly onMode:     () => void
+  readonly onLyrics:   () => void
+  readonly onQueue:    () => void
+  readonly onResize:   () => void
+  readonly onClose:    () => void
+}
+
+type PlayerProps = {
+
+  /**
+   * True for the now-playing overlay's copy; false for the footer bar's.
+   *
+   * It selects *values*, never markup — see the component docstring. The two
+   * copies render byte-identical DOM.
+   */
+  readonly expanded?: boolean
+}
+
+/**
+ * The cover. A picture, and only a picture — the window-size toggle that used
+ * to live on it is its own labelled control in `.player-actions`.
+ */
+function PlayerArtwork ({ art }: PlayerArtworkProps) {
+  return <figure className='player-art'>
+    <span className='album-art-card'>
+      {art
+        ? <img src={ art } alt='' decoding='async' />
+        : <Icon className='art-fallback' name='music' />
+      }
+    </span>
+  </figure>
 }
 
 function PlayerTransport ({
@@ -114,7 +153,7 @@ function PlayerTransport ({
       <IconButton
         data-repeat={ repeatMode }
         data-active={ repeatMode === 'none' ? undefined : true }
-        label={ REPEAT_LABEL[repeatMode] }
+        label={ REPEAT_LABELS[repeatMode] }
         type='button'
         onClick={ onRepeat }>
         <Icon name='repeat' />
@@ -125,47 +164,111 @@ function PlayerTransport ({
 }
 
 /**
- * The lyrics layer of the full-window player.
- *
- * It is a *layer*, not a mode: it sits down the trailing edge of whatever the
- * mode put in the middle and nudges that content aside, rather than replacing
- * it. Reading along used to cost you the spectrum, the EQ and the transport,
- * all at once, because it was the panel that took their place.
- *
- * Always mounted once the overlay is open, and shown by `data-open`, because
- * the enter and exit transitions are CSS (`allow-discrete` + `@starting-style`,
- * as everywhere else in this app). Unmounting on close would animate one
- * direction only.
+ * The words. Timed ones follow the song line by line, and each line is a way
+ * to jump to where it is sung; untimed ones are a block of text.
  */
-type PlayerLyricsProps = {
-  readonly track:       Track | null
-  readonly open:        boolean
-  readonly currentTime: number
-  readonly duration:    number
+function LyricsText ({ lyrics, current, onSeek }: { readonly current: number } & Pick<PlayerLyricsProps, 'lyrics' | 'onSeek'>) {
+  if (lyrics === undefined)
+    return null
+
+  if (lyrics === null)
+    return <p className='status-message'>No lyrics in this file&apos;s tags, and no .lrc beside it</p>
+
+  if (!lyrics.timed)
+    return <pre>{lyrics.lines.map(line =>
+      line.text).join('\n')}
+    </pre>
+
+  return <ol className='lyrics-lines'>
+    {lyrics.lines.map((line, i) =>
+      <li key={ i }>
+        <button
+          aria-current={ i === current || undefined }
+          type='button'
+          onClick={ () =>
+            onSeek(line.time ?? 0) }>
+          {line.text || '♪'}
+        </button>
+      </li>
+    )}
+  </ol>
 }
 
-function PlayerLyrics ({ track, open, currentTime, duration }: PlayerLyricsProps) {
+function PlayerLyrics ({ lyrics, trackId, open, duration, onSeek }: PlayerLyricsProps) {
+  const time    = usePlaybackTime(open)
+  const current = open && lyrics ? lineAt(lyrics, time) : -1
+
   // Reopening restarts the follow, so taking the panel over is never sticky
   // beyond the reading it was meant for.
-  const ref = useLyricsScroll<HTMLElement>(
-    duration > 0 ? currentTime / duration : 0,
-    `${track?.id ?? ''}:${open}`
-  )
+  const ref = useLyricsScroll<HTMLElement>({
+    enabled:  open,
+    line:     lyrics?.timed ? current : null,
+    progress: duration > 0 ? time / duration : 0,
+    resetKey: `${trackId ?? ''}:${open}`,
+  })
 
   return <section
     ref={ ref }
     className='player-lyrics'
     data-open={ open || undefined }
     aria-label='Lyrics'
-    aria-hidden={ open ? undefined : true }>
-    {track?.lyrics
-      ? <pre>{track.lyrics}</pre>
-      : <p className='status-message'>No lyrics in this file&apos;s tags</p>
-    }
+    aria-hidden={ open ? undefined : true }
+    inert={ !open }>
+    <LyricsText lyrics={ lyrics } current={ current } onSeek={ onSeek } />
   </section>
 }
 
-type PlayerInfoProps = { readonly track: Track | null }
+/**
+ * The seek bar and its clock: the only part of the player that has to change
+ * while nothing but time is passing, and so the only part that does.
+ */
+function PlayerProgress ({ duration, waveform, markers, onSeek }: PlayerProgressProps) {
+  const time = usePlaybackTime()
+
+  return <section className='progress-section' aria-label='Playback position'>
+    <WaveformProgress
+      currentTime={ time }
+      duration={ duration }
+      bars={ waveform }
+      markers={ markers }
+      onSeek={ onSeek } />
+
+    <div className='time-row'>
+      <time className='time-label' dateTime={ isoDuration(time) }>{formatTime(time)}</time>
+      <time className='time-label' dateTime={ isoDuration(duration) }>{formatTime(duration)}</time>
+    </div>
+  </section>
+}
+
+/** Volume, and a mute that remembers where it was. */
+function PlayerVolume () {
+  const { volume, muted, setVolume, setMuted } = useSettings()
+
+  return <fieldset className='player-volume'>
+    <legend className='sr-only'>Volume</legend>
+
+    <IconButton
+      aria-pressed={ muted }
+      label={ muted ? 'Unmute' : 'Mute' }
+      type='button'
+      onClick={ () =>
+        setMuted(!muted) }>
+      <Icon name={ muted || volume === 0 ? 'volume-off' : 'volume' } />
+    </IconButton>
+
+    <input
+      className='slider'
+      aria-label='Volume'
+      aria-valuetext={ muted ? 'Muted' : `${Math.round(volume * 100)}%` }
+      type='range'
+      min={ 0 }
+      max={ 1 }
+      step={ 0.01 }
+      value={ muted ? 0 : volume }
+      onChange={ event =>
+        setVolume(event.currentTarget.valueAsNumber) } />
+  </fieldset>
+}
 
 /**
  * Title, artist, album.
@@ -183,17 +286,6 @@ function PlayerInfo ({ track }: PlayerInfoProps) {
     <p className='track-artist'>{track?.artist}</p>
     <p className='track-album'>{track?.album}</p>
   </hgroup>
-}
-
-type PlayerActionsProps = {
-  readonly mode:       PlayerMode
-  readonly lyricsOpen: boolean
-  readonly hasTrack:   boolean
-  readonly compact:    boolean
-  readonly onMode:     () => void
-  readonly onLyrics:   () => void
-  readonly onResize:   () => void
-  readonly onClose:    () => void
 }
 
 /**
@@ -216,7 +308,7 @@ type PlayerActionsProps = {
  * screen.
  */
 function PlayerActions ({
-  mode, lyricsOpen, hasTrack, compact, onMode, onLyrics, onResize, onClose,
+  mode, lyricsOpen, hasTrack, compact, onMode, onLyrics, onQueue, onResize, onClose,
 }: PlayerActionsProps) {
   const analysing = mode === 'analysis'
 
@@ -245,7 +337,13 @@ function PlayerActions ({
       </IconButton>
     </li>
 
-    {/* No `disabled`, unlike the two above: the analysis and the lyrics need a
+    <li className='queue'>
+      <IconButton className='queue-toggle' label='Show queue' type='button' onClick={ onQueue }>
+        <Icon name='queue' />
+      </IconButton>
+    </li>
+
+    {/* No `disabled`, unlike the first two: the analysis and the lyrics need a
         track to have anything to show, and a window is resizable regardless —
         which is exactly why this is the one that survives into the bar. */}
     <li className='size'>
@@ -280,24 +378,6 @@ function emptyFlag (track: Track | null): '' | undefined {
   return track ? undefined : ''
 }
 
-type PlayerProps = {
-
-  /**
-   * True for the now-playing overlay's copy; false for the footer bar's.
-   *
-   * It selects *values*, never markup — see the component docstring. The two
-   * copies render byte-identical DOM.
-   */
-  readonly expanded?: boolean
-}
-
-function visibleBeatMarkers (
-  analysis: TrackAnalysisState,
-  showBeatMarkers: boolean
-): readonly BeatMarker[] | undefined {
-  return showBeatMarkers ? analysis.analysis?.beats : undefined
-}
-
 /**
  * The one and only player — one component, one DOM, rendered twice.
  *
@@ -328,55 +408,51 @@ function visibleBeatMarkers (
  */
 export function Player ({ expanded = false }: PlayerProps) {
   const {
-    openOverlay, closeOverlay, playerMode, setPlayerMode,
-    lyricsOpen, toggleLyrics,
-  } = useUI()
-  const {
-    currentTrack, isPlaying, currentTime, duration, waveformBars, analyzer,
-    pause, resume, seek, playNext, playPrevious,
-  }                                                        = useAudio()
+    overlay, openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
+  }                                                                                   = useUI()
+  const { currentTrack, isPlaying, duration, analyzer, toggle, seek, next, previous } = useAudio()
+  const { waveform, analysis, lyrics }                                                = useNowPlaying()
   const {
     shuffle, setShuffle, repeatMode, setRepeatMode,
     showBeatMarkers, showChordAnalysis, showKeyAnalysis, showSpectrumNotes,
   }                       = useSettings()
-  const analysis          = useTrackAnalysis(currentTrack)
   const toggleWindowScale = useWindowScale()
+  const art               = useArtwork(currentTrack?.artId)
 
   // Which way the size button points. The tier is already measured for the
   // shell's `data-height-tier`, so this reuses that rather than re-reading
   // `window.innerHeight` for the same answer.
   const compactWindow = useHeightTier() !== 'normal'
 
-  /**
-   * One button, two views. The value lives in `UIContext` so the sidebar can
-   * open the overlay straight onto one.
-   */
-  const toggleMode = () =>
-    setPlayerMode(playerMode === 'analysis' ? 'default' : 'analysis')
-
   // Only the overlay's copy runs the analysis view. Both are mounted and both
   // render the mesh and the readout, but two rAF loops reading one
   // `AnalyserNode` is twice the work for one picture, and the bar has nowhere
   // to put either of them. `data-mode` still reports the honest mode on both —
   // the CSS that rearranges the page for it is scoped to `.player-overlay`.
-  const analysing  = playerMode === 'analysis'
-  const animating  = expanded && analysing
-  const showLyrics = expanded && lyricsOpen ? true : undefined
+  const analysing    = playerMode === 'analysis'
+  const showAnalysis = expanded && analysing
+  const showLyrics   = expanded && lyricsOpen
+  // The overlay's copy stays mounted, and in whatever mode it was left, while
+  // the overlay is closed. Nothing about it may keep drawing then.
+  const onScreen = expanded && overlay === 'player'
 
-  // Shares the cache entry `PlayerArtwork` above already warmed for this track.
-  const currentArt = useArtwork(currentTrack?.id, 'full')
+  const markers = useMemo(() =>
+    showBeatMarkers ? analysis.analysis?.beats : undefined, [ showBeatMarkers, analysis.analysis ])
+
+  const showQueue = useCallback(() => {
+    selectList('queue')
+    closeOverlay()
+  }, [ selectList, closeOverlay ])
 
   return <article
     className='player-view'
     data-empty={ emptyFlag(currentTrack) }
     data-mode={ analysing ? 'analysis' : 'default' }
-    data-lyrics={ showLyrics }
+    data-lyrics={ showLyrics || undefined }
     aria-label={ playerAriaLabel(currentTrack) }>
-    {/* Keyed by track so the fade-in keyframe re-runs on a change. `src` is
-        empty rather than the element being absent when there is no cover — a
-        missing `<img>` cannot fade out. */}
+    {/* Keyed by track so the fade-in keyframe re-runs on a change. */}
     <div key={ currentTrack?.id } className='album-art-bg' aria-hidden='true'>
-      {currentArt && <img src={ currentArt } alt='' />}
+      {art && <img src={ art } alt='' decoding='async' />}
     </div>
 
     {/* The bar's whole surface is the "open now playing" affordance. The
@@ -391,26 +467,27 @@ export function Player ({ expanded = false }: PlayerProps) {
         openOverlay('player') } />
 
     <div className='player-content'>
-      <PlayerArtwork track={ currentTrack } />
+      <PlayerArtwork art={ art } />
       <PlayerInfo track={ currentTrack } />
+
       {/* The mesh is the page's backdrop rather than a block in this column,
           but it is absolutely positioned against `.player-content`, so it has
-          to live inside it. `active` is what drives its rAF loop — the loop
+          to live inside it. `open` and `live` drive its frame loop — the loop
           stops the moment the view changes, while the element stays behind for
           its fade-out. */}
-      <FrequencyMatrix analyzer={ analyzer } active={ animating } showNotes={ showSpectrumNotes } />
+      <FrequencyMatrix
+        analyzer={ analyzer }
+        open={ showAnalysis }
+        live={ onScreen }
+        isPlaying={ isPlaying }
+        showNotes={ showSpectrumNotes } />
 
       <AnalysisReadout
-        open={ animating }
-        analysis={ analysis.analysis }
-        status={ analysis.status }
-        error={ analysis.error }
-        currentTime={ currentTime }
-        isPlaying={ isPlaying }
+        open={ showAnalysis }
+        state={ analysis }
+        isPlaying={ isPlaying && onScreen }
         showChord={ showChordAnalysis }
-        showKey={ showKeyAnalysis }
-        startedAt={ analysis.startedAt }
-        estimateMs={ analysis.estimateMs } />
+        showKey={ showKeyAnalysis } />
 
       {/* A menu of controls, like `.playback-controls` below — same shape so
           the two read alike and neither is a bare <div>. */}
@@ -419,51 +496,39 @@ export function Player ({ expanded = false }: PlayerProps) {
         lyricsOpen={ lyricsOpen }
         hasTrack={ Boolean(currentTrack) }
         compact={ compactWindow }
-        onMode={ toggleMode }
+        onMode={ () =>
+          setPlayerMode(analysing ? 'default' : 'analysis') }
         onLyrics={ toggleLyrics }
+        onQueue={ showQueue }
         onResize={ toggleWindowScale }
         onClose={ closeOverlay } />
 
-      <section className='progress-section' aria-label='Playback position'>
-        <WaveformProgress
-          currentTime={ currentTime }
-          duration={ duration }
-          bars={ waveformBars }
-          markers={ visibleBeatMarkers(analysis, showBeatMarkers) }
-          onSeek={ seek } />
-
-        <div className='time-row'>
-          <time className='time-label' dateTime={ isoDuration(currentTime) }>
-            {formatTime(currentTime)}
-          </time>
-
-          <time className='time-label' dateTime={ isoDuration(duration) }>
-            {formatTime(duration)}
-          </time>
-        </div>
-      </section>
+      <PlayerProgress duration={ duration } waveform={ waveform } markers={ markers } onSeek={ seek } />
 
       <PlayerTransport
         hasTrack={ Boolean(currentTrack) }
         isPlaying={ isPlaying }
         shuffle={ shuffle }
         repeatMode={ repeatMode }
-        onPrevious={ playPrevious }
-        onToggle={ isPlaying ? pause : resume }
-        onNext={ playNext }
+        onPrevious={ previous }
+        onToggle={ toggle }
+        onNext={ next }
         onShuffle={ () =>
           setShuffle(!shuffle) }
         onRepeat={ () =>
           setRepeatMode(REPEAT_CYCLE[repeatMode]) } />
+
+      <PlayerVolume />
     </div>
 
     {/* Outside `.player-content`, because it is a layer over the whole view
         rather than another block in its column — and because the nudge that
         makes room for it is applied to `.player-content` itself. */}
     <PlayerLyrics
-      track={ currentTrack }
-      open={ Boolean(showLyrics) }
-      currentTime={ currentTime }
-      duration={ duration } />
+      lyrics={ lyrics }
+      trackId={ currentTrack?.id }
+      open={ showLyrics }
+      duration={ duration }
+      onSeek={ seek } />
   </article>
 }

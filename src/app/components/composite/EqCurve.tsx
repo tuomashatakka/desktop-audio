@@ -29,9 +29,10 @@
  * from the list to the inputs, which is the only part that has to stay
  * invisible.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { DSP_RANGES, EQ_BANDS } from '../../contexts'
+import { useFrameLoop } from '../../hooks/useFrameLoop'
 import { axisFrequency, axisPosition, eqResponseDb } from '../../services/eqResponse'
 
 
@@ -64,6 +65,13 @@ const SAMPLE_X = SAMPLE_HZ.map(hz =>
 /** Band centres on the same axis, so a pointer lands where it looks like it does. */
 const BAND_X = EQ_BANDS.map(band =>
   axisPosition(band.hz, MIN_HZ, MAX_HZ) * VIEW_W)
+
+interface EqCurveProps {
+  readonly gains:    readonly number[]
+  readonly enabled:  boolean
+  readonly analyzer: AnalyserNode | null
+  readonly onGain:   (index: number, gain: number) => void
+}
 
 function clamp (value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
@@ -110,11 +118,17 @@ function binRanges (bins: number, nyquist: number): Int32Array {
   return ranges
 }
 
-interface EqCurveProps {
-  readonly gains:    readonly number[]
-  readonly enabled:  boolean
-  readonly analyzer: AnalyserNode | null
-  readonly onGain:   (index: number, gain: number) => void
+/** The filled outline of `levels`, the loudest bin of each slice at a time. */
+function spectrumPath (levels: Uint8Array, ranges: Int32Array): string {
+  const outline = SAMPLE_X.map((x, i) => {
+    let peak = 0
+    for (let bin = ranges[i * 2] ?? 0; bin < (ranges[i * 2 + 1] ?? 0); bin++)
+      peak = Math.max(peak, levels[bin] ?? 0)
+
+    return `L${x.toFixed(1)} ${(VIEW_H - peak / 255 * VIEW_H).toFixed(1)}`
+  })
+
+  return `M0 ${VIEW_H}${outline.join('')}L${VIEW_W} ${VIEW_H}Z`
 }
 
 export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
@@ -161,47 +175,25 @@ export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
     )
   }, [ gains, analyzer ])
 
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Owns a `requestAnimationFrame` loop reading the live analyser. The path is written through a ref so React renders the graph once and never again.
-  useEffect(() => {
-    const path = spectrumRef.current
-    if (!analyzer || !path)
+  const spectrum = useMemo(() => {
+    if (!analyzer)
+      return null
+
+    const bins = analyzer.frequencyBinCount
+    return {
+      levels: new Uint8Array(bins),
+      ranges: binRanges(bins, analyzer.context.sampleRate / 2),
+    }
+  }, [ analyzer ])
+
+  useFrameLoop(spectrum !== null, () => {
+    if (!analyzer || !spectrum)
       return
 
-    const bins   = analyzer.frequencyBinCount
-    const levels = new Uint8Array(bins)
-    const ranges = binRanges(bins, analyzer.context.sampleRate / 2)
-    const parts  = new Array<string>(SAMPLES + 3)
-    let frame     = 0
-
-    const draw = () => {
-      analyzer.getByteFrequencyData(levels)
-
-      parts[0] = `M0 ${VIEW_H}`
-
-      for (let i = 0; i < SAMPLES; i++) {
-        let peak = 0
-
-        for (let bin = ranges[i * 2] ?? 0; bin < (ranges[i * 2 + 1] ?? 0); bin++)
-          peak = Math.max(peak, levels[bin] ?? 0)
-
-        parts[i + 1] = `L${(SAMPLE_X[i] ?? 0).toFixed(1)} ${(VIEW_H - peak / 255 * VIEW_H).toFixed(1)}`
-      }
-
-      parts[SAMPLES + 1] = `L${VIEW_W} ${VIEW_H}`
-      parts[SAMPLES + 2] = 'Z'
-
-      path.setAttribute('d', parts.join(''))
-      frame = requestAnimationFrame(draw)
-    }
-
-    // Paint once synchronously as well: `requestAnimationFrame` is suspended
-    // while the window is hidden or occluded, and an empty box that only fills
-    // in when the window comes forward reads as a broken panel.
-    draw()
-
-    return () =>
-      cancelAnimationFrame(frame)
-  }, [ analyzer ])
+    const { levels, ranges } = spectrum
+    analyzer.getByteFrequencyData(levels)
+    spectrumRef.current?.setAttribute('d', spectrumPath(levels, ranges))
+  })
 
   /** The band nearest this event's x, or `null` if the box has no width yet. */
   const bandAtEvent = (event: ReactPointerEvent<SVGSVGElement>): number | null => {

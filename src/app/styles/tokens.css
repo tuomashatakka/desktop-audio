@@ -1,23 +1,57 @@
 @property --player-h {
-  syntax: '<length-percentage>';
-  inherits: false;
+  syntax:        '<length-percentage>';
+  inherits:      false;
   initial-value: 72px;
 }
+
 
 /*
  * Art-palette tokens — driven from album artwork by `useAmbientPalette`.
  *
- * Registering them is what makes the whole page cross-fade between tracks
- * without a line of animation code: an unregistered custom property has no
- * type, so the browser can only swap it, while a registered `<color>` is
- * interpolated like any other animatable value. The `transition` further down
- * on `:root` is the other half of that.
+ * Registering them is what makes the page cross-fade between tracks without a
+ * line of animation code: an unregistered custom property has no type, so the
+ * browser can only swap it, while a registered `<color>` is interpolated like
+ * any other animatable value. The `transition` on `body` in layout.css is the
+ * other half of that.
+ *
+ * None of them inherits. An inherited property in transition restyles every
+ * element on the page, every frame, on behalf of the two pseudo-elements that
+ * read these; those two ask for them with `inherit` instead.
  */
-@property --art-vibrant { syntax: '<color>';  inherits: true; initial-value: transparent; }
-@property --art-muted   { syntax: '<color>';  inherits: true; initial-value: transparent; }
-@property --art-dark    { syntax: '<color>';  inherits: true; initial-value: transparent; }
-@property --art-light   { syntax: '<color>';  inherits: true; initial-value: transparent; }
-@property --art-lum     { syntax: '<number>'; inherits: true; initial-value: 0.5; }
+@property --art-vibrant {
+  syntax:        '<color>';
+  inherits:      false;
+  initial-value: transparent;
+}
+
+
+@property --art-muted {
+  syntax:        '<color>';
+  inherits:      false;
+  initial-value: transparent;
+}
+
+
+@property --art-dark {
+  syntax:        '<color>';
+  inherits:      false;
+  initial-value: transparent;
+}
+
+
+@property --art-light {
+  syntax:        '<color>';
+  inherits:      false;
+  initial-value: transparent;
+}
+
+
+@property --art-lum {
+  syntax:        '<number>';
+  inherits:      false;
+  initial-value: 0.5;
+}
+
 
 @layer tokens {
   :root {
@@ -25,80 +59,84 @@
     accent-color: var(--accent);
 
     /* palette primitives */
-    --mono-ink: #0b0b10;
-    --mono-onyx: #111118;
-    --mono-graphite: #1a1a22;
-    --mono-slate: #2a2a35;
-    --mono-fg1: #f4f4f8;
-    --mono-fg2: #c5c5d0;
-    --mono-fg3: #8888a0;
-    --mono-fg-inverse: #0a0a0e;
-    --mono-turquoise: #00e5d1;
+    --mono-ink:            #0b0b10;
+    --mono-onyx:           #111118;
+    --mono-graphite:       #1a1a22;
+    --mono-slate:          #2a2a35;
+    --mono-fg1:            #f4f4f8;
+    --mono-fg2:            #c5c5d0;
+    --mono-fg3:            #8888a0;
+    --mono-fg-inverse:     #0a0a0e;
+    --mono-turquoise:      #00e5d1;
     --mono-turquoise-glow: #5cffec;
-    --mono-crimson: #ff2e7e;
-    --mono-violet: #c8b6ff;
-    --mono-success: #5dffa0;
-    --mono-warning: #ffd166;
-    --mono-info: #5cd1ff;
+    --mono-crimson:        #ff2e7e;
+    --mono-violet:         #c8b6ff;
+    --mono-success:        #5dffa0;
+    --mono-warning:        #ffd166;
+    --mono-info:           #5cd1ff;
 
     /* app-facing colour roles */
-    --bg: var(--mono-ink);
-    --bg-raised: var(--mono-onyx);
-    --bg-input: var(--mono-graphite);
-    --bg-hover: var(--mono-slate);
-    --text: var(--mono-fg1);
-    --text-dim: var(--mono-fg2);
-    --text-muted: var(--mono-fg3);
-    --accent: var(--mono-turquoise);
-    --accent-hover: var(--mono-turquoise-glow);
-    --accent-alt: var(--mono-violet);
+    --bg:              var(--mono-ink);
+    --bg-raised:       var(--mono-onyx);
+    --bg-input:        var(--mono-graphite);
+    --bg-hover:        var(--mono-slate);
+    --text:            var(--mono-fg1);
+    --text-dim:        var(--mono-fg2);
+    --text-muted:      var(--mono-fg3);
+    --accent:          var(--mono-turquoise);
+    --accent-hover:    var(--mono-turquoise-glow);
+    --accent-alt:      var(--mono-violet);
     --accent-contrast: var(--mono-fg-inverse);
-    --accent-muted: color-mix(in srgb, var(--accent) 14%, transparent);
-    --success: var(--mono-success);
-    --warning: var(--mono-warning);
-    --danger: var(--mono-crimson);
-    --danger-muted: color-mix(in srgb, var(--danger) 14%, transparent);
-    --info: var(--mono-info);
-    --border: rgb(255 255 255 / 10%);
-    --border-hover: rgb(255 255 255 / 20%);
-    --border-focus: var(--accent);
+    --accent-muted:    color-mix(in srgb, var(--accent) 14%, transparent);
+    --success:         var(--mono-success);
+    --warning:         var(--mono-warning);
+    --danger:          var(--mono-crimson);
+    --danger-muted:    color-mix(in srgb, var(--danger) 14%, transparent);
+    --info:            var(--mono-info);
+    --border:          rgb(255 255 255 / 10%);
+    --border-hover:    rgb(255 255 255 / 20%);
+    --border-focus:    var(--accent);
+
     /*
      * The scrim behind a modal. Overlays replaced the old full-page routes, so
      * the library really is still behind them — the backdrop dims and blurs it
      * rather than painting it out.
      */
-    --overlay: rgb(0 0 0 / 38%);
+    --overlay:      rgb(0 0 0 / 38%);
     --overlay-blur: 8px;
-    --shell-wash: rgb(255 255 255 / 6%);
+    --shell-wash:   rgb(255 255 255 / 6%);
 
     /* The contrast floor over cover art in the player. See `.album-art-bg`. */
     --art-scrim-strong: rgb(0 0 0 / 45%);
-    --art-scrim-soft: rgb(0 0 0 / 15%);
+    --art-scrim-soft:   rgb(0 0 0 / 15%);
 
     /* type */
-    --font-display: "Sofia Pro", "Montserrat", system-ui, sans-serif;
-    --font: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --font-mono: "SF Mono", Monaco, "Cascadia Code", monospace;
+    --font-display: "Montserrat", system-ui, sans-serif;
+    --font:         "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono:    "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
     /* rem, not px: the font-size setting scales the root and the whole type
        scale follows, while the px spacing scale below stays where it is. */
-    --text-xs: 0.6875rem;
-    --text-sm: 0.75rem;
+    --text-xs:   0.6875rem;
+    --text-sm:   0.75rem;
     --text-base: 0.875rem;
-    --text-lg: 1rem;
-    --text-xl: 1.25rem;
-    --text-2xl: 1.5rem;
-    --text-3xl: 2rem;
-    --text-4xl: 3rem;
+    --text-lg:   1rem;
+    --text-xl:   1.25rem;
+    --text-2xl:  1.5rem;
+    --text-3xl:  2rem;
+    --text-4xl:  3rem;
+
     /* Montserrat ships a hairline face, so 100 is a real weight here and not a
        synthesised one. The full player's chord strip is drawn in it. */
     --weight-hairline: 100;
-    --weight-light: 300;
-    --font-medium: 500;
-    --font-semibold: 600;
+    --weight-light:    300;
+    --weight-normal:   400;
+    --font-medium:     500;
+    --font-semibold:   600;
 
     /* 4px spacing scale — one unit, many multiples */
     --sp-unit: 4px;
-    --sp-0-5: 2px;
+    --sp-0-5:  2px;
 
     /*
      * The floor on a pointer target. An icon button's glyph is 1em, which at
@@ -106,55 +144,54 @@
      * under compact density — so the target is stated rather than emerging
      * from whatever the type scale happens to be.
      */
-    --hit-target: 32px;
+    --hit-target:    32px;
     --hit-target-sm: 26px;
 
     /* The height `content-visibility` reserves for an off-screen sidebar row.
        An estimate, not a constraint — a row that renders taller simply takes
        the space it needs. */
     --tree-row-h: 28px;
-    --sp-1: calc(var(--sp-unit) * 1);
-    --sp-2: calc(var(--sp-unit) * 2);
-    --sp-3: calc(var(--sp-unit) * 3);
-    --sp-4: calc(var(--sp-unit) * 4);
-    --sp-6: calc(var(--sp-unit) * 6);
-    --sp-8: calc(var(--sp-unit) * 8);
-    --sp-12: calc(var(--sp-unit) * 12);
+    --sp-1:       calc(var(--sp-unit) * 1);
+    --sp-2:       calc(var(--sp-unit) * 2);
+    --sp-3:       calc(var(--sp-unit) * 3);
+    --sp-4:       calc(var(--sp-unit) * 4);
+    --sp-6:       calc(var(--sp-unit) * 6);
+    --sp-8:       calc(var(--sp-unit) * 8);
+    --sp-12:      calc(var(--sp-unit) * 12);
 
     /* MONO is deliberately sharp: one square and one softened radius. */
-    --radius: 0;
-    --radius-lg: 2px;
-    --radius-full: 9999px;
+    --radius:         0;
+    --radius-sm:      0;
+    --radius-lg:      2px;
+    --radius-full:    9999px;
     --control-radius: 999px;
 
     /* structural sizes — read by both the stylesheet and the height tiers */
-    --titlebar-h: 40px;
-    --player-bar-h: 72px;
-    --track-head-h: 34px;
+    --titlebar-h:     40px;
+    --player-bar-h:   72px;
+    --track-head-h:   34px;
     --settings-nav-w: 200px;
     --titlebar-btn-w: 46px;
-    --album-art-lg: 96px;
-    --album-art-sm: 40px;
-    --art-blur: 60px;
+    --art-blur:       60px;
 
     /* DSP controls — the fader travel and the knob dial are structural, not decorative */
-    --dsp-fader-h: 104px;
+    --dsp-fader-h:   104px;
     --dsp-knob-size: 52px;
-    --dsp-track-w: 4px;
+    --dsp-track-w:   4px;
 
     /* z-index scale, so a new layer is a token and not a guess */
-    --z-raised: 1;
-    --z-sticky: 2;
-    --z-handle: 10;
-    --z-player: 5;
+    --z-raised:  1;
+    --z-sticky:  2;
+    --z-handle:  10;
+    --z-player:  5;
     --z-popover: 150;
     --z-ambient: 1000000;
 
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 35%);
-    --shadow-lg: 0 1px 0 rgb(255 255 255 / 5%) inset, 0 12px 32px rgb(0 0 0 / 50%);
+    --shadow-sm:   0 1px 2px rgb(0 0 0 / 35%);
+    --shadow-lg:   0 1px 0 rgb(255 255 255 / 5%) inset, 0 12px 32px rgb(0 0 0 / 50%);
     --shadow-card: 0 1px 0 rgb(255 255 255 / 6%) inset, 0 32px 80px rgb(0 0 0 / 70%);
     --accent-glow: 0 0 0 1px var(--accent-muted), 0 0 32px color-mix(in srgb, var(--accent) 25%, transparent);
-    --focus-ring: 0 0 0 2px var(--border-focus);
+    --focus-ring:  0 0 0 2px var(--border-focus);
 
     /*
      * Motion. `--ease` stays symmetric for hover and colour changes; enters
@@ -162,11 +199,11 @@
      * (`--ease-exit`), so a thing arriving and a thing leaving don't read the
      * same.
      */
-    --ease: cubic-bezier(0.4, 0, 0.2, 1);
+    --ease:          cubic-bezier(0.4, 0, 0.2, 1);
     --ease-emphasis: cubic-bezier(0.16, 1, 0.3, 1);
-    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --ease-exit:     cubic-bezier(0.4, 0, 1, 1);
     --duration-fast: 180ms;
-    --duration: 260ms;
+    --duration:      260ms;
     --duration-slow: 420ms;
 
     /* travel distances for enter/exit transforms */
@@ -174,43 +211,39 @@
     --shift-md: 12px;
 
     --wf-unplayed: rgb(255 255 255 / 15%);
-    --wf-played: var(--accent);
+    --wf-played:   var(--accent);
 
     /* ─── ambient album-art wash ───────────────────────────────────────── */
-
-    --ambient-blend: screen;
-    --ambient-strength: 0.75;
-    --ambient-a1: 38%;
-    --ambient-a2: 50%;
-    --ambient-a3: 44%;
+    --ambient-blend:     screen;
+    --ambient-strength:  0.75;
+    --ambient-a1:        38%;
+    --ambient-a2:        50%;
+    --ambient-a3:        44%;
     --ambient-drift-dur: 40s;
 
     /* The blurred cover behind the UI. Scaled past the frame so the drift
      * never exposes an edge, and dimmed against its own brightness — a white
      * sleeve at full strength washes the type out. */
-    --art-blur-bg: 84px;
-    --art-cover-scale: 1.4;
+    --art-blur-bg:       84px;
+    --art-cover-scale:   1.4;
     --art-cover-opacity: 0.32;
 
     /* Grain and vignette sit above everything, unblurred, and are what stop
      * the wash reading as a flat gradient. The noise is generated by SVG
      * turbulence rather than shipped as a bitmap: two hundred bytes, no
      * request, and it scales to any display density. */
-    --grain-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+    --grain-image:   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
     --grain-opacity: 0.05;
-    --grain-blend: overlay;
-    --vignette: radial-gradient(ellipse 78% 72% at 50% 46%, transparent 40%, rgb(0 0 0 / 46%) 100%);
-    transition:
-      --art-vibrant var(--duration-slow) var(--ease),
-      --art-muted var(--duration-slow) var(--ease),
-      --art-dark var(--duration-slow) var(--ease),
-      --art-light var(--duration-slow) var(--ease),
-      --art-lum var(--duration-slow) var(--ease);
+    --grain-blend:   overlay;
+    --vignette:      radial-gradient(ellipse 78% 72% at 50% 46%, transparent 40%, rgb(0 0 0 / 46%) 100%);
 
     /* ─── persistent player: layer blends, spacing, and structural tokens ─ */
-
-    --matrix-blend: color-burn;
-    --controls-blend: color-dodge;
+    /*
+     * How the mesh meets the page: added to a dark one, burnt into a light one.
+     * The other way round is invisible — burning into black gives black — and a
+     * page is black for every track with a dark cover, or none.
+     */
+    --matrix-blend: screen;
 
     /*
      * The analysis readout rises into the space the artwork leaves. Derived from
@@ -242,58 +275,64 @@
     --matrix-wallpaper: 0.38;
 
     /* The full-bleed cover on a narrow now-playing window. */
-    --art-banner-h: min(58cqh, 96cqw);
+    --art-banner-h: min(58cqb, 96cqi);
 
     /* The lyrics layer, and how far the column steps aside to make room. */
-    --lyrics-nudge: 6vw;
-    --lyrics-inset-inline: 10vw;
-    --lyrics-inset-block: 10vh;
-    --lyrics-marker: color-mix(in oklab, var(--text) 62%, transparent);
-    --lyrics-ink: color-mix(in oklab, var(--bg) 88%, var(--accent));
-    --lyrics-blend: normal;
+    --lyrics-nudge:        6vi;
+    --lyrics-inset-inline: 10vi;
+    --lyrics-inset-block:  10vb;
+    --lyrics-marker:       color-mix(in oklab, var(--text) 62%, transparent);
+    --lyrics-ink:          color-mix(in oklab, var(--bg) 88%, var(--accent));
+    --lyrics-blend:        normal;
   }
 
   [data-theme='light'] {
-    color-scheme: light;
-    --bg: #f0f0f0;
-    --bg-raised: #fff;
-    --bg-input: #e8e8e8;
-    --bg-hover: #dedede;
-    --text: #111;
-    --text-dim: #444;
-    --text-muted: #888;
-    --border: rgb(0 0 0 / 8%);
-    --border-hover: rgb(0 0 0 / 18%);
-    --shadow-lg: 0 8px 24px rgb(0 0 0 / 10%), 0 2px 8px rgb(0 0 0 / 6%);
-    --shadow-card: 0 12px 40px rgb(0 0 0 / 12%);
-    --wf-unplayed: rgb(0 0 0 / 13%);
-    --shell-wash: rgb(0 0 0 / 4%);
+    color-scheme:       light;
+    --bg:               #f0f0f0;
+    --bg-raised:        #fff;
+    --bg-input:         #e8e8e8;
+    --bg-hover:         #dedede;
+    --text:             #111;
+    --text-dim:         #444;
+    --text-muted:       #888;
+    --border:           rgb(0 0 0 / 8%);
+    --border-hover:     rgb(0 0 0 / 18%);
+    --shadow-lg:        0 8px 24px rgb(0 0 0 / 10%), 0 2px 8px rgb(0 0 0 / 6%);
+    --shadow-card:      0 12px 40px rgb(0 0 0 / 12%);
+    --wf-unplayed:      rgb(0 0 0 / 13%);
+    --shell-wash:       rgb(0 0 0 / 4%);
     --art-scrim-strong: rgb(255 255 255 / 72%);
-    --art-scrim-soft: rgb(255 255 255 / 40%);
+    --art-scrim-soft:   rgb(255 255 255 / 40%);
 
     /* `screen` would blow a light surface out to white, hence the flip. */
-    --ambient-blend: multiply;
-    --ambient-strength: 0.4;
-    --ambient-a1: 20%;
-    --ambient-a2: 28%;
-    --ambient-a3: 24%;
+    --ambient-blend:     multiply;
+    --ambient-strength:  0.4;
+    --ambient-a1:        20%;
+    --ambient-a2:        28%;
+    --ambient-a3:        24%;
     --art-cover-opacity: 0.18;
-    --grain-opacity: 0.035;
-    --grain-blend: multiply;
-    --vignette: radial-gradient(ellipse 78% 72% at 50% 46%, transparent 45%, rgb(0 0 0 / 12%) 100%);
+    --grain-opacity:     0.035;
+    --grain-blend:       multiply;
+    --vignette:          radial-gradient(ellipse 78% 72% at 50% 46%, transparent 45%, rgb(0 0 0 / 12%) 100%);
 
-    --controls-blend: normal;
+    --matrix-blend: color-burn;
     --lyrics-blend: normal;
   }
 
   /* Density: one knob drives the entire spacing scale. */
-  [data-ui-density='compact']     { --sp-unit: 3px; }
-  [data-ui-density='comfortable'] { --sp-unit: 4px; }
+  [data-ui-density='compact'] {
+    --sp-unit: 3px;
+  }
+
+  [data-ui-density='comfortable'] {
+    --sp-unit: 4px;
+  }
 
   /* Corner-radius preset. */
   [data-corners='soft'] {
-    --radius: 6px;
-    --radius-lg: 12px;
+    --radius:         6px;
+    --radius-sm:      4px;
+    --radius-lg:      12px;
     --control-radius: 8px;
   }
 
@@ -305,12 +344,25 @@
    */
   @media (prefers-reduced-motion: reduce) {
     :root {
-      --duration-fast: 1ms;
-      --duration: 1ms;
-      --duration-slow: 1ms;
-      --shift-sm: 0px;
-      --shift-md: 0px;
+      --duration-fast:     1ms;
+      --duration:          1ms;
+      --duration-slow:     1ms;
+      --shift-sm:          0px;
+      --shift-md:          0px;
       --ambient-drift-dur: 0s;
     }
+  }
+
+  /* Who reads the art palette, none of which inherits; see `@property` above. */
+  body::before {
+    --art-vibrant: inherit;
+    --art-muted:   inherit;
+    --art-dark:    inherit;
+    --art-light:   inherit;
+  }
+
+  .app-root,
+  .app-root::before {
+    --art-lum: inherit;
   }
 }

@@ -23,7 +23,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { TrackAnalysis, ChordSegment, BeatMarker } from '../../services/types'
-import type { AnalysisStatus } from '../../hooks/useTrackAnalysis'
+import { usePlaybackTime } from '../../contexts'
+import { useSlidingLane } from '../../hooks/useSlidingLane'
+import type { TrackAnalysisState } from '../../hooks/useTrackAnalysis'
 
 
 /**
@@ -34,6 +36,56 @@ import type { AnalysisStatus } from '../../hooks/useTrackAnalysis'
  * the queue's width, and that belongs in CSS with the rest of the geometry.
  */
 const QUEUE_LENGTH = 16
+
+/** How often the lane's origin moves up, in seconds. */
+const ORIGIN_STEP_S = 60
+
+/** How often the elapsed readout refreshes. A readout, not an animation. */
+const PROGRESS_TICK_MS = 500
+
+/** The bar never claims to be done before the result is actually in. */
+const PROGRESS_CEILING = 0.95
+
+interface ChordRibbonProps {
+  readonly chords:    readonly ChordSegment[]
+  readonly isPlaying: boolean
+
+  /** False in the footer bar's copy, which never shows this. */
+  readonly animate: boolean
+}
+
+interface KeyTempoProps {
+  readonly analysis: TrackAnalysis
+}
+
+interface AnalysisProgressProps extends Pick<TrackAnalysisState, 'progress' | 'startedAt' | 'estimateMs'> {
+
+  /** False in the footer bar's copy, which never shows this. */
+  readonly animate: boolean
+}
+
+interface AnalysisBodyProps {
+  readonly state:     TrackAnalysisState
+  readonly isPlaying: boolean
+  readonly showChord: boolean
+  readonly showKey:   boolean
+
+  /**
+   * Whether this copy of the readout is the one on screen.
+   *
+   * A *value*, not a branch: every element below is rendered either way, so
+   * the `display` transition still has something to animate and the two copies
+   * of the player still render identical markup. All it decides is which of
+   * them owns the timers.
+   */
+  readonly animate: boolean
+}
+
+interface AnalysisReadoutProps extends Omit<AnalysisBodyProps, 'animate'> {
+
+  /** True in the analysis view; the block is mounted either way. */
+  readonly open: boolean
+}
 
 /** The index of the chord sounding at `time`, or `-1` between or before them. */
 export function chordAt (chords: readonly ChordSegment[], time: number): number {
@@ -86,15 +138,6 @@ export function meterOf (beats: readonly BeatMarker[]): number | null {
   return meter >= 2 && meter <= 12 ? meter : null
 }
 
-interface ChordRibbonProps {
-  readonly chords:      readonly ChordSegment[]
-  readonly currentTime: number
-  readonly isPlaying:   boolean
-
-  /** False in the footer bar's copy, which never shows this. */
-  readonly animate: boolean
-}
-
 /**
  * The chord timeline: what is sounding, pinned, and what is coming, sliding in.
  *
@@ -106,11 +149,11 @@ interface ChordRibbonProps {
  * ```
  *
  * Distance from the anchor *is* the time until a chord plays: every queued
- * chord sits at `--at` (its own start, in seconds) and the whole lane is
- * translated by `-now`, so its offset resolves to `(start − now) × --chord-pps`.
- * That makes a frame one property write on one element, whatever the chord
- * count — and it puts the pixels-per-second in CSS, next to the width that
- * decides how far ahead you can see.
+ * chord sits still at `--at` (its own start, in seconds) and the whole lane
+ * slides under the anchor, so its offset resolves to `(start − now) ×
+ * --chord-pps`. The slide is one compositor animation — see `useSlidingLane` —
+ * and the pixels-per-second are in CSS, next to the width that decides how far
+ * ahead you can see.
  *
  * The two elements in `.chord-now` are **keyed by `chord.start`**, so a chord
  * change *mounts* them. That is the whole mechanism behind both animations: the
@@ -118,8 +161,13 @@ interface ChordRibbonProps {
  * the left because it is new too, in a slot that animates that way. Neither
  * needs a timer to clean up after it.
  */
-function ChordRibbon ({ chords, currentTime, isPlaying, animate }: ChordRibbonProps) {
-  const laneRef = useRef<HTMLOListElement>(null)
+function ChordRibbon ({ chords, isPlaying, animate }: ChordRibbonProps) {
+  const currentTime = usePlaybackTime(animate)
+
+  // Queued chords are placed from here rather than from the start of the track:
+  // an hour in, that would be a quarter of a million pixels away.
+  const origin  = Math.floor(currentTime / ORIGIN_STEP_S) * ORIGIN_STEP_S
+  const laneRef = useSlidingLane<HTMLOListElement>(currentTime - origin, animate && isPlaying)
 
   const index    = chordAt(chords, currentTime)
   const current  = index >= 0 ? chords[index] : undefined
@@ -128,49 +176,6 @@ function ChordRibbon ({ chords, currentTime, isPlaying, animate }: ChordRibbonPr
 
   const queue = useMemo(() =>
     queuedChords(chords, from), [ chords, from ])
-
-  // `currentTime` updates four times a second — nowhere near enough to move a
-  // ribbon — so the lane interpolates between those ticks against the wall
-  // clock. Re-running on every `currentTime` change is deliberate: each tick
-  // re-anchors the interpolation to the real playback position, so the lane
-  // cannot drift away from the audio.
-  //
-  // Which is also why `animate` matters so much. The player is mounted twice,
-  // and this effect tears down and re-establishes a `requestAnimationFrame`
-  // loop four times a second — so an ungated version ran two permanent loops
-  // for a ribbon only one copy can ever show. `animate` is false wherever it is
-  // not on screen; the single synchronous `write` above still runs, so a paused
-  // or hidden ribbon is still in the right place when it appears.
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Owns a `requestAnimationFrame` loop; the lane is written through a ref precisely so React does not re-render sixty times a second.
-  useEffect(() => {
-    const lane = laneRef.current
-    if (!lane)
-      return
-
-    const write = (seconds: number) =>
-      lane.style.setProperty('--now', seconds.toFixed(3))
-
-    // Paint once synchronously: `requestAnimationFrame` is suspended while the
-    // window is hidden or occluded, and a paused ribbon still has to be in the
-    // right place.
-    write(currentTime)
-
-    const reduced = typeof matchMedia === 'function' &&
-      matchMedia('(prefers-reduced-motion: reduce)').matches
-
-    if (!animate || !isPlaying || reduced)
-      return
-
-    const stamp = performance.now()
-
-    let frame = requestAnimationFrame(function loop (now) {
-      write(currentTime + (now - stamp) / 1000)
-      frame = requestAnimationFrame(loop)
-    })
-
-    return () =>
-      cancelAnimationFrame(frame)
-  }, [ currentTime, isPlaying, animate ])
 
   // A figure with a caption, not a labelled div: the ribbon is one graphic
   // about the track, and `Chord` captions it — in the same label voice as
@@ -192,23 +197,21 @@ function ChordRibbon ({ chords, currentTime, isPlaying, animate }: ChordRibbonPr
       </span>
     </p>
 
-    <ol ref={ laneRef } className='chord-queue' aria-hidden='true'>
-      {queue.map(chord =>
-        <li
-          key={ chord.start }
-          className='chord'
-          /* eslint-disable-next-line react-strict/no-style-prop -- Position is measured data — the chord's own start time — not a stylesheet's decision. */
-          style={{ '--at': chord.start.toFixed(3) } as CSSProperties}
-          data-state='next'>
-          {chord.label}
-        </li>
-      )}
-    </ol>
+    <div className='chord-queue' aria-hidden='true'>
+      <ol ref={ laneRef } className='chord-lane'>
+        {queue.map(chord =>
+          <li
+            key={ chord.start }
+            className='chord'
+            /* eslint-disable-next-line react-strict/no-style-prop -- Position is measured data — the chord's own start time — not a stylesheet's decision. */
+            style={{ '--at': (chord.start - origin).toFixed(3) } as CSSProperties}
+            data-state='next'>
+            {chord.label}
+          </li>
+        )}
+      </ol>
+    </div>
   </figure>
-}
-
-interface KeyTempoProps {
-  readonly analysis: TrackAnalysis
 }
 
 /**
@@ -252,12 +255,6 @@ function KeyTempo ({ analysis }: KeyTempoProps) {
   </dl>
 }
 
-/** How often the elapsed readout refreshes. A readout, not an animation. */
-const PROGRESS_TICK_MS = 500
-
-/** The bar never claims to be done before the result is actually in. */
-const PROGRESS_CEILING = 0.95
-
 /** Seconds left, phrased for someone waiting rather than for a log. */
 function remainingLabel (remainingMs: number | null): string {
   if (remainingMs === null)
@@ -268,33 +265,25 @@ function remainingLabel (remainingMs: number | null): string {
     : 'Resolving chords, key and tempo — almost there'
 }
 
-interface AnalysisProgressProps {
-  readonly startedAt:  number | null
-  readonly estimateMs: number | null
-
-  /** False in the footer bar's copy, which never shows this. */
-  readonly animate: boolean
-}
-
 /**
  * What the analyzer is doing, and roughly how much longer.
  *
  * A native `<progress>`, which gives both states for free: with a `value` it is
- * a bar, and without one it is the platform's own indeterminate spinner. That
- * is exactly the distinction here — the estimate is a learned rate against the
- * track's duration (see `useTrackAnalysis`), and the very first analysis of a
- * session has nothing to learn from yet.
+ * a bar, and without one it is the platform's own indeterminate spinner. The
+ * built-in analyzer reports how far it has got; an external one says nothing
+ * until it is done, so its bar runs on an estimate learned from past runs.
  *
  * It is deliberately not a live region. The bar reports itself to assistive
  * technology already, and a countdown that announced twice a second would be
- * unusable; the error and unavailable states below are the ones worth speaking.
+ * unusable; the error state below is the one worth speaking.
  */
-function AnalysisProgress ({ startedAt, estimateMs, animate }: AnalysisProgressProps) {
+function AnalysisProgress ({ progress, startedAt, estimateMs, animate }: AnalysisProgressProps) {
   const [ elapsed, setElapsed ] = useState(0)
+  const estimating              = animate && progress === null && startedAt !== null
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Owns an interval for as long as an analysis is running. Elapsed time is not derivable from a render.
   useEffect(() => {
-    if (!animate || startedAt === null)
+    if (!estimating)
       return
 
     const read = () =>
@@ -303,86 +292,48 @@ function AnalysisProgress ({ startedAt, estimateMs, animate }: AnalysisProgressP
     read()
 
     const tick = setInterval(read, PROGRESS_TICK_MS)
-
     return () =>
       clearInterval(tick)
-  }, [ startedAt, animate ])
+  }, [ startedAt, estimating ])
 
-  const ratio     = estimateMs ? Math.min(PROGRESS_CEILING, elapsed / estimateMs) : null
-  const remaining = estimateMs ? Math.max(0, estimateMs - elapsed) : null
+  const estimated = estimateMs ? Math.min(PROGRESS_CEILING, elapsed / estimateMs) : null
+  const remaining = progress === null && estimateMs ? Math.max(0, estimateMs - elapsed) : null
 
   return <p className='analysis-status'>
     <progress
       className='analysis-progress'
       aria-label='Analysing audio'
-      value={ ratio ?? undefined }
+      value={ progress ?? estimated ?? undefined }
       max={ 1 } />
 
     <span>{remainingLabel(remaining)}</span>
   </p>
 }
 
-interface AnalysisBodyProps {
-
-  /**
-   * Whether this copy of the readout is the one on screen.
-   *
-   * A *value*, not a branch: every element below is rendered either way, so
-   * the `display` transition still has something to animate and the two copies
-   * of the player still render identical markup. All it decides is which of
-   * them owns the timers.
-   */
-  readonly animate: boolean
-
-  readonly analysis:    TrackAnalysis | null
-  readonly status:      AnalysisStatus
-  readonly error:       string | null
-  readonly currentTime: number
-  readonly isPlaying:   boolean
-  readonly showChord:   boolean
-  readonly showKey:     boolean
-  readonly startedAt?:  number | null
-  readonly estimateMs?: number | null
-}
-
-function AnalysisBody ({
-  analysis, status, error, currentTime, isPlaying, showChord, showKey, animate,
-  startedAt = null, estimateMs = null,
-}: AnalysisBodyProps) {
-  if (status === 'loading')
-    return <AnalysisProgress startedAt={ startedAt } estimateMs={ estimateMs } animate={ animate } />
+function AnalysisBody ({ state, isPlaying, showChord, showKey, animate }: AnalysisBodyProps) {
+  const { analysis, status, error } = state
 
   // The failure is shown, never swallowed. It arrives already phrased for a
-  // reader — the worker turns the resolver's own refusal into a sentence, and
-  // a decode refusal on an Ableton `.aif` is a fact about the file rather than
-  // something that went wrong here, so it is stated plainly and not apologised
-  // for.
+  // reader, and a file no decoder can open is a fact about the file rather than
+  // something that went wrong here, so it is stated plainly.
   if (status === 'error')
     return <p className='analysis-status' role='status'>
       No analysis: {error}
     </p>
 
   if (!analysis)
-    return <p className='analysis-status' role='status'>
-      Harmony analysis is unavailable
-    </p>
+    return <AnalysisProgress
+      progress={ state.progress }
+      startedAt={ state.startedAt }
+      estimateMs={ state.estimateMs }
+      animate={ animate } />
 
   return <>
     {showKey && <KeyTempo analysis={ analysis } />}
 
     {showChord && analysis.chords.length > 0 &&
-      <ChordRibbon
-        chords={ analysis.chords }
-        currentTime={ currentTime }
-        isPlaying={ isPlaying }
-        animate={ animate } />}
+      <ChordRibbon chords={ analysis.chords } isPlaying={ isPlaying } animate={ animate } />}
   </>
-}
-
-interface AnalysisReadoutProps extends Omit<AnalysisBodyProps, 'animate'> {
-
-  /** True in the analysis view; the block is mounted either way. */
-  readonly open: boolean
 }
 
 export function AnalysisReadout ({ open, ...body }: AnalysisReadoutProps) {
@@ -393,6 +344,6 @@ export function AnalysisReadout ({ open, ...body }: AnalysisReadoutProps) {
     aria-hidden={ open ? undefined : true }>
     {/* `open` is what decides who owns the timers, too — this block is mounted
         in the footer bar as well, where none of it is ever visible. */}
-    <AnalysisBody { ...body } animate={ open } />
+    <AnalysisBody animate={ open } { ...body } />
   </section>
 }
