@@ -6,6 +6,7 @@
  * AIFF. As with every other format the audio is copied as it is into a new file, which
  * then takes the place of the old one, so that being interrupted costs nothing.
  */
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,6 +21,9 @@ import { accessTo } from './file-access'
 const UNFINISHED = '.desktop-audio-tmp'
 
 const TAG_CHUNK = 'ID3 '
+
+/** What the audio is, and the audio. */
+const ESSENTIAL = [ 'COMM', 'SSND' ]
 
 /** Bytes to copy at a time. */
 const PORTION = 1024 ** 2
@@ -68,50 +72,72 @@ async function copy (from: RandomAccess, { start, length }: Omit<Chunk, 'name'>,
   }
 }
 
+/** Writes to `output` what is in `file`, with `edit` made to its tags. */
+async function copyEdited (file: RandomAccess, output: FileHandle, edit: (filePath: string) => Promise<void>): Promise<void> {
+  const chunks = await Array.fromAsync(chunksOf(file))
+  const old    = chunks.find(({ name }) =>
+    name === TAG_CHUNK)
+  const kept = chunks.filter(chunk =>
+    chunk !== old)
+
+  // What is not all there, or not one of these at all, is not to be written over.
+  const isWhole = ESSENTIAL.every(name =>
+    kept.some(chunk =>
+      chunk.name === name)) && kept.every(({ start, length }) =>
+    start + length <= file.size)
+  if (!isWhole)
+    throw new Error('the file is damaged')
+
+  const tag  = await editTag(old ? await file.read(old.start, old.length) : new Uint8Array(), edit)
+  const size = [ ...kept, tag ].reduce((sum, { length }) =>
+    sum + 8 + padded(length), 4)
+
+  await output.writeFile(Buffer.concat([ chunkHeader('FORM', size), await file.read(8, 4) ]))
+  for (const chunk of kept) {
+    await output.writeFile(chunkHeader(chunk.name, chunk.length))
+    await copy(file, chunk, output)
+    await output.writeFile(Buffer.alloc(chunk.length % 2))
+  }
+  await output.writeFile(Buffer.concat([ chunkHeader(TAG_CHUNK, tag.length), tag, Buffer.alloc(tag.length % 2) ]))
+  await output.sync()
+}
+
+/** Whether a file is an AIFF, whatever it is called. */
+export async function isAiff (filePath: string): Promise<boolean> {
+  const handle = await open(filePath)
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(12), 0, 12, 0)
+    return bytesRead === 12 && (/^FORM[^]{4}AIF[FC]$/).test(buffer.toString('latin1'))
+  }
+  finally {
+    await handle.close()
+  }
+}
+
 /** @param edit Changes the tags of the file it is given, which is an MP3. */
 export async function editAiffTags (filePath: string, edit: (filePath: string) => Promise<void>): Promise<void> {
-  const unfinished = filePath + UNFINISHED
-  const handle     = await open(filePath)
+  const unfinished = `${filePath}.${randomUUID()}${UNFINISHED}`
 
   try {
-    const { mode } = await handle.stat()
-    const file     = await accessTo(handle)
-    const chunks   = await Array.fromAsync(chunksOf(file))
-    const old      = chunks.find(({ name }) =>
-      name === TAG_CHUNK)
-    const kept = chunks.filter(chunk =>
-      chunk !== old)
-
-    if (kept.some(({ start, length }) =>
-      start + length > file.size))
-      throw new Error('the file is damaged')
-
-    const tag  = await editTag(old ? await file.read(old.start, old.length) : new Uint8Array(), edit)
-    const size = [ ...kept, tag ].reduce((sum, { length }) =>
-      sum + 8 + padded(length), 4)
-
-    const output = await open(unfinished, 'w', mode)
+    const handle = await open(filePath)
     try {
-      await output.writeFile(Buffer.concat([ chunkHeader('FORM', size), await file.read(8, 4) ]))
-      for (const chunk of kept) {
-        await output.writeFile(chunkHeader(chunk.name, chunk.length))
-        await copy(file, chunk, output)
-        await output.writeFile(Buffer.alloc(chunk.length % 2))
+      const { mode } = await handle.stat()
+      const output   = await open(unfinished, 'wx', mode)
+      try {
+        await copyEdited(await accessTo(handle), output, edit)
       }
-      await output.writeFile(Buffer.concat([ chunkHeader(TAG_CHUNK, tag.length), tag, Buffer.alloc(tag.length % 2) ]))
-      await output.sync()
+      finally {
+        await output.close()
+      }
     }
     finally {
-      await output.close()
+      await handle.close()
     }
+
+    await rename(unfinished, filePath)
   }
   catch (error) {
     await rm(unfinished, { force: true })
     throw error
   }
-  finally {
-    await handle.close()
-  }
-
-  await rename(unfinished, filePath)
 }

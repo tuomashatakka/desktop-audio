@@ -8,7 +8,7 @@
  */
 import { MediaFile } from 'music-metadata/node'
 import { extensionOf } from '../shared/audio-files'
-import { editAiffTags } from './aiff-tags'
+import { editAiffTags, isAiff } from './aiff-tags'
 import type { Picture } from './artwork-store'
 
 
@@ -43,9 +43,6 @@ const HAS_ID3: ReadonlySet<string> = new Set([ '.mp3', '.aac', '.wav' ])
 
 /** What there is no writer for. */
 const READ_ONLY: ReadonlySet<string> = new Set([ '.webm' ])
-
-/** What has them where only this app knows to look. */
-const AIFF: ReadonlySet<string> = new Set([ '.aif', '.aiff' ])
 
 /** Fields the library works out for itself, which are not tags. */
 const NOT_TAGS: ReadonlySet<string> = new Set([
@@ -90,7 +87,7 @@ export function toCommonTags (patch: Fields): CommonTags {
  */
 async function applyTags (filePath: string, changes: CommonTags): Promise<void> {
   const extension = extensionOf(filePath)
-  if (AIFF.has(extension)) {
+  if (await isAiff(filePath)) {
     await editAiffTags(filePath, async tags =>
       await applyTags(tags, changes))
     return

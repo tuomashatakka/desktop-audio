@@ -105,6 +105,29 @@ describe('writing tags into a file', () => {
     expect(await readdir(folder)).not.toContainEqual(expect.stringContaining('tmp'))
   })
 
+  // The extension used to be taken at its word, and all of the music was thrown away.
+  it('goes by what a file is and not by what it is called', async () => {
+    const misnamed = path.join(folder, 'really a flac.aiff')
+    await copyFile(fixturePath('flac.flac'), misnamed)
+    await writeTags(misnamed, { title: 'Bachelorette' })
+
+    expect((await readFileTags(misnamed)).tags).toMatchObject({ title: 'Bachelorette' })
+    // All of the audio, but not the room it left for tags.
+    const audio = (await readFile(fixturePath('flac.flac'))).subarray(-16_000)
+    expect((await readFile(misnamed)).subarray(-16_000)).toEqual(audio)
+  })
+
+  it.each([
+    [ 'nothing in it but its name', Buffer.from('FORM\0\0\0\x04AIFF', 'latin1') ],
+    [ 'something else entirely', Buffer.alloc(5000, 'x') ],
+  ])('does not touch a file with %s', async (_what, contents) => {
+    const aiff = path.join(folder, 'odd.aiff')
+    await writeFile(aiff, contents)
+
+    await expect(writeTags(aiff, { title: 'x' })).rejects.toThrow()
+    expect(await readFile(aiff)).toEqual(contents)
+  })
+
   it('leaves an AIFF alone that it cannot make sense of', async () => {
     const aiff    = path.join(folder, 'song.aif')
     const damaged = makeAiff([ 1, 2, 3 ]).subarray(0, -4)
