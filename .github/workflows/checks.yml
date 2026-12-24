@@ -1,0 +1,84 @@
+# Everything that has to hold before anything is built or released.
+# Called by ci.yml for pull requests and by release.yml for main and tags.
+name: Checks
+
+on:
+  workflow_call:
+    secrets:
+      DEEPSOURCE_DSN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Lint and types
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - name: ESLint
+        run: bun run lint --max-warnings 0
+
+      - name: TypeScript
+        run: bun run typecheck
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # DeepSource associates coverage with the checked-out commit. Use the
+          # PR head instead of GitHub's synthetic merge commit, with a push fallback.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup
+
+      - name: Vitest, with coverage
+        run: bun run test:coverage
+
+      - name: Report coverage to DeepSource
+        # Secrets are unavailable to workflows from forked PRs. Their service
+        # being down is not a reason to hold back a release, either.
+        if: env.DEEPSOURCE_DSN != ''
+        continue-on-error: true
+        run: |
+          coverage_report='./coverage/lcov.info'
+          test -s "$coverage_report"
+
+          deepsource_cli_dir="${RUNNER_TEMP}/deepsource"
+          mkdir -p "$deepsource_cli_dir"
+          curl -fsSL https://cli.deepsource.com/install | BINDIR="$deepsource_cli_dir" sh
+          "$deepsource_cli_dir/deepsource" report \
+            --analyzer test-coverage \
+            --key javascript \
+            --value-file "$coverage_report" \
+            --commit "${{ github.event.pull_request.head.sha || github.sha }}"
+        env:
+          DEEPSOURCE_DSN: ${{ secrets.DEEPSOURCE_DSN }}
+
+  e2e:
+    name: End to end
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - name: Package
+        run: bun run package
+
+      - name: Playwright
+        run: xvfb-run --auto-servernum bun run test:e2e
+
+      - name: Keep traces of what failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: test-results
+          retention-days: 7

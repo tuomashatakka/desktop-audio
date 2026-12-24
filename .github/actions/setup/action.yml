@@ -1,0 +1,16 @@
+name: Set up the toolchain
+description: Node, Bun at the version package.json names, and the locked dependencies
+
+runs:
+  using: composite
+  steps:
+    # Bun installs and runs scripts; Forge, Vitest and Playwright run on Node.
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+
+    - uses: oven-sh/setup-bun@v2
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
