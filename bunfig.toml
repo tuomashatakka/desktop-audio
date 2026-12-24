@@ -1,2 +1,0 @@
-[test]
-preload = ["./tests/bun-dom-setup.ts", "./tests/bun-preload.ts"]

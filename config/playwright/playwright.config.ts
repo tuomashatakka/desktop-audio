@@ -1,34 +1,35 @@
 import path from 'node:path'
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig } from '@playwright/test'
 
 
 /** This file lives in config/playwright/, two levels below the repo root. */
 const projectRoot = path.resolve(__dirname, '..', '..')
 
+const isCi = Boolean(process.env.CI)
+
+/**
+ * The app itself, in Electron, over files made for the occasion.
+ *
+ * - `app` drives the bundles in `.vite/`, through Electron's own test hooks.
+ * - `packaged` starts what `electron-forge package` made, exactly as a user
+ *   would. The security fuses lock the test hooks out of that one, so it is
+ *   looked at from outside and asked less.
+ *
+ * Neither needs a browser installed. Both need `bun run package` first, and a
+ * display: `xvfb-run` where there is none.
+ */
 export default defineConfig({
-  testDir: path.join(projectRoot, 'tests'),
-  fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
-  reporter: 'html',
-  outputDir: path.join(projectRoot, 'test-results'),
-  use: {
-    baseURL: 'http://localhost:5173',
-    trace: 'on-first-retry',
-    headless: true,
-  },
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
+  testDir:    path.join(projectRoot, 'tests/e2e'),
+  outputDir:  path.join(projectRoot, 'test-results'),
+  timeout:    60_000,
+  expect:     { timeout: 15_000 },
+  workers:    1,
+  forbidOnly: isCi,
+  retries:    isCi ? 1 : 0,
+  reporter:   isCi ? [[ 'list' ], [ 'github' ]] : 'list',
+  use:        { trace: isCi ? 'retain-on-failure' : 'off' },
+  projects:   [
+    { name: 'app', testMatch: 'app.e2e.ts' },
+    { name: 'packaged', testMatch: 'packaged.e2e.ts' },
   ],
-  webServer: {
-    command: 'npm run start',
-    url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120000,
-  },
-  testMatch: /.*\.test\.ts/,
 })

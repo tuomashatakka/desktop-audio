@@ -16,4 +16,16 @@ export default [
     files:           [ 'src/**/*.{ts,tsx}' ],
     languageOptions: { parserOptions: { project: true, tsconfigRootDir: projectRoot }},
   },
+
+  {
+    files:           [ '**/*.css' ],
+    // Electron's own property, for what the window can be dragged by.
+    languageOptions: { customSyntax: { properties: { '-webkit-app-region': 'drag | no-drag' }}},
+    rules:           {
+      // The one browser this runs in ships with it; see the `target` in vite.
+      'css/use-baseline':          'off',
+      // The CSS parser here cannot read a rule nested in a nested `@container`.
+      'css-strict/prefer-nesting': [ 'warn', { atRules: false }],
+    },
+  },
 ]

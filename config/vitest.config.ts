@@ -9,16 +9,37 @@ import { defineConfig } from 'vitest/config'
  */
 const projectRoot = path.resolve(__dirname, '..')
 
+/** What runs in the main process and its threads: real files, real SQLite, no DOM. */
+const NODE_TESTS = 'tests/{main,workers}/**/*.test.ts'
+
+/** Tests that need a real window live here, and Playwright runs them. */
+const E2E = 'tests/e2e/**'
+
 export default defineConfig({
   root: projectRoot,
 
   test: {
-    globals:     true,
-    environment: 'jsdom',
+    globals: true,
 
-    setupFiles: [ './tests/setup.ts' ],
-    include:    [ 'tests/**/*.test.{ts,tsx}' ],
-    exclude:    [ '**/node_modules/**' ],
+    projects: [
+      {
+        extends: true,
+        test:    {
+          name:    'node',
+          include: [ NODE_TESTS ],
+        },
+      },
+      {
+        extends: true,
+        test:    {
+          name:        'dom',
+          environment: 'jsdom',
+          setupFiles:  [ './tests/setup.ts' ],
+          include:     [ 'tests/**/*.test.{ts,tsx}' ],
+          exclude:     [ NODE_TESTS, E2E ],
+        },
+      },
+    ],
 
     coverage: {
       provider:         'v8',
@@ -26,7 +47,7 @@ export default defineConfig({
       reportsDirectory: './coverage',
       reportOnFailure:  true,
       include:          [ 'src/**/*.{ts,tsx}' ],
-      exclude:          [ 'src/**/*.d.ts', 'tests/**', 'node_modules/**' ],
+      exclude:          [ 'src/**/*.d.ts' ],
       thresholds:       {
         statements: 35,
         branches:   30,

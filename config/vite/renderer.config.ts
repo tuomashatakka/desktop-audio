@@ -1,11 +1,26 @@
+import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import type { Plugin } from 'vite'
 
+
+/**
+ * React's refresh preamble is an inline script, so development needs
+ * `unsafe-inline` in the page's policy. Nothing that ships does.
+ */
+function lockDownScripts (): Plugin {
+  return {
+    name:  'desktop-audio:lock-down-scripts',
+    apply: 'build',
+
+    transformIndexHtml: html =>
+      html.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'"),
+  }
+}
 
 export default defineConfig(async ({ command }) => {
-  const isBrowser = process.env.VITE_BRIDGE === 'browser'
+  const isBrowser  = process.env.VITE_BRIDGE === 'browser'
   const isWebBuild = command === 'build' && isBrowser
-  const react = (await import('@vitejs/plugin-react')).default
-  const plugins = [react()]
+  const plugins    = [ react(), lockDownScripts() ]
 
   // mkcert only matters for `bun run dev:web` (VITE_BRIDGE=browser), which
   // serves the renderer to a real browser over HTTPS.
@@ -15,43 +30,35 @@ export default defineConfig(async ({ command }) => {
   // hardcoded `http://` scheme. mkcert flips the server to HTTPS, so the
   // main process loads http:// against an HTTPS server and the window dies
   // with ERR_EMPTY_RESPONSE.
-  //
-  // It also pulls undici under bun and breaks
-  // `webidl.util.markAsUncloneable`, so it stays out of `vite build` too.
   if (command === 'serve' && isBrowser) {
     const { default: mkcert } = await import('vite-plugin-mkcert')
     plugins.push(mkcert())
   }
 
   return {
-    // GitHub Pages hosts the browser build below /app/. Relative asset URLs
-    // keep the artifact portable across project-page and custom-domain roots.
-    ...(isWebBuild
-      ? {
-        base:      './',
-        publicDir: false,
-      }
-      : {}),
     plugins,
-    // Bind dual-stack. Vite's default resolves `localhost` to a single family
-    // (here `::1`), while Forge freezes the literal string
-    // `http://localhost:<port>` into the main bundle — so whether the window
-    // loaded came down to which family Chromium happened to try, and a refused
-    // connection on a transparent frameless window looks like no window at all.
-    // `::` accepts IPv4-mapped connections too, so both spellings answer.
+
+    // Relative, so the web build works below any path GitHub Pages hosts it at.
+    base: './',
+
+    define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.0.0') },
+
+    // `public/` is the landing page. It has nothing to do with the app, and
+    // Vite would otherwise copy all of it into every package.
+    publicDir: false,
+
+    // Bind dual-stack. Vite's default resolves `localhost` to a single family,
+    // while Forge freezes the literal string `http://localhost:<port>` into the
+    // main bundle — so whether the window loaded came down to which family
+    // Chromium happened to try. `::` accepts IPv4-mapped connections too.
     server: { host: '::' },
+
+    worker: { format: 'es' },
+
     build: {
-      ...(isWebBuild
-        ? {
-          outDir:      'dist/web',
-          emptyOutDir: true,
-        }
-        : {}),
+      ...isWebBuild ? { outDir: 'dist/web', emptyOutDir: true } : {},
       target:    'chrome146',
       cssTarget: 'chrome146',
-    },
-    optimizeDeps: {
-      exclude: ['animejs'],
     },
   }
 })
