@@ -655,6 +655,26 @@ for (const [ count, shown ] of [[ 1200, '1,200' ], [ 2400, '2,400' ]] as const)
     await expectNoGaps()
   })
 
+test('goes to the song that is playing, past however many folders', async ({ running: { page }, sandbox }) => {
+  const nested = path.join(sandbox.root, 'nested')
+  await fillWithTracks(nested, 900, 400)
+  await configure(page, nested)
+  await expect(page.locator('.library-status')).toContainText('900 tracks', { timeout: 30_000 })
+  if (!await page.locator('.app-shell[data-sidebar-open]').count())
+    await page.locator('.menu-toggle').click()
+
+  await page.locator('.titlebar-search input').fill('song 450')
+  await play(page, 'Song 450')
+  await page.locator('.app-player').getByRole('button', { name: 'Pause' })
+    .click()
+  await page.locator('.titlebar-search input').fill('')
+
+  // Each of these is a list of its own, that starts at its top.
+  await page.locator('.playlist-list button', { hasText: 'Last played' }).click()
+  await page.getByRole('treeitem', { name: 'nested' }).click()
+  await expect(page.locator('.track-row[aria-current="true"]')).toBeInViewport({ ratio: 1 })
+})
+
 // What is far away is not in the page until it has been scrolled to.
 test('goes to the ends of long lists from the keyboard', async ({ running: { page }, sandbox }) => {
   const crowded = path.join(sandbox.root, 'folders')
