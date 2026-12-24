@@ -44,18 +44,20 @@ function openDB (): Promise<IDBDatabase> {
         db.createObjectStore(name)
   }
 
-  // Another tab has an older version of the app open, and goes on once that is closed.
-  request.onblocked = () =>
-    notify({ tone: 'error', message: 'Close the other tabs this app is open in, for it to go on in this one' })
-
-  return settled(request).then(db => {
-    // The other way around: make way for a newer one, and open that when it is needed.
+  const opened = settled(request).then(db => {
+    // Make way for a newer version in another tab, and open that when it is needed.
     db.onversionchange = () => {
       db.close()
       connection = null
     }
     return db
   })
+
+  // The other way around: that tab is the older one, and this goes on once it is closed.
+  request.onblocked = () =>
+    notify({ tone: 'error', message: 'Close the other tabs this app is open in, for it to go on in this one', until: opened })
+
+  return opened
 }
 
 async function storeOf (name: StoreName, mode: IDBTransactionMode): Promise<IDBObjectStore> {

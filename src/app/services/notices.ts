@@ -46,7 +46,11 @@ export interface Notice {
   readonly action?: NoticeAction
 }
 
-type NewNotice = Pick<Notice, 'message' | 'action'> & Partial<Pick<Notice, 'tone'>>
+interface NewNotice extends Pick<Notice, 'message' | 'action'>, Partial<Pick<Notice, 'tone'>> {
+
+  /** Stays for as long as this does, for what is true until something is done about it. */
+  readonly until?: Promise<unknown>
+}
 
 function publish (next: readonly Notice[]): void {
   notices = next
@@ -60,11 +64,16 @@ export function dismiss (id: string): void {
 }
 
 /** Show a message for a few seconds. Repeating one that is showing renews it. */
-export function notify ({ message, tone = 'info', action }: NewNotice): void {
+export function notify ({ message, tone = 'info', action, until }: NewNotice): void {
   const notice: Notice = { id: generateId(), tone, message, action }
 
   publish([ ...notices.filter(existing =>
     existing.message !== message), notice ].slice(-MAX_NOTICES))
 
-  setTimeout(dismiss, action ? ACTION_LIFETIME_MS : LIFETIME_MS, notice.id)
+  const leave = () =>
+    dismiss(notice.id)
+  if (until)
+    until.then(leave, leave)
+  else
+    setTimeout(leave, action ? ACTION_LIFETIME_MS : LIFETIME_MS)
 }

@@ -19,6 +19,9 @@ const PLACES = [ 'ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg' ]
 /** What is kept although nobody is reading it: what was just played, and what is next. */
 const KEPT = 4
 
+/** A tenth of a second more before each: one and a half in all. */
+const RETRIES = 5
+
 /** Hours of music take a while, but not this long. */
 const TIMEOUT_MS = 5 * 60 * 1000
 
@@ -49,9 +52,9 @@ export interface Lease {
 const isMissing = (error: unknown): boolean =>
   (error as NodeJS.ErrnoException).code === 'ENOENT'
 
-/** Quietly: some systems do not let go of a file while it is open, and it is tried again once it is not. */
-const discard = async (folder: string): Promise<void> =>
-  await rm(folder, { recursive: true, force: true }).catch(() => {})
+/** Quietly: some systems do not part with a file that is open, and this is asked for again once it is not. */
+const discard = async (folder: string, maxRetries = 0): Promise<void> =>
+  await rm(folder, { recursive: true, force: true, maxRetries }).catch(() => {})
 
 async function runFfmpeg (args: readonly string[]): Promise<void> {
   for (const ffmpeg of PLACES)
@@ -76,11 +79,16 @@ async function convert (filePath: string): Promise<Decoded> {
       '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-i', `file:${filePath}`,
       '-map', '0:a:0', '-c:a', 'pcm_s16le', '-f', 'wav', output,
     ])
-    return { folder, handle: await open(output) }
-  }
-  finally {
+
+    const handle = await open(output)
     // What is open stays readable, and nothing is left of it once it no longer is.
     await discard(folder)
+    return { folder, handle }
+  }
+  catch (error) {
+    // A moment may pass before an ffmpeg that was told to stop has let go of it.
+    await discard(folder, RETRIES)
+    throw error
   }
 }
 
