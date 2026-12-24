@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mayNeedWav, openAsWav } from '../../src/shared/as-wav'
 import type { RandomAccess } from '../../src/shared/as-wav'
-import { makeAiff } from '../helpers/audioFiles'
+import { makeAiff, toneWav } from '../helpers/audioFiles'
 import { fixturePath, openFixture, randomAccessTo } from '../helpers/randomAccess'
 import { loadWorker } from '../helpers/loadWorker'
 
@@ -46,6 +49,12 @@ describe('what may need it', () => {
     [ '/a/b.mp3', false ],
   ])('%s: %s', (name, expected) => {
     expect(mayNeedWav(name)).toBe(expected)
+  })
+
+  it('makes nothing of a file that says it has no channels', async () => {
+    const aiff = makeAiff(SAMPLES)
+    aiff.writeUInt16BE(0, 20)
+    expect(await openAsWav('a.aif', randomAccessTo(aiff))).toBeNull()
   })
 
   it('leaves AAC alone, which has the same extension as Apple Lossless', async () => {
@@ -127,6 +136,53 @@ describe('the worker', () => {
     await call('close', file.id)
     expect(await read(0, 4)).toHaveLength(0)
     expect(await call('open', fixturePath('aac.m4a'))).toBeNull()
-    await expect(call('open', fixturePath('missing.m4a'))).rejects.toThrow()
+    expect(await call('open', fixturePath('missing.m4a'))).toBeNull()
+  })
+
+  describe('and ffmpeg', () => {
+    let folder: string
+    const { PATH } = process.env
+
+    /** Stands in for the real one: puts a WAV where it is told to, and makes a note of it. */
+    const install = async () => {
+      await writeFile(path.join(folder, 'ffmpeg'), `#!/bin/sh\necho run >> '${folder}/runs'\nfor output; do :; done\ncp '${folder}/decoded.wav' "$output"\n`, { mode: 0o755 })
+      await writeFile(path.join(folder, 'decoded.wav'), toneWav(0.1))
+    }
+
+    const runs = async () =>
+      (await readFile(path.join(folder, 'runs'), 'utf8')).split('\n').length - 1
+
+    beforeEach(async () => {
+      folder           = await mkdtemp(path.join(tmpdir(), 'desktop-audio-ffmpeg-'))
+      process.env.PATH = `${folder}:/bin`
+      await writeFile(path.join(folder, 'song.wma'), 'as it is')
+    })
+
+    afterEach(async () => {
+      process.env.PATH = PATH
+      await rm(folder, { recursive: true, force: true })
+    })
+
+    it('has it decode what nothing else can, once for all who ask', async () => {
+      await install()
+
+      const { call }     = await loadWorker('wav-worker', {})
+      const song         = path.join(folder, 'song.wma')
+      const [ one, two ] = await Promise.all([ call<{ id: number; size: number }>('open', song), call<{ id: number; size: number }>('open', song) ])
+      await call('close', one.id)
+
+      const read = await call<Uint8Array>('read', { id: two.id, position: 0, length: two.size })
+      expect(Buffer.from(read)).toEqual(toneWav(0.1))
+      expect(await runs()).toBe(1)
+    })
+
+    it('does without when it is not there, until it is', async () => {
+      const { call } = await loadWorker('wav-worker', {})
+      const song     = path.join(folder, 'song.wma')
+
+      expect(await call('open', song)).toBeNull()
+      await install()
+      expect(await call('open', song)).toMatchObject({ size: toneWav(0.1).length })
+    })
   })
 })

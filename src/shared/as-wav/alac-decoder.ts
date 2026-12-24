@@ -88,7 +88,7 @@ export class AlacDecoder {
       sampleRate:    config.getUint32(20),
     }
 
-    if (!CHANNEL_ORDER[this.format.channels - 1] || this.depth < 16 || this.depth > 32)
+    if (!CHANNEL_ORDER[this.format.channels - 1] || this.depth < 16 || this.depth > 32 || this.frameLength === 0)
       throw new Error('not a kind of Apple Lossless there is')
 
     this.buffers = [ new Int32Array(this.frameLength), new Int32Array(this.frameLength) ]

@@ -5,11 +5,11 @@
  * here knows how large the WAV would be, and makes whichever part of it is read. So it
  * starts at once, and seeking works.
  */
-import { extensionOf } from '../audio-files'
+import { extensionOf, needsFfmpeg } from '../audio-files'
 import { openAiff } from './aiff'
 import { openAlac } from './alac'
 import type { RandomAccess } from './random-access'
-import { wavOf } from './wav'
+import { bytesPerFrame, wavOf } from './wav'
 
 
 export type { RandomAccess } from './random-access'
@@ -25,12 +25,12 @@ const OPENERS = {
 const openerOf = (fileName: string) =>
   OPENERS[extensionOf(fileName) as keyof typeof OPENERS] as typeof OPENERS[keyof typeof OPENERS] | undefined
 
-/** Whether {@link openAsWav} has to look at a file to know if it is one of its own. */
+/** Whether a file has to be looked at to know if it can be played as it is. */
 export const mayNeedWav = (fileName: string): boolean =>
-  openerOf(fileName) !== undefined
+  openerOf(fileName) !== undefined || needsFfmpeg(fileName)
 
 /** `null` when it is not one of these, and is best left as it is. */
 export async function openAsWav (fileName: string, file: RandomAccess): Promise<RandomAccess | null> {
   const pcm = await openerOf(fileName)?.(file)
-  return pcm ? wavOf(pcm) : null
+  return pcm && bytesPerFrame(pcm) > 0 && pcm.sampleRate > 0 ? wavOf(pcm) : null
 }

@@ -5,9 +5,10 @@
  * to being heard: a scan or a long query must not be able to make it late.
  */
 import { open } from 'node:fs/promises'
-import type { FileHandle } from 'node:fs/promises'
 import { openAsWav } from '../shared/as-wav'
 import type { RandomAccess } from '../shared/as-wav'
+import { needsFfmpeg } from '../shared/audio-files'
+import { decodeExternally } from './external-decoder'
 import { accessTo } from './file-access'
 import { serve, Transfer } from './rpc'
 
@@ -18,8 +19,8 @@ const files = new Map<number, OpenFile>()
 let nextId = 0
 
 interface OpenFile {
-  readonly handle: FileHandle
-  readonly wav:    RandomAccess
+  readonly wav:   RandomAccess
+  readonly close: () => Promise<void>
 }
 
 interface ReadRequest {
@@ -28,23 +29,38 @@ interface ReadRequest {
   readonly length:   number
 }
 
-async function openWav (filePath: string): Promise<{ id: number; size: number } | null> {
+async function decode (filePath: string): Promise<OpenFile | null> {
+  if (needsFfmpeg(filePath))
+    return { wav: await accessTo(await decodeExternally(filePath)), close: async () => {} }
+
   const handle = await open(filePath)
+  const close  = async () =>
+    await handle.close()
 
   try {
     const wav = await openAsWav(filePath, await accessTo(handle))
-    if (wav) {
-      const id = nextId++
-      files.set(id, { handle, wav })
-      return { id, size: wav.size }
-    }
+    if (wav)
+      return { wav, close }
   }
-  catch {
-    // Damaged, or a kind there is no decoder for: the page gets the file as it is.
+  catch (error) {
+    await close()
+    throw error
   }
 
-  await handle.close()
+  await close()
   return null
+}
+
+/** `null` for a file that is best left as it is — or would be, if only it could be decoded. */
+async function openWav (filePath: string): Promise<{ id: number; size: number } | null> {
+  const file = await decode(filePath).catch(() =>
+    null)
+  if (!file)
+    return null
+
+  const id = nextId++
+  files.set(id, file)
+  return { id, size: file.wav.size }
 }
 
 serve({
@@ -58,6 +74,6 @@ serve({
   close: async (id: number) => {
     const file = files.get(id)
     files.delete(id)
-    await file?.handle.close()
+    await file?.close()
   },
 })

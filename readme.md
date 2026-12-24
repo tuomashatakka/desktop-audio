@@ -40,7 +40,7 @@ streaming services do), not by their peaks, and a quiet one is only raised as fa
 goes without distorting. It is measured from the audio, so no tags are needed.
 
 It plays MP3, AAC, FLAC, Apple Lossless, WAV, AIFF, Ogg Vorbis, Opus and WebM, `.m4b`
-audiobooks included. Open a file with it — from the file manager, the dock, the command
+audiobooks included — and WMA, if you have [ffmpeg](https://ffmpeg.org) installed. Open a file with it — from the file manager, the dock, the command
 line, or by dropping it on the window — and it plays, without having to be in the library.
 
 Media keys and your desktop's own playback controls work on all three platforms.

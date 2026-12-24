@@ -20,11 +20,12 @@ const AUDIO_TYPES: Readonly<Record<string, string>> = {
   '.aiff': 'audio/aiff',
 }
 
-/** Listed so that its tags can be seen and edited, but nothing here can decode it. */
-const UNPLAYABLE: ReadonlySet<string> = new Set([ '.wma' ])
+/** What nothing in this app can decode. It plays where ffmpeg is installed. */
+const FOREIGN: ReadonlySet<string> = new Set([ '.wma' ])
 
+/** What plays anywhere. */
 export const PLAYABLE_EXTENSIONS: readonly string[] = Object.keys(AUDIO_TYPES).filter(extension =>
-  !UNPLAYABLE.has(extension))
+  !FOREIGN.has(extension))
 
 /** `.MP3` in `Some Song.MP3`, lower-cased; `''` when there is none. */
 export function extensionOf (fileName: string): string {
@@ -34,6 +35,10 @@ export function extensionOf (fileName: string): string {
 /** The MIME type of a file, if it is one of those. */
 export const audioTypeOf = (fileName: string): string | undefined =>
   AUDIO_TYPES[extensionOf(fileName)]
+
+/** Whether playing a file takes a program that is not part of the app. */
+export const needsFfmpeg = (fileName: string): boolean =>
+  FOREIGN.has(extensionOf(fileName))
 
 /** Dotfiles are out: macOS leaves a `._song.mp3` shadow beside every real one. */
 export function isAudioFile (fileName: string): boolean {
