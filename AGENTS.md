@@ -201,7 +201,8 @@ ordering.
 
 The `--art-*` palette goes on `body` and **does not inherit**. An inherited
 property in transition restyles every element on the page, every frame; the two
-pseudo-elements that read these ask for them with `inherit`.
+pseudo-elements that read these ask for them with `inherit`. That goes for
+`--art-image` too, which nothing animates: a property that is not registered inherits.
 
 ---
 

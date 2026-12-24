@@ -44,6 +44,17 @@ describe('the token contract', () => {
     expect(linesMatching(/\[data-theme(?!='light'\] &)/)).toEqual([])
   })
 
+  /* One that does is handed down to every element there is with each new song. */
+  it('has nothing of the artwork inherited', () => {
+    const written    = readFileSync(join(SOURCE, 'app/hooks/useAmbientPalette.ts'), 'utf8').match(/--art-\w+/g) ?? []
+    const registered = [ ...tokens.matchAll(/@property (--art-\w+) \{([^}]*)\}/g) ].filter(([ , , body ]) =>
+      (/inherits:\s*false/).test(body ?? '')).map(([ , name ]) =>
+      name)
+
+    expect(written).not.toEqual([])
+    expect(new Set(registered)).toEqual(new Set(written))
+  })
+
   /* A misspelt or deleted token fails silently: the declaration just vanishes. */
   it('uses no custom property that nothing defines', () => {
     const everything = [ ...sheets.values() ].join('\n')

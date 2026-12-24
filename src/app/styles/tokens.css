@@ -53,6 +53,14 @@
 }
 
 
+/* Not to animate it, which nothing can, but so that a new cover is not handed down to
+ * every element there is. */
+@property --art-image {
+  syntax:   '*';
+  inherits: false;
+}
+
+
 @layer tokens {
   :root {
     color-scheme: dark;
@@ -365,6 +373,7 @@
 
   .app-root,
   .app-root::before {
-    --art-lum: inherit;
+    --art-lum:   inherit;
+    --art-image: inherit;
   }
 }
