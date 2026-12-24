@@ -45,9 +45,11 @@ function useShownList () {
   const playlist = playlists.find(candidate =>
     candidate.id === selectedPlaylistId)
 
+  const naturalOrder = selectedList ?? (playlist ? `playlist:${playlist.id}` : null)
+
   /** The list that was picked, if that is what is showing. */
   const own      = selectedList ? { queue, history }[selectedList] : playlist?.tracks
-  const ownFound = useSearched(own ?? NONE, searchQuery)
+  const ownFound = useSearched(naturalOrder ?? '', own ?? NONE, searchQuery)
 
   const tracks = useMemo(() => {
     if (own)
@@ -87,9 +89,9 @@ function useShownList () {
   return {
     tracks,
     playlist,
-    removal:      editing.removal,
-    onReorder:    whole ? editing.onReorder : undefined,
-    naturalOrder: selectedList ?? (playlist ? `playlist:${playlist.id}` : null),
+    removal:   editing.removal,
+    onReorder: whole ? editing.onReorder : undefined,
+    naturalOrder,
   }
 }
 

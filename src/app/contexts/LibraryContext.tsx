@@ -201,7 +201,7 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
       controller.abort()
   }, [ snapshot.tracks ])
 
-  const filteredTracks = useSearched(snapshot.tracks, searchQuery)
+  const filteredTracks = useSearched('library', snapshot.tracks, searchQuery)
 
   const value = useMemo<LibraryContextValue>(() =>
     ({
