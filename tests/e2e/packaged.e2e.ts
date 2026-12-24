@@ -5,14 +5,20 @@
  * shipped, a preload that is not where the window looks for it, a codec or a
  * database that only existed in `node_modules`.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { readdirSync } from 'node:fs'
+import { copyFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { chromium } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { configure, expect, LAUNCH_FLAGS, position, row, test } from './app'
 
+
+const run = promisify(execFile)
+
+const LOSSLESS = path.resolve('tests/fixtures/audio/alac.m4a')
 
 const OUT = path.join(__dirname, '..', '..', 'out')
 
@@ -58,8 +64,18 @@ async function windowOf (address: string): Promise<Page> {
   return page
 }
 
-test('starts, scans a folder and plays from it', async ({ sandbox }) => {
-  const child = spawn(findExecutable(), [ ...LAUNCH_FLAGS, `--user-data-dir=${sandbox.profile}`, '--remote-debugging-port=0' ])
+/** What the system does when a file is opened with an app that is already running. */
+async function openWith (executable: string, flags: readonly string[], file: string): Promise<void> {
+  if (process.platform === 'darwin')
+    await run('open', [ '-a', path.resolve(executable, '..', '..', '..'), file ])
+  else
+    await run(executable, [ ...flags, file ])
+}
+
+test('starts, scans a folder, and plays from it and from outside of it', async ({ sandbox }) => {
+  const executable = findExecutable()
+  const flags      = [ ...LAUNCH_FLAGS, `--user-data-dir=${sandbox.profile}` ]
+  const child      = spawn(executable, [ ...flags, '--remote-debugging-port=0' ])
 
   try {
     const page = await windowOf(await debuggerOf(child))
@@ -71,8 +87,42 @@ test('starts, scans a folder and plays from it', async ({ sandbox }) => {
     await expect.poll(async () =>
       await position(page)).toBeGreaterThan(0.5)
     await expect(page.locator('.player-overlay .waveform-progress')).toHaveAttribute('data-loaded', 'true')
+
+    // Decoded by a worker of its own, which has to have been packaged as well.
+    await openWith(executable, flags, LOSSLESS)
+    await expect(page.locator('.player-overlay .player-info')).toContainText('alac')
+    await expect.poll(async () =>
+      await position(page)).toBeGreaterThan(0.1)
   }
   finally {
     child.kill()
+  }
+})
+
+/** What the installer does around installing and removing the app, short of doing either. */
+test('is offered for audio files on Windows once installed, and not any more once removed', async () => {
+  test.skip(process.platform !== 'win32')
+
+  const executable = findExecutable()
+  const query      = async (key: string, ...value: readonly string[]) =>
+    (await run('reg.exe', [ 'query', `HKCU\\Software\\Classes\\${key}`, ...value ])).stdout
+
+  // The app has the installer's own tool make its shortcuts. Any program will do.
+  const updater = path.join(OUT, 'Update.exe')
+  await copyFile(path.join(process.env.SystemRoot!, 'System32', 'where.exe'), updater)
+
+  try {
+    await run(executable, [ '--squirrel-install', '1.0.0' ])
+
+    const command = await query('DesktopAudio.File\\shell\\open\\command', '/ve')
+    expect(command).toContain(`"${path.join(OUT, path.basename(executable))}" "%1"`)
+    expect(await query('.flac\\OpenWithProgids')).toContain('DesktopAudio.File')
+
+    await run(executable, [ '--squirrel-uninstall', '1.0.0' ])
+    await expect(query('DesktopAudio.File')).rejects.toThrow()
+    expect(await query('.flac\\OpenWithProgids')).not.toContain('DesktopAudio.File')
+  }
+  finally {
+    await rm(updater, { force: true })
   }
 })

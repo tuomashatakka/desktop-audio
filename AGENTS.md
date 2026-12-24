@@ -90,8 +90,8 @@ as the worker is heard from, so a handler that takes long has to `emit` on its w
 One edit is one request, however many tracks it is of: `updateTracks` and `setArtwork`
 take ids. A message per track froze the page for a large selection, and sent a cover
 across as many times as there were tracks to put it on. Only past some thousands is it
-split (`inPortions`), and then all of them are sent before any is answered: what has not
-been sent when the window closes is lost.
+split (`inPortions`), and then all of them are sent at once: what has not been sent when the
+window closes is lost, so never put an `await` between a click and its message.
 
 Bytes never cross the bridge. Audio and covers are `media://track/<path>` and
 `media://artwork/<hash>` (`src/main/media-protocol.ts`), so `<audio>` and `<img>`
@@ -347,6 +347,10 @@ A file opened with the app (`main/opened-files`: file manager, dock, command lin
 dropped on the window plays without joining the library. `openPaths` describes it and
 stores nothing: its id is its path like any other's, its `artId` starts with `LOOSE_ART`,
 and the track menu offers only what does not need a row. A dropped *folder* does join.
+
+Which files the app is offered for is declared to Linux and macOS in `forge.config.ts`.
+Squirrel has no place for that, but starts the app once when it is installed:
+`main/windows-install` writes it to the registry then.
 
 ### Media Keys
 

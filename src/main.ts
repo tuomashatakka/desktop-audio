@@ -17,6 +17,7 @@ import { handleMediaRequests, registerMediaScheme } from './main/media-protocol'
 import { handleOpenedFiles } from './main/opened-files'
 import { finishBeforeQuit } from './main/quit'
 import { createMainWindow, handleWindowControls, surfaceWindow } from './main/window'
+import { followInstaller } from './main/windows-install'
 import { windowStateSaved } from './main/window-state'
 
 
@@ -117,8 +118,10 @@ for (const signal of [ 'SIGINT', 'SIGTERM', 'SIGHUP' ] as const)
   process.on(signal, () =>
     app.quit())
 
-if (started)
+if (started) {
+  followInstaller(process.argv[1], process.execPath)
   app.quit()
+}
 else if (app.requestSingleInstanceLock())
   start().catch((error: unknown) => {
     dialog.showErrorBox('Desktop Audio could not start', String(error))

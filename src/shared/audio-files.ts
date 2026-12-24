@@ -20,6 +20,12 @@ const AUDIO_TYPES: Readonly<Record<string, string>> = {
   '.aiff': 'audio/aiff',
 }
 
+/** Listed so that its tags can be seen and edited, but nothing here can decode it. */
+const UNPLAYABLE: ReadonlySet<string> = new Set([ '.wma' ])
+
+export const PLAYABLE_EXTENSIONS: readonly string[] = Object.keys(AUDIO_TYPES).filter(extension =>
+  !UNPLAYABLE.has(extension))
+
 /** `.MP3` in `Some Song.MP3`, lower-cased; `''` when there is none. */
 export function extensionOf (fileName: string): string {
   return (/\.[^./\\]+$/).exec(fileName)?.[0].toLowerCase() ?? ''
