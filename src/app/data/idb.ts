@@ -6,10 +6,13 @@
 
 const DB_NAME = 'desktop-audio'
 
-/** 2 dropped the version-1 stores: they held no tags, art or durable ids. */
-const DB_VERSION = 2
+/** 3 added `texts`. */
+const DB_VERSION = 3
 
-const STORES = [ 'roots', 'tracks', 'artwork', 'waveforms', 'analysis' ] as const
+/** What is in older ones holds no tags, art or durable ids, and is dropped. */
+const OLDEST_KEPT = 2
+
+const STORES = [ 'roots', 'tracks', 'artwork', 'waveforms', 'analysis', 'texts' ] as const
 
 let connection: Promise<IDBDatabase> | null = null
 
@@ -27,12 +30,15 @@ function settled<T> (request: IDBRequest<T>): Promise<T> {
 function openDB (): Promise<IDBDatabase> {
   const request = indexedDB.open(DB_NAME, DB_VERSION)
 
-  request.onupgradeneeded = () => {
+  request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result
-    for (const name of Array.from(db.objectStoreNames))
-      db.deleteObjectStore(name)
+    if (oldVersion < OLDEST_KEPT)
+      for (const name of Array.from(db.objectStoreNames))
+        db.deleteObjectStore(name)
+
     for (const name of STORES)
-      db.createObjectStore(name)
+      if (!db.objectStoreNames.contains(name))
+        db.createObjectStore(name)
   }
 
   return settled(request)

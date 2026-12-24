@@ -126,7 +126,8 @@ goes through `useFrameLoop` and a ref, and rests when there is nothing left to m
 ### Writes Are Requested, Not Made
 
 `store`/`storeJson` (`utils/storage`) queue a write for the next idle moment;
-`pagehide` flushes. Never call `localStorage.setItem` directly. In a test, call
+`pagehide` flushes. What grows with the library goes through `storeLong`, which keeps it out
+of `localStorage` once it is long. Never call `localStorage.setItem` directly. In a test, call
 `flushStorage()` before looking.
 
 ---

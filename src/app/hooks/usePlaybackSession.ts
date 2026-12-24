@@ -9,9 +9,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useLibrary, usePlaybackEngine } from '../contexts'
 import type { Track } from '../contexts'
 import type { PlaybackEngine } from '../services/playback/engine'
+import { readLong, storeLong } from '../utils/longStorage'
 import { runInSlices, STEP } from '../utils/schedule'
 import type { Steps } from '../utils/schedule'
-import { readStored, readStoredJson, store } from '../utils/storage'
+import { readStoredJson, store } from '../utils/storage'
 
 
 /** Where playback is: a few words, written often. */
@@ -52,7 +53,7 @@ function saveSession (engine: PlaybackEngine): void {
 }
 
 function saveQueue (engine: PlaybackEngine): void {
-  store(QUEUE_KEY, () =>
+  storeLong(QUEUE_KEY, () =>
     engine.getState().queue.map(idOf)
       .join(SEPARATOR))
 }
@@ -81,7 +82,7 @@ async function restoreSession (engine: PlaybackEngine, library: ReadonlyMap<stri
   const resolve = async (trackIds: readonly string[]) =>
     await runInSlices(resolveSteps(trackIds, library))
 
-  const stored = readStored(QUEUE_KEY)
+  const stored = await readLong(QUEUE_KEY)
   const tracks = await resolve(stored?.split(SEPARATOR) ?? queue)
   const index  = tracks.findIndex(track =>
     track.id === current)
