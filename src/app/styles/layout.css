@@ -435,8 +435,18 @@ body::before {
   content:  '';
   position: fixed;
 
-  /* Overscanned so the drift never walks an edge into frame. */
-  inset:          -20%;
+  /*
+   * Overscanned so the drift never walks an edge into frame — and painted small,
+   * then stretched. Gradients have no detail to lose, and at the size of the
+   * window they were painted anew for every step of a resize and every frame of
+   * a crossfade, with the page waiting. `will-change` keeps it at this size.
+   */
+  inset:          0;
+  inline-size:    160px;
+  block-size:     100px;
+  margin:         auto;
+  scale:          calc(140vi / 160px) calc(140vb / 100px);
+  will-change:    transform;
   z-index:        var(--z-ambient);
   pointer-events: none;
   background:
@@ -460,6 +470,16 @@ body::before {
    * and the GPU is idle for four frames out of five; paused, for all of them.
    */
   animation: ambient-drift var(--ambient-drift-dur) steps(480) infinite alternate paused;
+}
+
+
+/* The browser build may meet an engine that cannot divide a length by a length. */
+@supports not (scale: calc(1px / 1px)) {
+  body::before {
+    inset:       -20%;
+    inline-size: auto;
+    block-size:  auto;
+  }
 }
 
 
