@@ -10,8 +10,6 @@ import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/type
 import { disposable } from '../utils/events'
 import { portionsOf } from '../utils/list'
 import { noop } from '../utils/noop'
-import { runInSlices } from '../utils/schedule'
-import type { Steps } from '../utils/schedule'
 import type { DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform } from './DataSource'
 
 
@@ -115,22 +113,13 @@ export class IpcDataSource implements DataSource {
 }
 
 /**
- * Send a message for every so many ids. All of them are sent before any is answered:
- * the app may be closed at any moment, and only what has been sent is safe by then.
+ * Send a message for every so many ids: one with all of them would hold up the main
+ * process. They are sent on the spot, none waiting for another or for a better moment —
+ * the app may be closed right after, and what has not been sent by then is lost.
  */
 async function inPortions<T> (trackIds: readonly string[], send: (ids: readonly string[]) => Promise<T>): Promise<readonly T[]> {
-  const replies: Promise<T>[] = []
+  const replies = Array.from(portionsOf(trackIds, IDS_AT_ONCE), send)
 
-  function* sendAll (): Steps<void> {
-    for (const ids of portionsOf(trackIds, IDS_AT_ONCE)) {
-      const reply = send(ids)
-      reply.catch(noop)
-      replies.push(reply)
-      yield
-    }
-  }
-
-  await runInSlices(sendAll())
   // Whatever went wrong with some is no reason not to wait for the rest.
   await Promise.allSettled(replies)
   return await Promise.all(replies)

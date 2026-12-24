@@ -93,7 +93,7 @@ describe('IpcDataSource', () => {
   })
 
   // The app may be closed right after, and what has not been sent by then is lost.
-  it('sends an edit of very many tracks in portions, without waiting in between', async () => {
+  it('sends an edit of very many tracks in portions, all of them on the spot', async () => {
     const { ipc } = fakeBridge()
     const ids     = Array.from({ length: 12_000 }, (_, i) =>
       `${i}`)
@@ -108,8 +108,7 @@ describe('IpcDataSource', () => {
     const edit    = new IpcDataSource(ipc).updateTracks(ids, { genre: 'All' })
       .finally(settled)
     edit.catch(() => {})
-    await vi.waitFor(() =>
-      expect(ipc.updateTracks).toHaveBeenCalledTimes(3))
+    expect(ipc.updateTracks).toHaveBeenCalledTimes(3)
 
     expect(vi.mocked(ipc.updateTracks).mock.calls.flatMap(([ portion ]) =>
       portion)).toEqual(ids)
