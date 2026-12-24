@@ -89,12 +89,13 @@ function useShownList () {
 /** The folders to list above the tracks, while the table is showing a folder. */
 function useFolderRows (isOwnList: boolean) {
   const { selectedFolderPath, selectedGroup, grouping } = useUI()
-  const { folders, filteredTracks }                     = useLibrary()
+  const { folders, filteredTracks, searchQuery }        = useLibrary()
   const { showSubfolders }                              = useSettings()
 
   // Grouping by album or artist reorders the list around something a folder is
-  // not part of, and a playlist or a playback list has no location at all.
-  const browsing = showSubfolders && !isOwnList && !selectedGroup && (grouping === 'none' || grouping === 'path')
+  // not part of, a playlist or a playback list has no location at all, and what a
+  // search found should not start below every folder it was found in.
+  const browsing = showSubfolders && searchQuery.trim() === '' && !isOwnList && !selectedGroup && (grouping === 'none' || grouping === 'path')
 
   return useMemo(() =>
     browsing ? subfolderRows(folders, selectedFolderPath, filteredTracks) : [], [ browsing, folders, selectedFolderPath, filteredTracks ])

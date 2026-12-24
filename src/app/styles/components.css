@@ -781,7 +781,7 @@
         background: var(--accent);
       }
 
-      &:focus-within {
+      &:has(:focus-visible) {
         outline:        2px solid var(--border-focus);
         outline-offset: 2px;
       }
@@ -823,7 +823,7 @@
       cursor:      pointer;
       transition:  color var(--duration-fast) var(--ease);
 
-      &:focus-within {
+      &:has(:focus-visible) {
         outline:        2px solid var(--border-focus);
         outline-offset: 2px;
       }

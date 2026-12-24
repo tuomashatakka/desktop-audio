@@ -18,11 +18,7 @@ describe('useColumnConfig', () => {
     expect(keys(result.current.visible)).toEqual(
       keys(DEFAULT_COLUMNS.filter(column =>
         column.visible)))
-    expect(result.current.gridTemplate).toBe(
-      DEFAULT_COLUMNS.filter(column =>
-        column.visible).map(column =>
-        column.width)
-        .join(' '))
+    expect(result.current.gridTemplate).toBe('36px 40px minmax(120px,1fr) minmax(56px,0.55fr) minmax(56px,0.55fr) 64px 72px')
   })
 
   it('toggles a column and persists the change as part of making it', () => {

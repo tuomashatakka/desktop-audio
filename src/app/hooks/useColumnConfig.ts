@@ -22,6 +22,9 @@ export const DEFAULT_COLUMNS: readonly ColumnConfig[] = [
 
 const STORAGE_KEY = 'desktop-audio-column-config'
 
+/** What a column that shares the leftover width keeps when there is none left. */
+const MIN_SHARED_PX: Partial<Record<ColumnKey, number>> & { readonly other: number } = { title: 120, other: 56 }
+
 export type ColumnKey =
   | 'art' |
   'index' |
@@ -98,6 +101,13 @@ function normalizeColumns (stored: unknown): readonly ColumnConfig[] {
       key === column.key)) ]
 }
 
+/**
+ * One column of the grid template. In a narrow window the table scrolls sideways
+ * before a title gives way to a file format. No spaces: a resize splits on them.
+ */
+const trackOf = ({ key, width }: ColumnConfig): string =>
+  width.endsWith('fr') ? `minmax(${MIN_SHARED_PX[key] ?? MIN_SHARED_PX.other}px,${width})` : width
+
 export function useColumnConfig (): ColumnConfigApi {
   const [ columns, change ] = useStoredState(STORAGE_KEY, normalizeColumns)
 
@@ -113,8 +123,7 @@ export function useColumnConfig (): ColumnConfigApi {
     return {
       columns,
       visible,
-      gridTemplate: visible.map(column =>
-        column.width).join(' '),
+      gridTemplate: visible.map(trackOf).join(' '),
 
       toggleColumn: key =>
         patch(key, column =>

@@ -116,6 +116,19 @@ describe('narrowing', () => {
     expect(showing()).toEqual([])
   })
 
+  it('puts what a search found first, not the folders it was found in', async () => {
+    await renderLibrary()
+
+    const folders = () =>
+      screen.queryByRole('rowgroup', { name: 'Folders' })
+    expect(folders()).toBeInTheDocument()
+
+    await act(async () =>
+      app.library.setSearchQuery('one'))
+    expect(folders()).toBeNull()
+    expect(showing()).toEqual([ 'One' ])
+  })
+
   it('opens a card as the list it stands for', async () => {
     await renderLibrary()
     act(() => {

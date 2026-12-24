@@ -124,6 +124,7 @@
 
 .toolbar-controls {
   display:             flex;
+  flex-wrap:           wrap;
   align-items:         center;
   gap:                 var(--sp-2);
   margin-inline-start: auto;
@@ -404,8 +405,9 @@
 .track-column-header {
   position:              relative;
   display:               grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, auto) auto;
   align-items:           center;
+  justify-content:       start;
   gap:                   var(--sp-1);
   padding-block:         var(--sp-2);
   overflow:              hidden;
@@ -433,7 +435,7 @@
   }
 
   &:is(.col-index, .col-duration, .col-size, .col-trackNumber, .col-year, .col-bpm) {
-    text-align: end;
+    justify-content: end;
   }
 }
 
@@ -560,7 +562,6 @@
  * how much is inside it.
  */
 .folder-rows {
-  display:          grid;
   padding-block:    var(--sp-1);
   border-block-end: 1px solid var(--border);
 
@@ -609,6 +610,7 @@
       color:       var(--text-muted);
       font-family: var(--font-mono);
       font-size:   var(--text-xs);
+      white-space: nowrap;
     }
   }
 

@@ -1,4 +1,5 @@
 .app-workspace {
+  position:        relative;
   display:         flex;
   flex:            1;
   min-inline-size: 0;
@@ -60,9 +61,12 @@
  * outer box can animate straight to zero. This used to be a `1fr` → `0fr`
  * grid track because the width was `auto`; the track never actually collapsed,
  * as the child's inline width floored it and only opacity ever applied.
+ *
+ * A window narrower than two of it splits evenly instead: what was dragged out on
+ * a wide screen must not leave the library a sliver on a small one.
  */
 .app-sidebar {
-  flex:     0 0 var(--sidebar-w);
+  flex:     0 0 min(var(--sidebar-w), 50vi);
   overflow: hidden;
   opacity:  1;
   transition:
@@ -72,6 +76,22 @@
   .app-shell:not([data-sidebar-open]) & {
     flex-basis: 0;
     opacity:    0;
+  }
+
+  /* No room for both: it comes in over the library instead of beside it. */
+  @media (width <= 520px) {
+    position:           absolute;
+    z-index:            var(--z-handle);
+    inset-block:        0;
+    inset-inline-start: 0;
+    box-shadow:         var(--shadow-lg);
+    transition:
+      translate var(--duration) var(--ease-emphasis),
+      opacity var(--duration-fast) var(--ease);
+
+    .app-shell:not([data-sidebar-open]) & {
+      translate: -100% 0;
+    }
   }
 }
 
@@ -252,7 +272,7 @@
   display:        flex;
   flex:           0 0 auto;
   flex-direction: column;
-  inline-size:    var(--sidebar-w);
+  inline-size:    min(var(--sidebar-w), 50vi);
   block-size:     100%;
 
   /* The sidebar clips; `.sidebar-scroll` inside it is what scrolls. Making
@@ -1225,6 +1245,32 @@ body::after {
 }
 
 
+@container player (max-width: 520px) {
+  .player-overlay .player-volume {
+    display: none;
+  }
+
+  .app-shell[data-height-tier='normal'] {
+    .player-content {
+      grid-template-columns: var(--titlebar-h) minmax(80px, 1fr) auto minmax(60px, 1fr) auto;
+      gap:                   var(--sp-2);
+    }
+
+    .progress-section {
+      grid-template-columns: minmax(60px, 1fr);
+
+      .waveform-progress {
+        grid-column: 1;
+      }
+
+      .time-row {
+        display: none;
+      }
+    }
+  }
+}
+
+
 @container player (max-width: 380px) {
   .app-shell[data-height-tier='normal'] {
     /* The cover stays. It is the fastest read of what is playing, the grid
@@ -1251,32 +1297,6 @@ body::after {
       .waveform-svg {
         inset-block: var(--sp-0-5);
         block-size:  calc(100% - 2 * var(--sp-0-5));
-      }
-    }
-  }
-}
-
-
-@container player (max-width: 520px) {
-  .player-overlay .player-volume {
-    display: none;
-  }
-
-  .app-shell[data-height-tier='normal'] {
-    .player-content {
-      grid-template-columns: var(--titlebar-h) minmax(80px, 1fr) auto minmax(60px, 1fr) auto;
-      gap:                   var(--sp-2);
-    }
-
-    .progress-section {
-      grid-template-columns: minmax(60px, 1fr);
-
-      .waveform-progress {
-        grid-column: 1;
-      }
-
-      .time-row {
-        display: none;
       }
     }
   }
