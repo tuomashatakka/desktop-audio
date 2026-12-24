@@ -705,25 +705,20 @@ body::after {
     .player-content {
       --content-gap: var(--sp-3);
 
-      /*
-       * The block start clears the banner all but its faded tail, so the title
-       * begins inside the dissolve rather than under a hard edge below it.
-       *
-       * This is the one layout where `space-between` is not the same as
-       * `center`: the type has to *start* at that padding edge to land in the
-       * fade, and the transport has to stay on the bottom edge — and with the
-       * mesh collapsed there is no growing item to push them apart.
-       */
+      /* The transport stays on the bottom edge, whatever is above it. */
       justify-content: space-between;
-      padding:         calc(var(--art-banner-h) - var(--sp-8)) var(--sp-6) var(--sp-6);
     }
 
-    /* The analysis view needs the middle of the page for the mesh and the
-       readout, so the banner takes about half the room it does over the
-       artwork view. Retuning the token on the view lets it inherit down to
-       both the padding and the art, so nothing else has to know. */
-    .player-view[data-mode='analysis'] {
-      --art-banner-h: min(30cqb, 52cqi);
+    /*
+     * The block start clears the banner all but its faded tail, so the title
+     * begins inside the dissolve rather than under a hard edge below it. The
+     * analysis view has no banner — the cover has left — and needs the room.
+     *
+     * Told apart on a descendant: `.player-view` is the container being asked
+     * about, and a container never matches a query about itself.
+     */
+    .player-view[data-mode='default'] .player-content {
+      padding: calc(var(--art-banner-h) - var(--sp-8)) var(--sp-6) var(--sp-6);
     }
 
     .player-art {
@@ -1245,11 +1240,15 @@ body::after {
 }
 
 
-@container player (max-width: 520px) {
-  .player-overlay .player-volume {
+/* The corners meet the transport before anything else does. */
+@container player (max-width: 640px) {
+  .player-overlay :is(.player-practice, .player-volume) {
     display: none;
   }
+}
 
+
+@container player (max-width: 520px) {
   .app-shell[data-height-tier='normal'] {
     .player-content {
       grid-template-columns: var(--titlebar-h) minmax(80px, 1fr) auto minmax(60px, 1fr) auto;
