@@ -295,6 +295,18 @@ describe('the transport', () => {
     expect(deckOf('a').load).not.toHaveBeenCalled()
   })
 
+  it('can be got ready ahead of time, without a sound', async () => {
+    const { engine } = setUp()
+    await Promise.all([ engine.prepare(), engine.prepare() ])
+    expect(audioContexts).toHaveLength(1)
+    expect(audioContexts[0]?.state).toBe('suspended')
+
+    engine.play(a)
+    await settle()
+    expect(audioContexts).toHaveLength(1)
+    expect(audioContexts[0]?.state).toBe('running')
+  })
+
   it('gives the sound card back once a pause has lasted', async () => {
     const { engine } = setUp()
     engine.play(a)
@@ -536,6 +548,24 @@ describe('a restored session', () => {
     engine.resume()
     await settle()
     expect(deckOf('b').play).toHaveBeenCalledOnce()
+  })
+
+  it('neither says nor plays anything when its file has gone, until it is asked to', async () => {
+    const { engine, onFailure, deckOf } = setUp()
+    engine.restore({ tracks: album, index: 0, position: 42, history: []})
+    await settle()
+    deckOf('a').fire('error')
+    await settle()
+
+    expect(onFailure).not.toHaveBeenCalled()
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: false, isLoading: false })
+
+    engine.resume()
+    await settle()
+    deckOf('a').fire('error')
+    await settle()
+    expect(onFailure).toHaveBeenCalledOnce()
+    expect(current(engine)).toBe('b')
   })
 
   it('gives way to anything already playing', () => {

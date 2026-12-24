@@ -29,6 +29,7 @@ import {
   withAppended, withMoved, withNext, withoutTracks, withShuffle,
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
+import { wakeSoundDevice } from './sound-device'
 
 
 /** How many played tracks {@link PlaybackState.history} keeps. */
@@ -396,6 +397,12 @@ export class PlaybackEngine {
     this.publish({ queue, history, currentTrack: current })
   }
 
+  /** Get the audio graph ready, so that the first track does not have to wait for it. */
+  readonly prepare = async (): Promise<void> => {
+    if (!this.context && await wakeSoundDevice() && !this.context)
+      await this.openGraph().suspend()
+  }
+
   /** Put a previous session's queue back, paused where it was. */
   readonly restore = ({ tracks, index, position, history }: PlaybackSession): void => {
     if (this.state.currentTrack || tracks.length === 0)
@@ -495,7 +502,7 @@ export class PlaybackEngine {
   }
 
   /** Built on the first play, and once: a context may not start before a gesture. */
-  private openGraph (): void {
+  private openGraph (): AudioContext {
     if (!this.context) {
       // `playback` asks for the largest comfortable buffer. Nothing here is
       // played live, and a bigger one rides out whatever the machine is doing.
@@ -524,6 +531,7 @@ export class PlaybackEngine {
     clearTimeout(this.suspendTimer)
     if (this.context.state === 'suspended')
       void this.context.resume()
+    return this.context
   }
 
   /** A running graph keeps the sound card open and a core awake, for silence. */
@@ -749,13 +757,20 @@ export class PlaybackEngine {
 
   /** Report the current track and carry on with the next one. */
   private fail (error?: unknown): void {
-    const { currentTrack } = this.state
-    const { url }          = this.active
+    const { currentTrack, isPlaying } = this.state
+    const { url }                     = this.active
 
     // The element's `error` event and the rejected `play()` are one failure
     // reported twice; releasing the deck is what makes the second one moot.
     if (!currentTrack || this.active.trackId === null)
       return
+
+    // Last session's track, which nobody has asked to hear yet. Pressing play tries again.
+    if (!isPlaying) {
+      this.active.release()
+      this.publish({ isLoading: false })
+      return
+    }
 
     // Asked before letting go of the file, which may be what makes it readable.
     void reasonFor(error, url).then(reason =>

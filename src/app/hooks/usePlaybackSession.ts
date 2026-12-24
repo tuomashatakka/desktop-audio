@@ -5,10 +5,12 @@
  * Only ids are stored, like playlists: what comes back is the library's current
  * version of each track, and a file that has gone missing simply is not there.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLibrary, usePlaybackEngine } from '../contexts'
 import type { Track } from '../contexts'
 import type { PlaybackEngine } from '../services/playback/engine'
+import { runInSlices, STEP } from '../utils/schedule'
+import type { Steps } from '../utils/schedule'
 import { readStored, readStoredJson, store } from '../utils/storage'
 
 
@@ -55,46 +57,81 @@ function saveQueue (engine: PlaybackEngine): void {
       .join(SEPARATOR))
 }
 
-function restoreSession (engine: PlaybackEngine, library: ReadonlyMap<string, Track>): void {
+function* resolveSteps (trackIds: readonly string[], library: ReadonlyMap<string, Track>): Steps<readonly Track[]> {
+  const tracks: Track[] = []
+
+  for (const [ i, id ] of trackIds.entries()) {
+    const track = library.get(id)
+    if (track)
+      tracks.push(track)
+    if (i % STEP === 0)
+      yield
+  }
+  return tracks
+}
+
+/**
+ * Gives way to whatever has been started in the meantime.
+ *
+ * @returns The queue as it is stored, if that is what is in the engine now.
+ */
+async function restoreSession (engine: PlaybackEngine, library: ReadonlyMap<string, Track>): Promise<readonly Track[] | null> {
   const { queue = [], history = [], current, position = 0 } = (readStoredJson(SESSION_KEY) ?? {}) as Partial<StoredSession>
 
-  const resolve = (trackIds: readonly string[]) =>
-    trackIds.map(id =>
-      library.get(id)).filter(track =>
-      track !== undefined)
+  const resolve = async (trackIds: readonly string[]) =>
+    await runInSlices(resolveSteps(trackIds, library))
 
-  const tracks = resolve(readStored(QUEUE_KEY)?.split(SEPARATOR) ?? queue)
+  const stored = readStored(QUEUE_KEY)
+  const tracks = await resolve(stored?.split(SEPARATOR) ?? queue)
   const index  = tracks.findIndex(track =>
     track.id === current)
 
   if (index >= 0)
-    engine.restore({ tracks, index, position, history: resolve(history) })
+    engine.restore({ tracks, index, position, history: await resolve(history) })
+  return stored !== null && engine.getState().queue === tracks ? tracks : null
 }
 
 export function usePlaybackSession (): void {
   const engine                  = usePlaybackEngine()
   const { hydrated, trackById } = useLibrary()
-  const restored                = useRef(false)
+  const isRestoring             = useRef(false)
 
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Hands the engine, which is not React's, the library's current tracks — and, once, last session's queue.
+  /** Until then nothing is saved, or leaving in that moment would forget last session for good. */
+  const [ restored, setRestored ] = useState<{ readonly queue: readonly Track[] | null } | null>(null)
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Reads last session's queue, once there is a library to find its tracks in.
   useEffect(() => {
-    if (!hydrated)
+    if (!hydrated || isRestoring.current)
       return
 
-    if (!restored.current) {
-      restored.current = true
-      restoreSession(engine, trackById)
-    }
-    engine.refreshTracks(trackById)
+    isRestoring.current = true
+    void restoreSession(engine, trackById).then(queue =>
+      setRestored({ queue }))
   }, [ engine, hydrated, trackById ])
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Hands the engine, which is not React's, the library's current tracks.
+  useEffect(() => {
+    if (restored)
+      engine.refreshTracks(trackById)
+  }, [ engine, restored, trackById ])
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Work ahead of a need, for when the browser has nothing else to do.
+  useEffect(() => {
+    if (!restored || typeof requestIdleCallback !== 'function')
+      return
+
+    const request = requestIdleCallback(() =>
+      void engine.prepare())
+    return () =>
+      cancelIdleCallback(request)
+  }, [ engine, restored ])
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Saves on every change of state, and on a clock for the position in between.
   useEffect(() => {
-    if (!hydrated)
+    if (!restored)
       return
 
-    // One kept the old way, inside the session, has yet to be written here.
-    let queue     = readStored(QUEUE_KEY) === null ? null : engine.getState().queue
+    let { queue } = restored
     const save    = () => {
       saveSession(engine)
       if (queue !== engine.getState().queue)
@@ -107,6 +144,10 @@ export function usePlaybackSession (): void {
     }, SAVE_INTERVAL_MS)
     const unsubscribe = engine.subscribe(save)
 
+    // Something was started before there was anyone listening.
+    if (engine.getState().currentTrack && queue !== engine.getState().queue)
+      save()
+
     // Requested once up front, so closing the window always has one to flush.
     window.addEventListener('beforeunload', save)
     return () => {
@@ -114,5 +155,5 @@ export function usePlaybackSession (): void {
       unsubscribe()
       window.removeEventListener('beforeunload', save)
     }
-  }, [ engine, hydrated ])
+  }, [ engine, restored ])
 }

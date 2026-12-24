@@ -32,8 +32,13 @@ export interface PlayQueue {
   readonly order: readonly string[] | null
 }
 
-/** Splice `added` into both the listing and the play order. */
-type PositionsType = { readonly list: (length: number, current: number) => number; readonly order: (length: number, current: number) => number }
+/** Where to put something, given how long a list is and where in it the current track is. */
+type Position = (length: number, current: number) => number
+
+interface Positions {
+  readonly list:  Position
+  readonly order: Position
+}
 
 /** Fisher–Yates over a copy. */
 function shuffled<T> (items: readonly T[], random: () => number = Math.random): T[] {
@@ -107,10 +112,11 @@ export function withoutTracks (queue: PlayQueue, trackIds: ReadonlySet<string>):
   )
 }
 
+/** Splice `added` into both the listing and the play order. */
 function insert (
   queue: PlayQueue,
   added: readonly Track[],
-  positions: PositionsType
+  positions: Positions
 ): PlayQueue {
   const fresh = incoming(queue, added)
   if (fresh.length === 0)
