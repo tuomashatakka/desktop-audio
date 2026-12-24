@@ -29,7 +29,7 @@ function setUp (above: number) {
 
   const { result, rerender } = renderHook(() => {
     const { from, to, ...position } = useScrollWindow(scroller, content)
-    useScrollAnchor(scroller, content, position, LIST)
+    useScrollAnchor(scroller, content, position, { ...LIST, above: place.above })
     return { from, to }
   })
 

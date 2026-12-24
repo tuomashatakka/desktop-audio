@@ -103,6 +103,15 @@ describe('media://', () => {
     expect(call).toHaveBeenLastCalledWith('close', 7)
   })
 
+  it('lets go of it as well when it cannot be read any further', async () => {
+    call.mockResolvedValueOnce({ id: 7, size: 5 }).mockRejectedValueOnce(new Error('the drive has gone'))
+
+    const response = await request(`media://track/${encodeURIComponent(await file('lossless.m4a', 'as it is'))}`)
+
+    await expect(response.bytes()).rejects.toThrow()
+    expect(call).toHaveBeenLastCalledWith('close', 7)
+  })
+
   it('serves a file of the same kind that needs no decoding as it is', async () => {
     const response = await request(`media://track/${encodeURIComponent(await file('plain.m4a', 'as it is'))}`)
 

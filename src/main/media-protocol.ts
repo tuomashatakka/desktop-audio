@@ -117,7 +117,11 @@ function streamRange (source: ByteSource, { start, end }: ByteRange): ReadableSt
   return new ReadableStream<Uint8Array>({
     pull: async controller => {
       const chunk = position <= end
-        ? await source.read(position, Math.min(CHUNK_SIZE, end - position + 1))
+        ? await source.read(position, Math.min(CHUNK_SIZE, end - position + 1)).catch(async (error: unknown) => {
+          // The drive has gone, say. Nobody will ask for more of this one, or cancel it.
+          await source.close()
+          throw error
+        })
         : new Uint8Array()
 
       if (chunk.length === 0) {

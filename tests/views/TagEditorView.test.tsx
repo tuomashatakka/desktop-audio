@@ -85,6 +85,16 @@ describe('editing one track', () => {
   })
 })
 
+describe('editing a track there is not', () => {
+  it('says so, and does not wait for it forever', async () => {
+    const data = await openEditor([ ONE ])
+    vi.mocked(data.readTrack).mockResolvedValue(null)
+    await act(async () =>
+      ui.editTracks([ '/elsewhere/x.mp3' ]))
+    expect(screen.getByText('No track selected')).toBeInTheDocument()
+  })
+})
+
 describe('editing several at once', () => {
   it('shows what they share, and says where they differ', async () => {
     await openEditor([ ONE, TWO ])

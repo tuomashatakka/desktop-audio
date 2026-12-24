@@ -18,7 +18,11 @@ serveTask<File, Blob | null>(async (file, { signal }) => {
   const pieces: Uint8Array<ArrayBuffer>[] = []
   for (let position = 0; position < wav.size; position += pieces.at(-1)!.length) {
     signal.throwIfAborted()
-    pieces.push(await wav.read(position, PIECE))
+
+    const piece = await wav.read(position, PIECE)
+    if (piece.length === 0)
+      throw new Error('the file ends too early')
+    pieces.push(piece)
   }
   return new Blob(pieces, { type: 'audio/wav' })
 })

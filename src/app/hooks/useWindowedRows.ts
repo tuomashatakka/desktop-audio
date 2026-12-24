@@ -9,13 +9,16 @@
  * look at every element on the page again, and a library can have thousands of
  * folders.
  */
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { RefObject } from 'react'
 import { useScrollWindow } from './useScrollWindow'
 
 
 /** Until there is a row to measure. */
 const FALLBACK_ROW_PX = 32
+
+/** Fractions of a pixel worth telling apart. */
+const PRECISION = 64
 
 const clamp = (value: number, highest: number): number =>
   Math.max(0, Math.min(highest, value))
@@ -29,18 +32,29 @@ export function useWindowedRows (
   list: RefObject<HTMLElement | null>,
   count: number
 ) {
-  const { from, to, measure } = useScrollWindow(scroller, list)
+  const { from, to, top }     = useScrollWindow(scroller, list)
   const [ height, setHeight ] = useState(FALLBACK_ROW_PX)
   const start                 = clamp(Math.floor(from / height), count)
   const end                   = clamp(Math.ceil(to / height), count)
+  const hasRows               = count > 0
 
 
-  useLayoutEffect(() => {
-    const row = list.current?.firstElementChild
-    if (row instanceof HTMLElement && row.offsetHeight > 0)
-      setHeight(row.offsetHeight)
-    measure()
-  })
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Follows the size of what is there, which only the stylesheet decides on.
+  useEffect(() => {
+    const element = list.current
+    if (!element || typeof ResizeObserver !== 'function')
+      return
+
+    // Without the padding that stands in for the others, it is as tall as its rows.
+    const observer = new ResizeObserver(([ entry ]) => {
+      const rowHeight = (entry?.contentRect.height ?? 0) / element.childElementCount
+      if (rowHeight > 0 && Number.isFinite(rowHeight))
+        setHeight(Math.round(rowHeight * PRECISION) / PRECISION)
+    })
+    observer.observe(element)
+    return () =>
+      observer.disconnect()
+  }, [ list, hasRows ])
 
   /** Scroll as little as it takes to have the row at `index` in view. */
   const reveal = (index: number) => {
@@ -52,5 +66,8 @@ export function useWindowedRows (
     element.scrollTop = Math.min(top, Math.max(top + height - element.clientHeight, element.scrollTop))
   }
 
-  return { start, end, reveal, style: { paddingBlockStart: start * height, paddingBlockEnd: (count - end) * height }}
+  /** The first row that can be seen, or nearly. */
+  const first = clamp(Math.floor(top / height), count - 1)
+
+  return { start, end, first, reveal, style: { paddingBlockStart: start * height, paddingBlockEnd: (count - end) * height }}
 }

@@ -18,6 +18,7 @@
  * - **What the elements report is the truth.** `isPlaying` flips optimistically
  *   when asked, and is corrected by the element's own events.
  */
+import { needsFfmpeg } from '../../../shared/audio-files'
 import type { MediaHandle } from '../../data/DataSource'
 import { createDspChain, DEFAULT_DSP } from '../dspChain'
 import type { DspChain, DspSettings, DynamicsModule } from '../dspChain'
@@ -25,7 +26,7 @@ import { isNamed } from '../../utils/errors'
 import type { Track } from '../types'
 import { Deck } from './deck'
 import {
-  createQueue, currentOf, EMPTY_QUEUE, neighbour,
+  createQueue, currentOf, idsOf, EMPTY_QUEUE, neighbour,
   withAppended, withMoved, withNext, withoutTracks, withShuffle,
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
@@ -127,7 +128,6 @@ export interface PlaybackSession {
   readonly tracks:   readonly Track[]
   readonly index:    number
   readonly position: number
-  readonly history:  readonly Track[]
 }
 
 interface EngineOptions {
@@ -221,6 +221,7 @@ export class PlaybackEngine {
   readonly jumpTo = (trackId: string): void => {
     const index = this.queue.tracks.findIndex(track =>
       track.id === trackId)
+    this.failures = 0
     if (index >= 0)
       void this.open(index)
   }
@@ -403,8 +404,19 @@ export class PlaybackEngine {
       await this.openGraph().suspend()
   }
 
+  /** What was heard in sessions before this one, behind whatever has been in it so far. */
+  readonly recall = (history: readonly Track[]): void => {
+    const heard = new Set(idsOf(this.state.history))
+
+    this.publish({ history: [
+      ...this.state.history,
+      ...history.filter(({ id }) =>
+        !heard.has(id)),
+    ].slice(0, MAX_HISTORY) })
+  }
+
   /** Put a previous session's queue back, paused where it was. */
-  readonly restore = ({ tracks, index, position, history }: PlaybackSession): void => {
+  readonly restore = ({ tracks, index, position }: PlaybackSession): void => {
     if (this.state.currentTrack || tracks.length === 0)
       return
 
@@ -420,7 +432,6 @@ export class PlaybackEngine {
       queueIndex:   this.queue.index,
       currentTrack: track,
       duration:     track.duration,
-      history,
     })
 
     this.active.load(track.id, this.options.openMedia)
@@ -773,7 +784,7 @@ export class PlaybackEngine {
     }
 
     // Asked before letting go of the file, which may be what makes it readable.
-    void reasonFor(error, url).then(reason =>
+    void reasonFor(currentTrack, error, url).then(reason =>
       this.options.onFailure?.(currentTrack, reason))
     this.active.release()
     this.publish({ isPlaying: false, isLoading: false })
@@ -830,7 +841,7 @@ export class PlaybackEngine {
  * Why a track did not play. An element that finds no file and one that finds a file
  * it cannot decode say the same thing, so the file is asked for once more.
  */
-async function reasonFor (error: unknown, url: string | null): Promise<string> {
+async function reasonFor ({ path }: Track, error: unknown, url: string | null): Promise<string> {
   if (error && !isNamed(error, 'NotSupportedError'))
     return error instanceof Error ? error.message : String(error)
 
@@ -838,7 +849,7 @@ async function reasonFor (error: unknown, url: string | null): Promise<string> {
     const { ok, body } = await fetch(url ?? '', { headers: { Range: 'bytes=0-0' }})
     await body?.cancel()
     if (ok)
-      return 'its format is not one this app can play'
+      return `its format is not one this app can play${needsFfmpeg(path) ? ' without ffmpeg installed' : ''}`
   }
   catch {
     // Nothing there to answer.

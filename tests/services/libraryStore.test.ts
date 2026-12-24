@@ -142,6 +142,33 @@ describe('changes', () => {
     expect(elsewhere.data.forgetTracks).not.toHaveBeenCalled()
   })
 
+  it('ends up with the newest folders, also when one is toggled while the tree is growing', async () => {
+    const { data, store } = setUp()
+    const add             = (name: string) =>
+      data.emit({ type:    'patch',
+        removed: [],
+        tracks:  Array.from({ length: 2500 }, (_, i) =>
+          at(`/music/${name}/${i}.mp3`)) })
+    const names = () =>
+      store.getSnapshot().folders[0]?.children.map(({ name }) =>
+        name)
+
+    vi.useRealTimers()
+    add('one')
+    data.emit({ type: 'hydrate-done' })
+    await vi.waitFor(() =>
+      expect(names()).toEqual([ 'one' ]))
+
+    add('two')
+    data.emit({ type: 'scan-done', totalCount: 5000 })
+    add('three')
+    data.emit({ type: 'scan-done', totalCount: 7500 })
+    store.toggleFolder('/music')
+    await vi.waitFor(() =>
+      expect(names()).toEqual([ 'one', 'three', 'two' ]))
+    expect(store.getSnapshot().folders[0]?.expanded).toBe(false)
+  })
+
   it('gets through an edit of very many tracks as well', async () => {
     const { data, store } = setUp()
     const many            = Array.from({ length: 5000 }, (_, i) =>

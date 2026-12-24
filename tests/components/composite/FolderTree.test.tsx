@@ -6,7 +6,7 @@
  * Up/Down over the *visible* nodes only, Right to open then descend, Left to
  * close then climb.
  */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { FolderTree } from '../../../src/app/components/composite/FolderTree'
@@ -268,5 +268,26 @@ describe('FolderTree keyboard navigation', () => {
 
     expect(item(/Jazz/)).not.toHaveAttribute('aria-expanded')
     expect(names()).not.toContain('Live')
+  })
+})
+
+describe('a very long tree', () => {
+  it('can be reached with Tab wherever it has been scrolled to', () => {
+    const many     = Array.from({ length: 500 }, (_, i) =>
+      node(`${i}`, `/music/${i}`))
+    const scroller = { current: document.createElement('div') }
+    render(
+      <FolderTree scroller={ scroller } folders={ many } selectedPath={ null } onSelect={ vi.fn() } onToggle={ vi.fn() } />,
+      { container: document.body.appendChild(scroller.current) }
+    )
+    expect(focusedName()).toBe('0')
+    expect(names().length).toBeLessThan(100)
+
+    act(() => {
+      scroller.current.scrollTop = 8000
+      scroller.current.dispatchEvent(new Event('scroll'))
+    })
+    expect(names()).not.toContain('0')
+    expect(Number(focusedName())).toBeGreaterThan(200)
   })
 })

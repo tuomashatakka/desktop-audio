@@ -417,7 +417,7 @@ function useEdited (): Edited | null {
   const { editingTrackIds } = useUI()
   const { trackById }       = useLibrary()
   const data                = useData()
-  const [ full, setFull ]   = useState<Track | null>(null)
+  const [ full, setFull ]   = useState<{ readonly id: string; readonly track: Track | null } | null>(null)
   const onlyId              = editingTrackIds.length === 1 ? editingTrackIds[0] : undefined
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Reads the full row asynchronously; list rows leave the lyrics out.
@@ -431,7 +431,7 @@ function useEdited (): Edited | null {
         null)
       .then(row => {
         if (live)
-          setFull(row ?? trackById.get(onlyId) ?? null)
+          setFull({ id: onlyId, track: row ?? trackById.get(onlyId) ?? null })
       })
     return () => {
       live = false
@@ -444,7 +444,7 @@ function useEdited (): Edited | null {
     ({
       ids:       editingTrackIds,
       trackById: onlyId
-        ? full?.id === onlyId ? new Map([[ onlyId, full ]]) : null
+        ? full?.id === onlyId ? new Map(full.track ? [[ onlyId, full.track ]] : []) : null
         : trackById,
     }), [ onlyId, full, editingTrackIds, trackById ])
   const edited = useSteps(editedSteps, { input, size: editingTrackIds.length, kind: '' })

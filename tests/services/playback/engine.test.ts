@@ -261,6 +261,11 @@ describe('a track that will not play', () => {
     engine.next()
     await vi.advanceTimersByTimeAsync(1000)
     expect(onGiveUp).toHaveBeenCalledTimes(2)
+
+    engine.jumpTo('7')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onGiveUp).toHaveBeenCalledTimes(3)
+    expect(onGiveUp).toHaveBeenLastCalledWith(5)
   })
 
   it('does not spin on a queue where nothing plays', async () => {
@@ -535,7 +540,8 @@ describe('the queue', () => {
 describe('a restored session', () => {
   it('comes back paused, and resumes from where it was left', async () => {
     const { engine, deckOf } = setUp()
-    engine.restore({ tracks: album, index: 1, position: 42, history: [ a ]})
+    engine.recall([ a ])
+    engine.restore({ tracks: album, index: 1, position: 42 })
     await settle()
 
     expect(engine.getState()).toMatchObject({ currentTrack: b, queueIndex: 1, isPlaying: false, history: [ a ]})
@@ -552,7 +558,7 @@ describe('a restored session', () => {
 
   it('neither says nor plays anything when its file has gone, until it is asked to', async () => {
     const { engine, onFailure, deckOf } = setUp()
-    engine.restore({ tracks: album, index: 0, position: 42, history: []})
+    engine.restore({ tracks: album, index: 0, position: 42 })
     await settle()
     deckOf('a').fire('error')
     await settle()
@@ -571,7 +577,7 @@ describe('a restored session', () => {
   it('gives way to anything already playing', () => {
     const { engine } = setUp()
     engine.play(c)
-    engine.restore({ tracks: album, index: 0, position: 0, history: []})
+    engine.restore({ tracks: album, index: 0, position: 0 })
 
     expect(current(engine)).toBe('c')
   })

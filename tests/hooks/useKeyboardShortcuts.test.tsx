@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { useAudio, useSettings, useUI } from '../../src/app/contexts'
 import { useKeyboardShortcuts } from '../../src/app/hooks/useKeyboardShortcuts'
 import { keybindingStore } from '../../src/app/services/keybindings'
+import { fakeData } from '../helpers/fakeData'
 import { makeAlbum } from '../helpers/fixtures'
 import { renderWithProviders } from '../helpers/renderWithProviders'
 
@@ -20,10 +21,17 @@ function Harness () {
   </>
 }
 
-async function renderApp () {
+async function renderApp (library = makeAlbum(3)) {
+  localStorage.setItem('desktop-audio-settings', JSON.stringify({ libraryPaths: [ '/music' ]}))
+
+  const data = fakeData()
   renderWithProviders(
-    <Harness />
+    <Harness />, { data }
   )
+  act(() => {
+    data.emit({ type: 'hydrate-batch', tracks: library })
+    data.emit({ type: 'hydrate-done' })
+  })
   await act(async () =>
     app.audio.playQueue(makeAlbum(3), 1))
 }
@@ -100,5 +108,11 @@ describe('useKeyboardShortcuts', () => {
     expect(app.ui.overlay).toBe('player')
     await press('x')
     expect(playing()).toBe('Track 3')
+  })
+
+  it('does not offer to edit a track that is only passing through', async () => {
+    await renderApp([])
+    await press('i', { ctrlKey: true })
+    expect(app.ui.overlay).toBeNull()
   })
 })

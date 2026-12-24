@@ -111,8 +111,16 @@ function FolderTreeItem ({ entry, selected, focused, onSelect, onToggle, onFocus
 export function FolderTree ({ folders, selectedPath, onSelect, onToggle, onDrop, scroller }: FolderTreeProps) {
   const listRef                                = useRef<HTMLUListElement>(null)
   const visible                                = useVisibleNodes(folders)
-  const { start, end, reveal, style }          = useWindowedRows(scroller ?? NO_SCROLLER, listRef, visible.length)
+  const { start, end, first, reveal, style }   = useWindowedRows(scroller ?? NO_SCROLLER, listRef, visible.length)
   const { focusedPath, setFocused, onKeyDown } = useTreeNavigation({ visible, onSelect, onToggle, reveal })
+
+  // Tab has to find a row, and the focused one may have been scrolled out of the page.
+  const shown   = visible.slice(start, end)
+  const tabStop = shown.some(({ node }) =>
+    node.path === focusedPath)
+    ? focusedPath
+    : visible[first]?.node.path
+
   const [ dropActive, setDropActive ]          = useState(false)
 
   const handleDragOver = (event: React.DragEvent) => {
@@ -144,12 +152,12 @@ export function FolderTree ({ folders, selectedPath, onSelect, onToggle, onDrop,
     onDragLeave={ () =>
       setDropActive(false) }
     onDrop={ handleDrop }>
-    {visible.slice(start, end).map(entry =>
+    {shown.map(entry =>
       <FolderTreeItem
         key={ entry.node.id }
         entry={ entry }
         selected={ selectedPath === entry.node.path }
-        focused={ focusedPath === entry.node.path }
+        focused={ tabStop === entry.node.path }
         onSelect={ onSelect }
         onToggle={ onToggle }
         onFocus={ setFocused } />

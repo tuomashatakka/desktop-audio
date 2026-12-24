@@ -14,14 +14,17 @@ import type { TableLayout } from './useTableLayout'
 /** `nearest` scrolls no further than it has to, `centre` puts it mid-window. */
 export type RevealAt = 'nearest' | 'centre'
 
-/** @param contents What is listed, and in which order. A new one starts at the top. */
-export function useTableScroll ({ groups, placeOf, layout, metrics }: TableLayout, contents: string) {
+/**
+ * @param contents What is listed, and in which order. A new one starts at the top.
+ * @param above Changes with what is above the tracks.
+ */
+export function useTableScroll ({ groups, placeOf, layout, metrics }: TableLayout, contents: string, above: unknown) {
   const { rowHeight, headingHeight } = metrics
 
-  const scrollRef                 = useRef<HTMLDivElement>(null)
-  const headRef                   = useRef<HTMLElement>(null)
-  const bodyRef                   = useRef<HTMLElement>(null)
-  const { from, to, ...position } = useScrollWindow(scrollRef, bodyRef)
+  const scrollRef                      = useRef<HTMLDivElement>(null)
+  const headRef                        = useRef<HTMLElement>(null)
+  const bodyRef                        = useRef<HTMLElement>(null)
+  const { from, to, top, ...position } = useScrollWindow(scrollRef, bodyRef)
 
   const headHeight = () =>
     headRef.current?.offsetHeight ?? 0
@@ -35,6 +38,7 @@ export function useTableScroll ({ groups, placeOf, layout, metrics }: TableLayou
   useScrollAnchor(scrollRef, bodyRef, position, {
     contents,
     layout,
+    above,
     at: top => {
       const line    = top + headHeight()
       const section = layout.sectionsIn(line, line + 1).start
@@ -67,5 +71,5 @@ export function useTableScroll ({ groups, placeOf, layout, metrics }: TableLayou
       : Math.min(lowest, Math.max(highest, scroller.scrollTop))
   }, [ placeOf, layout, rowHeight, headingHeight ])
 
-  return { scrollRef, headRef, bodyRef, from, to, reveal }
+  return { scrollRef, headRef, bodyRef, from, to, top, reveal }
 }

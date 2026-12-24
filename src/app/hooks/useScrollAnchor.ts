@@ -20,6 +20,9 @@ export interface Anchored {
   /** Changes whenever anything in the list moves. */
   readonly layout: unknown
 
+  /** Changes whenever something above the list, in what it scrolls in, comes or goes. */
+  readonly above?: unknown
+
   /** What is at an offset: the thing itself, then whatever would do instead. */
   readonly at: (offset: number) => readonly string[]
 
@@ -42,7 +45,7 @@ export function keepPlace (was: Anchored, now: Anchored, offset: number): number
 /**
  * @param offset How far into `content` the scroller is, as of the last scroll —
  *   by the time a new layout can be looked at, the browser has clamped it.
- * @param measure Called once everything is where it is going to be.
+ * @param measure Called when the list is somewhere else than it was, once it is there.
  */
 export function useScrollAnchor (
   scroller: RefObject<HTMLElement | null>,
@@ -57,12 +60,14 @@ export function useScrollAnchor (
     last.current = now
 
     const element = scroller.current
-    if (element && offset.current > 0) {
-      if (was.contents !== now.contents)
-        element.scrollTop = 0
-      else if (was.layout !== now.layout)
-        element.scrollTop = (content.current?.offsetTop ?? 0) + keepPlace(was, now, offset.current)
-    }
-    measure()
+    const isNew   = was.contents !== now.contents
+    const isMoved = offset.current > 0 && (isNew || was.layout !== now.layout)
+
+    if (element && isMoved)
+      element.scrollTop = isNew
+        ? 0
+        : (content.current?.offsetTop ?? 0) + keepPlace(was, now, offset.current)
+    if (isMoved || was.above !== now.above)
+      measure()
   })
 }

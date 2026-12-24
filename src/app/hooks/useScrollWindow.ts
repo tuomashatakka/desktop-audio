@@ -26,12 +26,16 @@ interface Range {
 
 export interface ScrollWindow extends Range {
 
+  /** Where what can really be seen begins, up to a step early. */
+  readonly top: number
+
   /** Exactly how far into the content the scroller is; changing it renders nothing. */
   readonly offset: RefObject<number>
 
   /**
    * Look again. Scrolling and resizing do that by themselves, but not something above
-   * the content coming or going, which only whoever renders it can know of.
+   * the content coming or going, which only whoever renders it can know of. Has the page
+   * laid out on the spot, so not for every render.
    */
   readonly measure: () => void
 }
@@ -45,7 +49,7 @@ export function useScrollWindow (
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>
 ): ScrollWindow {
-  const [ visible, setVisible ] = useState<Range>({ from: 0, to: FALLBACK_HEIGHT_PX + OVERSCAN_PX })
+  const [ visible, setVisible ] = useState<Range>({ from: -OVERSCAN_PX, to: FALLBACK_HEIGHT_PX + OVERSCAN_PX })
 
   const offset                  = useRef(0)
 
@@ -70,11 +74,15 @@ export function useScrollWindow (
     if (!element)
       return
 
-    measure()
     element.addEventListener('scroll', measure, { passive: true })
 
-    // Its children as well: a section above that folds away moves the content.
+    // It reports by itself as soon as there is a layout. To ask here would be to have
+    // the page laid out early, in the middle of whatever else is being put on it.
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    if (!observer)
+      measure()
+
+    // Its children as well: a section above that folds away moves the content.
     for (const box of [ element, ...element.children ])
       observer?.observe(box)
 
@@ -84,5 +92,5 @@ export function useScrollWindow (
     }
   }, [ scroller, measure ])
 
-  return { ...visible, offset, measure }
+  return { ...visible, top: visible.from + OVERSCAN_PX, offset, measure }
 }

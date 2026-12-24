@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { actionForEvent } from '../../keybindings'
 import type { KeybindingAction } from '../../keybindings'
-import { useAudio, useSettings, useUI } from '../contexts'
+import { useAudio, useLibrary, useSettings, useUI } from '../contexts'
 import { RATE_STEP } from '../services/playback/engine'
 import { listen } from '../utils/events'
 import { useKeybindings } from './useKeybindings'
@@ -75,6 +75,7 @@ export function useKeyboardShortcuts (): void {
   const { currentTrack, toggle, seekBy, next, previous, rate, setRate, markLoop } = useAudio()
   const { volume, muted, setVolume, setMuted, shuffle, setShuffle }               = useSettings()
   const { openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks }    = useUI()
+  const { trackById }                                                             = useLibrary()
   const { bindings }                                                              = useKeybindings()
 
   const actions = useLatestHandlers<Record<KeybindingAction, () => void>>({
@@ -109,7 +110,7 @@ export function useKeyboardShortcuts (): void {
     // Falls back to what is playing when nothing has focus.
     'edit-tags':     () => {
       const id = focusedTrackId() ?? currentTrack?.id
-      if (id)
+      if (id && trackById.has(id))
         editTracks([ id ])
     },
     'search': () => {

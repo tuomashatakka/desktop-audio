@@ -45,7 +45,6 @@ export interface LibrarySnapshot {
 }
 
 interface GrownTree {
-  readonly tracks:  readonly Track[]
   readonly folders: readonly FolderNode[]
 
   /** The tree there was when it began to grow. */
@@ -153,6 +152,11 @@ export class LibraryStore {
   private publishTracks (change: Partial<LibrarySnapshot> = {}): void {
     const tracks  = [ ...this.tracks.values() ]
     const isSmall = tracks.length <= SMALL
+
+    // One that is still growing is of tracks there no longer are.
+    if (this.placesChanged && isSmall)
+      this.planter.cancel()
+
     const folders = this.placesChanged && isSmall
       ? runNow(this.treeSteps(tracks))
       : this.snapshot.folders
@@ -176,15 +180,15 @@ export class LibraryStore {
 
   private async growTree (tracks: readonly Track[], signal: AbortSignal): Promise<GrownTree> {
     const before = this.snapshot.folders
-    return { before, tracks, folders: await runInSlices(this.treeSteps(tracks), signal) }
+    return { before, folders: await runInSlices(this.treeSteps(tracks), signal) }
   }
 
   /** Put a finished tree up — unless someone opened a folder while it was growing. */
-  private plant ({ before, tracks, folders }: GrownTree): void {
+  private plant ({ before, folders }: GrownTree): void {
     if (before === this.snapshot.folders)
       this.publish({ folders })
     else
-      this.planter.request(tracks)
+      this.planter.request(this.snapshot.tracks)
   }
 
   private receive (event: DataEvent): void {

@@ -24,6 +24,7 @@ import type { Track } from '../../contexts'
 import { useLatestHandlers } from '../../hooks/useLatestHandlers'
 import { useRowDrop } from '../../hooks/useRowDrop'
 import { useRowSelection } from '../../hooks/useRowSelection'
+import type { ScrollWindow } from '../../hooks/useScrollWindow'
 import { useTableLayout } from '../../hooks/useTableLayout'
 import type { TableLayout } from '../../hooks/useTableLayout'
 import { useTableScroll } from '../../hooks/useTableScroll'
@@ -88,10 +89,31 @@ interface TrackTableProps {
   readonly naturalOrder?: string | null
 }
 
-/** The one row Tab reaches: the focused one, else the playing one, else the first. */
-function tabStopOf ({ visible, placeOf }: TableLayout, ...wanted: readonly (string | null | undefined)[]): string | undefined {
-  return wanted.find(id =>
-    id && placeOf(id)) ?? visible[0]?.id
+type Stretch = Pick<ScrollWindow, 'from' | 'to' | 'top'>
+
+/**
+ * The one row Tab reaches: the focused one, else the playing one, else the first that
+ * can be seen. It has to be one there is, and the others may be scrolled out of the page.
+ */
+function tabStopOf ({ groups, placeOf, layout, metrics }: TableLayout, { from, to, top }: Stretch, ...wanted: readonly (string | null | undefined)[]): string | undefined {
+  const isThere = (trackId: string) => {
+    const place  = placeOf(trackId)
+    const offset = place ? layout.rowTop(place.section, place.row) : -Infinity
+    return offset + metrics.rowHeight > from && offset < to
+  }
+
+  const found = wanted.find(id =>
+    id && isThere(id))
+  if (found)
+    return found
+
+  const { start, end } = layout.sectionsIn(top, to)
+  for (let section = start; section < end; section++) {
+    const rows = layout.rowsIn(section, top, to)
+    if (rows.start < rows.end)
+      return groups[section]?.tracks[rows.start]?.id
+  }
+  return undefined
 }
 
 function Table ({
@@ -116,7 +138,7 @@ function Table ({
   const table = useTableLayout(tracks, naturalOrder)
 
   const { isReady, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout } = table
-  const { scrollRef, headRef, bodyRef, from, to, reveal }                                                                       = useTableScroll(table, JSON.stringify([ query, sort ]))
+  const { scrollRef, headRef, bodyRef, from, to, top, reveal }                                                                  = useTableScroll(table, JSON.stringify([ query, sort ]), folders?.length)
 
   const selection                             = useRowSelection()
   const [ menu, setMenu ]                     = useState<ColumnMenuTarget | null>(null)
@@ -127,7 +149,7 @@ function Table ({
     visible.map(track =>
       track.id), [ visible ])
 
-  const tabStopId = tabStopOf(table, focusedId, currentTrack?.id)
+  const tabStopId = tabStopOf(table, { from, to, top }, focusedId, currentTrack?.id)
 
   /** Rows skeletons stand in for: ones on their way, never ones there are. */
   const showSkeleton = !isReady || isLoading && tracks.length === 0

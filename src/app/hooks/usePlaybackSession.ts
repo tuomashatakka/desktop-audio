@@ -86,8 +86,10 @@ async function restoreSession (engine: PlaybackEngine, library: ReadonlyMap<stri
   const index  = tracks.findIndex(track =>
     track.id === current)
 
+  // Heard is heard, whatever has become of the queue, or is playing by now.
+  engine.recall(await resolve(history))
   if (index >= 0)
-    engine.restore({ tracks, index, position, history: await resolve(history) })
+    engine.restore({ tracks, index, position })
   return stored !== null && engine.getState().queue === tracks ? tracks : null
 }
 

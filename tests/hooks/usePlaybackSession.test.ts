@@ -79,7 +79,7 @@ describe('usePlaybackSession', () => {
   })
 
   it('gives way to what is started meanwhile, and remembers that instead', async () => {
-    storeSession({ current: two.id, position: 12, history: []}, [ one.id, two.id ])
+    storeSession({ current: two.id, position: 12, history: [ one.id ]}, [ one.id, two.id ])
 
     const { result, settle } = await start()
     act(() =>
@@ -88,7 +88,21 @@ describe('usePlaybackSession', () => {
     expect(result.current.currentTrack).toBe(three)
 
     leave()
-    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!)).toMatchObject({ current: three.id })
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!)).toMatchObject({ current: three.id, history: [ three.id, one.id ]})
     expect(localStorage.getItem(QUEUE_KEY)).toBe(three.id)
+  })
+
+  // A file from outside the library is played, and is not there to be found the next time.
+  it('remembers what was heard even when it cannot go on from it', async () => {
+    storeSession({ current: '/elsewhere/x.mp3', position: 3, history: [ '/elsewhere/x.mp3', one.id, two.id ]}, [ '/elsewhere/x.mp3' ])
+
+    const { result, settle } = await start()
+    await settle()
+    expect(result.current).toMatchObject({ currentTrack: null, history: [ one, two ]})
+
+    act(() =>
+      result.current.playQueue([ two ]))
+    leave()
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!)).toMatchObject({ history: [ two.id, one.id ]})
   })
 })

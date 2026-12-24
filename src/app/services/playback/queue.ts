@@ -50,7 +50,7 @@ function shuffled<T> (items: readonly T[], random: () => number = Math.random): 
   return out
 }
 
-const idsOf = (tracks: readonly Track[]) =>
+export const idsOf = (tracks: readonly Track[]) =>
   tracks.map(track =>
     track.id)
 

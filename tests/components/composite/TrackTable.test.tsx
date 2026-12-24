@@ -57,6 +57,27 @@ beforeEach(() => {
   })
 })
 
+describe('a very long list', () => {
+  it('can be reached with Tab wherever it has been scrolled to', () => {
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      makeTrack({ id: `${i}`, title: `Song ${String(i).padStart(4, '0')}` }))
+    renderTable({ tracks: many })
+
+    const tabStops = () =>
+      Array.from(document.querySelectorAll('.track-row[tabindex="0"]'), element =>
+        Number(element.getAttribute('data-track-id')))
+    expect(tabStops()).toEqual([ 0 ])
+
+    const scroller = document.querySelector('.track-scroll')!
+    act(() => {
+      scroller.scrollTop = 20_000
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+    expect(tabStops()).toHaveLength(1)
+    expect(tabStops()[0]).toBeGreaterThan(300)
+  })
+})
+
 describe('the list', () => {
   it('is a grid, sorted by title until told otherwise', () => {
     renderTable()
