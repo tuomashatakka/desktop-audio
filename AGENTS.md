@@ -32,8 +32,8 @@ or `src/workers` — on a machine without a display, under `xvfb-run`.
 src/
 ├── main.ts, main/           # Main process: lifecycle, window, media://, worker clients
 ├── preload.ts, global.d.ts  # The bridge, and the one description of it
-├── workers/                 # Node threads: scanner, db-reader, db-writer, analysis
-├── shared/                  # Pure code both sides use: file types, tags → fields
+├── workers/                 # Node threads: scanner, db-reader, db-writer, analysis, wav
+├── shared/                  # Pure code both sides use: file types, tags → fields, as-wav
 ├── keybindings/             # Standalone package: matching, formatting, storage
 └── app/
     ├── components/atomic/       # Button, Input, Rating, WaveformProgress, etc.
@@ -44,7 +44,7 @@ src/
     ├── layout/                  # App shell, titlebar, sidebar, overlay host
     ├── services/                # No React: playback engine, library store, playlists,
     │                            #   settings, harmony analyzer, waterfall, DSP chain
-    ├── workers/                 # Web Workers: waveform, analysis, tags (browser build)
+    ├── workers/                 # Web Workers: waveform, analysis; tags, wav (browser build)
     ├── styles/                  # CSS entry point + all stylesheets
     ├── utils/                   # Pure: paths, order, search, grouping, layouts, lyrics, …
     └── views/                   # LibraryView, SettingsView, TagEditorView, DspView
@@ -53,6 +53,7 @@ src/
 ```
 tests/                       # Mirrors src/. `main/` and `workers/` run in Node, the rest in jsdom
 tests/helpers/               # Fakes and fixtures — use these before writing another mock
+tests/fixtures/audio/        # The same tone in every format the app lists
 tests/e2e/                   # The real app, in Electron
 config/                      # Forge, Vite, Vitest, ESLint, Playwright configs
 docs/                        # STYLE_GUIDE.md, DESIGN_GUIDE.md, plans/
@@ -71,7 +72,7 @@ the page is.
 
 Nothing under `src/main` reads a file, queries the database or parses anything on
 its own thread. Every request goes to a worker through `createWorkerClient`, and
-the workers answer through `serve` (`src/workers/rpc.ts`). There are four, because
+the workers answer through `serve` (`src/workers/rpc.ts`). There are five, because
 each does something the others must not wait for:
 
 | Worker | Owns |
@@ -80,6 +81,7 @@ each does something the others must not wait for:
 | `db-reader` | hydrating the list, covers, single rows, waveforms |
 | `db-writer` | tag edits (and writing them into files), forgetting |
 | `analysis-worker` | the optional external analyzer, and stored results |
+| `wav-worker` | decoding what Chromium cannot, for `media://` |
 
 Quitting closes the windows at once and then waits, unseen, for `db-writer` to finish
 (`src/main/quit.ts`): an edit saved a moment before must not be lost. It waits for as long
@@ -320,6 +322,20 @@ Each deck has a **trim** ahead of its fader, for `evenVolume`. The gain comes fr
 `services/loudness` by way of the waveform worker, which decodes every file anyway, and is
 stored beside the bars. `useWaveform` looks at the next track too, so that it starts at the
 right level instead of finding it.
+
+### Formats
+
+`shared/audio-files` says what is listed, and `tests/e2e` plays one of each: adding an
+extension means adding a file to `tests/fixtures/audio`. Chromium plays most of them.
+AIFF and Apple Lossless it does not, and `shared/as-wav` presents those as the WAV they
+would be — a `RandomAccess` over another one, decoded where it is read, so that starting
+and seeking cost nothing. Which `.m4a` is Apple Lossless only its contents say.
+
+The workers that listen to a whole file (`createAudioTask`) decode with WebCodecs, which
+knows less than `<audio>` does; what it refuses is decoded by `decodeAudioData` on the
+page and handed over.
+
+### Media Keys
 
 There is **no media-key or MPRIS code**. `useMediaSession` drives
 `navigator.mediaSession`, and Chromium publishes that to Now Playing, SMTC and

@@ -11,8 +11,8 @@ import { useEffect, useState } from 'react'
 import { useData } from '../data'
 import type { DataSource } from '../data'
 import type { Track, TrackAnalysis } from '../services/types'
-import type { AnalysisRequest } from '../workers/analysis.worker'
-import { createTaskClient } from '../workers/task'
+import type { AudioRequest } from '../workers/audio-samples'
+import { createAudioTask } from '../workers/audio-task'
 
 
 const IDLE: TrackAnalysisState = {
@@ -40,7 +40,7 @@ const RATE_WEIGHT = 0.3
 
 let observedRate = SEED_RATE
 
-const analyzeInWorker = createTaskClient<AnalysisRequest, TrackAnalysis, number>(() =>
+const analyzeInWorker = createAudioTask<AudioRequest, TrackAnalysis, number>(() =>
   new Worker(new URL('../workers/analysis.worker.ts', import.meta.url), { type: 'module' }))
 
 export type AnalysisStatus = 'idle' | 'loading' | 'ready' | 'error'

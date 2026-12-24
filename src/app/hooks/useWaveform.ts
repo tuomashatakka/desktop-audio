@@ -6,14 +6,14 @@ import { useEffect, useState } from 'react'
 import { useData } from '../data'
 import type { DataSource, Waveform } from '../data'
 import type { Track } from '../services/types'
-import { createTaskClient } from '../workers/task'
+import { createAudioTask } from '../workers/audio-task'
 import type { WaveformRequest } from '../workers/waveform.worker'
 
 
 /** Enough that a bar is about a pixel wide in the full player. */
 const WAVEFORM_BAR_COUNT = 400
 
-const measure = createTaskClient<WaveformRequest, Waveform, Float32Array>(() =>
+const measure = createAudioTask<WaveformRequest, Waveform, Float32Array>(() =>
   new Worker(new URL('../workers/waveform.worker.ts', import.meta.url), { type: 'module' }))
 
 /** What there is to show of a track; without a gain it is still being measured. */

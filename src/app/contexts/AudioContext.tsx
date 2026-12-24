@@ -45,7 +45,7 @@ function useEngine (): PlaybackEngine {
       onFailure: (track, reason) =>
         notify({ tone: 'error', message: `Could not play “${track.title}” — ${reason}` }),
       onGiveUp: failures =>
-        notify({ tone: 'error', message: `Stopped after ${failures} tracks in a row that would not play. Is the drive they are on connected?` }),
+        notify({ tone: 'error', message: `Stopped after ${failures} tracks in a row that would not play` }),
     }))
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Unmount teardown for media elements and an audio graph, neither of which React owns.

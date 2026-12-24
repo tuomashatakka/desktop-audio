@@ -7,6 +7,7 @@
  * file by its path.
  */
 import { isAudioFile } from '../../shared/audio-files'
+import { isNamed } from '../utils/errors'
 
 
 export interface WebFolder {
@@ -111,7 +112,7 @@ export async function pickFolder (): Promise<WebFolder | null> {
     return folderFromHandle(await pick.call(window, { mode: 'read' }))
   }
   catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError')
+    if (isNamed(error, 'AbortError'))
       return null
     throw error
   }

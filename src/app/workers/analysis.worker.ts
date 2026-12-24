@@ -2,6 +2,7 @@
 import { analyzeFeatures, FeatureExtractor } from '../services/harmony'
 import type { TrackAnalysis } from '../services/types'
 import { openAudio } from './audio-samples'
+import type { AudioRequest } from './audio-samples'
 import { serveTask } from './task'
 
 
@@ -10,13 +11,9 @@ const MAX_DURATION_S = 90 * 60
 
 const PROGRESS_INTERVAL_MS = 250
 
-export interface AnalysisRequest {
-  readonly url: string
-}
-
-serveTask<AnalysisRequest, TrackAnalysis, number>(async ({ url }, { signal, progress }) => {
+serveTask<AudioRequest, TrackAnalysis, number>(async (request, { signal, progress }) => {
   const startedAt = performance.now()
-  const audio     = await openAudio(url)
+  const audio     = await openAudio(request)
 
   try {
     if (audio.duration > MAX_DURATION_S)

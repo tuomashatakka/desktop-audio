@@ -21,6 +21,7 @@
 import type { MediaHandle } from '../../data/DataSource'
 import { createDspChain, DEFAULT_DSP } from '../dspChain'
 import type { DspChain, DspSettings, DynamicsModule } from '../dspChain'
+import { isNamed } from '../../utils/errors'
 import type { Track } from '../types'
 import { Deck } from './deck'
 import {
@@ -584,7 +585,7 @@ export class PlaybackEngine {
       },
       error: () => {
         if (deck.trackId !== null)
-          this.fail(new Error('its format is not one this app can play'))
+          this.fail()
       },
     }
 
@@ -740,22 +741,26 @@ export class PlaybackEngine {
       await audio.play()
     }
     catch (error) {
-      if (!isAbort(error))
+      // A newer load or a pause got there first.
+      if (!isNamed(error, 'AbortError'))
         this.fail(error)
     }
   }
 
   /** Report the current track and carry on with the next one. */
-  private fail (error: unknown): void {
+  private fail (error?: unknown): void {
     const { currentTrack } = this.state
+    const { url }          = this.active
 
     // The element's `error` event and the rejected `play()` are one failure
     // reported twice; releasing the deck is what makes the second one moot.
     if (!currentTrack || this.active.trackId === null)
       return
-    this.active.release()
 
-    this.options.onFailure?.(currentTrack, error instanceof Error ? error.message : String(error))
+    // Asked before letting go of the file, which may be what makes it readable.
+    void reasonFor(error, url).then(reason =>
+      this.options.onFailure?.(currentTrack, reason))
+    this.active.release()
     this.publish({ isPlaying: false, isLoading: false })
 
     this.failures++
@@ -806,7 +811,22 @@ export class PlaybackEngine {
   }
 }
 
-/** `play()` rejects with this when a newer load or a pause got there first. */
-function isAbort (error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError'
+/**
+ * Why a track did not play. An element that finds no file and one that finds a file
+ * it cannot decode say the same thing, so the file is asked for once more.
+ */
+async function reasonFor (error: unknown, url: string | null): Promise<string> {
+  if (error && !isNamed(error, 'NotSupportedError'))
+    return error instanceof Error ? error.message : String(error)
+
+  try {
+    const { ok, body } = await fetch(url ?? '', { headers: { Range: 'bytes=0-0' }})
+    await body?.cancel()
+    if (ok)
+      return 'its format is not one this app can play'
+  }
+  catch {
+    // Nothing there to answer.
+  }
+  return 'its file could not be read'
 }

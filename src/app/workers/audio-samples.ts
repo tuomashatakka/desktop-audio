@@ -7,8 +7,26 @@
  * length, and nothing ever touches the page's thread.
  */
 import { ALL_FORMATS, AudioSampleSink, Input, UrlSource } from 'mediabunny'
-import type { AudioSample } from 'mediabunny'
+import { noop } from '../utils/noop'
 
+
+/** Samples per block of audio that arrives decoded. */
+const BLOCK_FRAMES = 8192
+
+export interface DecodedAudio {
+  readonly sampleRate: number
+
+  /** Every channel by itself. */
+  readonly planes: readonly Float32Array<ArrayBuffer>[]
+}
+
+/** What to listen to. */
+export interface AudioRequest {
+  readonly url: string
+
+  /** The same, decoded, when a worker cannot do that itself; see `audio-task`. */
+  readonly decoded?: DecodedAudio
+}
 
 /** One decoded block, and where it belongs. Its arrays are reused between blocks. */
 export interface AudioBlock {
@@ -30,25 +48,50 @@ export interface AudioReader {
   readonly dispose: () => void
 }
 
-/** Copies the channels of `sample` into `planes`, and their average into `mix`. */
-function unpack (sample: AudioSample, mix: Float32Array, planes: readonly Float32Array[]): void {
+/** Averages `planes` into `mix`. */
+function mixDown (planes: readonly Float32Array[], mix: Float32Array): void {
   mix.fill(0)
 
-  for (const [ planeIndex, plane ] of planes.entries()) {
-    sample.copyTo(plane, { planeIndex, format: 'f32-planar' })
+  for (const plane of planes)
     for (let i = 0; i < mix.length; i++)
       mix[i]! += plane[i]! / planes.length
+}
+
+/** The same thing, from samples that are there already. */
+function readDecoded ({ sampleRate, planes }: DecodedAudio): AudioReader {
+  const frames = planes[0]?.length ?? 0
+
+  return {
+    duration: frames / sampleRate,
+
+    blocks: async function* (start = 0, end = Infinity) {
+      const mix  = new Float32Array(BLOCK_FRAMES)
+      const last = Math.min(frames, Math.ceil(end * sampleRate))
+
+      for (let from = Math.floor(start * sampleRate); from < last; from += BLOCK_FRAMES) {
+        const block   = planes.map(plane =>
+          plane.subarray(from, Math.min(from + BLOCK_FRAMES, last)))
+        const samples = mix.subarray(0, block[0]?.length)
+        mixDown(block, samples)
+        yield { time: from / sampleRate, sampleRate, planes: block, samples }
+      }
+    },
+
+    dispose: noop,
   }
 }
 
-/** Open the audio at `url`; rejects when nothing here can decode it. */
-export async function openAudio (url: string): Promise<AudioReader> {
+/** Rejects with a `NotSupportedError` when nothing here can decode it. */
+export async function openAudio ({ url, decoded }: AudioRequest): Promise<AudioReader> {
+  if (decoded)
+    return readDecoded(decoded)
+
   const input = new Input({ source: new UrlSource(url), formats: ALL_FORMATS })
   const track = await input.getPrimaryAudioTrack()
 
   if (!track || !await track.canDecode()) {
     input.dispose()
-    throw new Error('this file\'s audio could not be decoded')
+    throw new DOMException('this file\'s audio could not be decoded', 'NotSupportedError')
   }
 
   const sink = new AudioSampleSink(track)
@@ -67,11 +110,12 @@ export async function openAudio (url: string): Promise<AudioReader> {
             new Float32Array(numberOfFrames))
         }
 
-        unpack(sample, mix, planes)
-
-        const block = { time: timestamp, sampleRate, planes, samples: mix }
+        for (const [ planeIndex, plane ] of planes.entries())
+          sample.copyTo(plane, { planeIndex, format: 'f32-planar' })
         sample.close()
-        yield block
+        mixDown(planes, mix)
+
+        yield { time: timestamp, sampleRate, planes, samples: mix }
       }
     },
 

@@ -2,7 +2,7 @@
  * What only a real window can prove: sound that plays, menus that stay open,
  * layouts that have a way out, and an app that still answers while it works.
  */
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
@@ -12,6 +12,9 @@ import { fillWithExtremes, fillWithTracks } from './music'
 
 /** The longest either thread may go without getting round to anything else. */
 const MAX_STALL_MS = 200
+
+/** The same few seconds of a tone, in everything it may come in. */
+const FORMATS = path.resolve('tests/fixtures/audio')
 
 const rightClick = async (page: Page, title: string) =>
   await row(page, title).click({ button: 'right' })
@@ -144,6 +147,39 @@ test.describe('playback', () => {
     await expect.poll(async () =>
       await position(page)).toBeGreaterThan(0.5)
     await expect(page.locator('.notice')).toHaveCount(0)
+  })
+
+  // Every one goes through a decoder of Chromium's, WebCodecs' or this app's own, and
+  // a new version of Electron may well come without one of them.
+  test('plays and draws every format it lists', async ({ running: { page }}) => {
+    const files = await readdir(FORMATS)
+    await configure(page, FORMATS)
+    await expect(page.locator('.track-row')).toHaveCount(files.length)
+
+    for (const file of files) {
+      const track = page.locator(`[data-track-id$="${file}"]`)
+      await track.dblclick()
+      await expect(track, file).toHaveAttribute('aria-current', 'true')
+      await expect.poll(async () =>
+        await position(page), file).toBeGreaterThan(0.1)
+
+      // They are over soon, and the next one would do as well as far as this can tell.
+      const player = page.locator('.player-overlay')
+      await player.getByRole('button', { name: 'Pause' }).click()
+      await expect(player.locator('.waveform-progress'), file).toHaveAttribute('data-loaded', 'true')
+      await expect(track, file).toHaveAttribute('aria-current', 'true')
+      await page.keyboard.press('Escape')
+    }
+    await expect(page.locator('.notice')).toHaveCount(0)
+  })
+
+  test('says so when a file is not what it claims to be', async ({ running: { page }, sandbox }) => {
+    const folder = path.join(sandbox.root, 'broken')
+    await mkdir(folder)
+    await writeFile(path.join(folder, 'Broken.mp3'), 'not music')
+    await configure(page, folder)
+    await row(page, 'Broken').dblclick()
+    await expect(page.locator('.notice')).toContainText('its format is not one this app can play')
   })
 
   test('draws the waveform and names the chords without being told how', async ({ running: { page }}) => {

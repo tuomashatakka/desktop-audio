@@ -98,6 +98,11 @@ export class Deck {
       gain.setValueAtTime(level, context.currentTime)
   }
 
+  /** Where the file it holds is read from. */
+  get url (): string | null {
+    return this.media?.url ?? null
+  }
+
   /** Whether enough is buffered to start without a pause. */
   get ready (): boolean {
     return this.media !== null && this.audio.readyState >= HAVE_FUTURE_DATA

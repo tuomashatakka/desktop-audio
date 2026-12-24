@@ -227,6 +227,24 @@ describe('a track that will not play', () => {
     expect(current(engine)).toBe('b')
   })
 
+  it.each([
+    [ 'there is no file', async () => {
+      throw new TypeError('Failed to fetch')
+    }, 'its file could not be read' ],
+    [ 'the file is not one it can decode', async () =>
+      new Response('x'), 'its format is not one this app can play' ],
+  ])('says why, when %s', async (_case, fetchFile, reason) => {
+    vi.stubGlobal('fetch', fetchFile)
+
+    const { engine, onFailure, deckOf } = setUp()
+    engine.play(a)
+    await settle()
+    deckOf('a').fire('error')
+    await settle()
+
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(a, reason)
+  })
+
   it('gives up on a long queue whose drive is gone, and starts afresh when asked', async () => {
     const onGiveUp              = vi.fn()
     const { engine, onFailure } = setUp(async () => {

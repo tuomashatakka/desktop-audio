@@ -19,7 +19,7 @@ type TaskRequest<Input> =
 type TaskReply<Output, Progress> =
   | { readonly type: 'progress'; readonly id: number; readonly progress: Progress } |
   { readonly type: 'result'; readonly id: number; readonly output: Output } |
-  { readonly type: 'error'; readonly id: number; readonly message: string }
+  { readonly type: 'error'; readonly id: number; readonly name: string; readonly message: string }
 
 export interface TaskContext<Progress> {
   readonly signal:   AbortSignal
@@ -29,6 +29,9 @@ export interface TaskContext<Progress> {
 export interface TaskOptions<Progress> {
   readonly signal?:     AbortSignal
   readonly onProgress?: (progress: Progress) => void
+
+  /** Buffers of the input to hand over instead of copying. */
+  readonly transfer?: Transferable[]
 }
 
 export type TaskClient<Input, Output, Progress = never> =
@@ -73,8 +76,10 @@ export function serveTask<Input, Output, Progress = never> (
     })
       .then(output =>
         reply({ type: 'result', id, output }))
-      .catch((error: unknown) =>
-        reply({ type: 'error', id, message: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown) => {
+        const { name, message } = error instanceof Error ? error : new Error(String(error))
+        reply({ type: 'error', id, name, message })
+      })
       .finally(() =>
         running.delete(id))
   }
@@ -115,7 +120,7 @@ export function createTaskClient<Input, Output, Progress = never> (
     if (data.type === 'result')
       task?.resolve(data.output)
     else
-      task?.reject(new Error(data.message))
+      task?.reject(Object.assign(new Error(data.message), { name: data.name }))
   }
 
   // A worker that failed to start takes everything waiting on it with it, and
@@ -148,7 +153,7 @@ export function createTaskClient<Input, Output, Progress = never> (
       pending.set(id, { ...options, resolve, reject })
 
       worker ??= connect()
-      worker.postMessage({ type: 'start', id, input } satisfies TaskRequest<Input>)
+      worker.postMessage({ type: 'start', id, input } satisfies TaskRequest<Input>, options.transfer ?? [])
 
       signal?.addEventListener('abort', () => {
         if (!pending.delete(id))

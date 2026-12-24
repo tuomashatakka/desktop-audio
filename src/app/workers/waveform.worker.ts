@@ -8,7 +8,7 @@
  * between a two-hour mix taking a moment and taking a minute.
  */
 import { openAudio } from './audio-samples'
-import type { AudioBlock } from './audio-samples'
+import type { AudioBlock, AudioRequest } from './audio-samples'
 import { LoudnessMeter } from '../services/loudness'
 import type { Waveform } from '../data/DataSource'
 import { serveTask } from './task'
@@ -25,8 +25,7 @@ const FLOOR = 0.07
 
 const PROGRESS_INTERVAL_MS = 200
 
-export interface WaveformRequest {
-  readonly url:      string
+export interface WaveformRequest extends AudioRequest {
   readonly barCount: number
 }
 
@@ -65,8 +64,8 @@ class BarMeter {
   }
 }
 
-serveTask<WaveformRequest, Waveform, Float32Array>(async ({ url, barCount }, { signal, progress }) => {
-  const audio = await openAudio(url)
+serveTask<WaveformRequest, Waveform, Float32Array>(async ({ barCount, ...request }, { signal, progress }) => {
+  const audio = await openAudio(request)
 
   try {
     const barSeconds = audio.duration / barCount
