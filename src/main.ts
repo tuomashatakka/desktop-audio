@@ -77,7 +77,7 @@ async function start (): Promise<void> {
   finishBeforeQuit(() =>
     Promise.all([ library.close(), windowStateSaved() ]))
 
-  handleMediaRequests(library.readArtwork)
+  handleMediaRequests(library.media)
   handleFileRequests()
   handleWindowControls()
 

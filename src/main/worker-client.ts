@@ -16,7 +16,7 @@ import { log } from './log'
 const LONGEST_SILENCE_MS = 10_000
 
 /** Worker entry points, built as `<name>.cjs` beside the main bundle. */
-export type WorkerName = 'scanner-worker' | 'db-reader' | 'db-writer' | 'analysis-worker'
+export type WorkerName = 'scanner-worker' | 'db-reader' | 'db-writer' | 'analysis-worker' | 'wav-worker'
 
 type EventHandler = (event: unknown) => void
 

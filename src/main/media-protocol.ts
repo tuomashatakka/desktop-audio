@@ -15,8 +15,9 @@ import { open } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { protocol } from 'electron'
-import { isAiff, openAiffAsWav } from './aiff'
-import type { ByteSource } from './aiff'
+import { mayNeedWav } from '../shared/as-wav'
+import type { RandomAccess } from '../shared/as-wav'
+import type { WorkerClient } from './worker-client'
 
 
 const SCHEME = 'media'
@@ -35,8 +36,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.aac':  'audio/aac',
   '.webm': 'audio/webm',
   '.wma':  'audio/x-ms-wma',
-  '.aif':  'audio/wav',
-  '.aiff': 'audio/wav',
+  '.aif':  'audio/aiff',
+  '.aiff': 'audio/aiff',
 }
 
 /**
@@ -48,6 +49,19 @@ const CORS_HEADERS = { 'Access-Control-Allow-Origin': '*' }
 export interface Artwork {
   readonly mime: string
   readonly data: Uint8Array
+}
+
+/** Something to serve a range of. */
+interface ByteSource extends RandomAccess {
+  readonly contentType: string
+  readonly close:       () => Promise<void>
+}
+
+export interface MediaSources {
+  readonly readArtwork: (artId: string) => Promise<Artwork | null>
+
+  /** Decodes what Chromium cannot. */
+  readonly wav: WorkerClient
 }
 
 interface ByteRange {
@@ -82,18 +96,33 @@ export function parseRange (header: string | null, size: number): ByteRange | nu
 }
 
 /** The plain case: a file served exactly as it is on disk. */
-async function openFile (filePath: string): Promise<ByteSource> {
+async function openFile (filePath: string, contentType: string): Promise<ByteSource> {
   const handle   = await open(filePath)
   const { size } = await handle.stat()
 
   return {
     size,
+    contentType,
     read: async (position, length) => {
       const { buffer, bytesRead } = await handle.read(new Uint8Array(length), 0, length, position)
       return buffer.subarray(0, bytesRead)
     },
     close: async () =>
       await (handle as FileHandle).close(),
+  }
+}
+
+/** A file that has to be decoded first, which happens elsewhere; `null` when it does not. */
+async function openWav (filePath: string, wav: WorkerClient): Promise<ByteSource | null> {
+  const file = await wav.call<{ id: number; size: number } | null>('open', filePath)
+
+  return file && {
+    size:        file.size,
+    contentType: 'audio/wav',
+    read:        async (position, length) =>
+      await wav.call('read', { id: file.id, position, length }),
+    close: async () =>
+      await wav.call('close', file.id),
   }
 }
 
@@ -125,12 +154,12 @@ function streamRange (source: ByteSource, { start, end }: ByteRange): ReadableSt
   })
 }
 
-async function serveTrack (filePath: string, request: Request): Promise<Response> {
+async function serveTrack (filePath: string, request: Request, wav: WorkerClient): Promise<Response> {
   const contentType = CONTENT_TYPES[path.extname(filePath).toLowerCase()]
   if (!contentType)
     return new Response(null, { status: 403 })
 
-  const source = await (isAiff(filePath) ? openAiffAsWav(filePath) : openFile(filePath))
+  const source = mayNeedWav(filePath) && await openWav(filePath, wav) || await openFile(filePath, contentType)
   const range  = parseRange(request.headers.get('range'), source.size)
 
   if (range === undefined) {
@@ -145,14 +174,14 @@ async function serveTrack (filePath: string, request: Request): Promise<Response
     headers: {
       ...CORS_HEADERS,
       'Accept-Ranges':  'bytes',
-      'Content-Type':   contentType,
+      'Content-Type':   source.contentType,
       'Content-Length': String(end - start + 1),
       ...range ? { 'Content-Range': `bytes ${start}-${end}/${source.size}` } : {},
     },
   })
 }
 
-async function serveArtwork (artId: string, readArtwork: (artId: string) => Promise<Artwork | null>): Promise<Response> {
+async function serveArtwork (artId: string, readArtwork: MediaSources['readArtwork']): Promise<Response> {
   const artwork = await readArtwork(artId)
   if (!artwork)
     return new Response(null, { status: 404 })
@@ -167,7 +196,7 @@ async function serveArtwork (artId: string, readArtwork: (artId: string) => Prom
   })
 }
 
-export function handleMediaRequests (readArtwork: (artId: string) => Promise<Artwork | null>): void {
+export function handleMediaRequests ({ readArtwork, wav }: MediaSources): void {
   protocol.handle(SCHEME, async request => {
     const { hostname, pathname } = new URL(request.url)
     const target                 = decodeURIComponent(pathname.slice(1))
@@ -175,7 +204,7 @@ export function handleMediaRequests (readArtwork: (artId: string) => Promise<Art
     try {
       return hostname === 'artwork'
         ? await serveArtwork(target, readArtwork)
-        : await serveTrack(target, request)
+        : await serveTrack(target, request, wav)
     }
     catch {
       // Moved, deleted or unreadable: the page reports a file it cannot play.

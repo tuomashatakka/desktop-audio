@@ -7,6 +7,7 @@
  * breadcrumbs and every "is this under that" question work on both without
  * knowing which they are looking at.
  */
+import { mayNeedWav } from '../../shared/as-wav'
 import { forEachConcurrent } from '../../shared/concurrency'
 import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
@@ -26,6 +27,9 @@ const PARSE_CONCURRENCY = 4
 
 /** Parsed files are announced in groups of this many. */
 const PATCH_SIZE = 25
+
+const toWav = createTaskClient<File, Blob | null>(() =>
+  new Worker(new URL('../workers/wav.worker.ts', import.meta.url), { type: 'module' }))
 
 const readTags = createTaskClient<TagRequest, TagResult>(() =>
   new Worker(new URL('../workers/tags.worker.ts', import.meta.url), { type: 'module' }))
@@ -237,7 +241,8 @@ export class WebFsDataSource implements DataSource {
     if (!folder)
       throw new Error('this folder needs to be opened again')
 
-    const url = URL.createObjectURL(await folder.file(rest.join('/')))
+    const file = await folder.file(rest.join('/'))
+    const url  = URL.createObjectURL(mayNeedWav(file.name) && await toWav(file) || file)
     return { url,
       dispose: () =>
         URL.revokeObjectURL(url) }

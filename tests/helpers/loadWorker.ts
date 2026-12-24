@@ -22,7 +22,7 @@ export interface LoadedWorker {
 }
 
 export async function loadWorker (
-  name: 'db-reader' | 'db-writer' | 'scanner-worker' | 'analysis-worker',
+  name: 'db-reader' | 'db-writer' | 'scanner-worker' | 'analysis-worker' | 'wav-worker',
   workerData: Readonly<Record<string, unknown>>
 ): Promise<LoadedWorker> {
   const port                              = new EventEmitter()

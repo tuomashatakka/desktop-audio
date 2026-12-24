@@ -45,7 +45,7 @@ const macOsSigning: ForgeConfig['packagerConfig'] = process.platform !== 'darwin
     }
 
 /** Background threads the main process spawns as `<name>.cjs` beside its bundle. */
-const WORKERS = [ 'scanner-worker', 'db-reader', 'db-writer', 'analysis-worker' ]
+const WORKERS = [ 'scanner-worker', 'db-reader', 'db-writer', 'analysis-worker', 'wav-worker' ]
 
 const linuxPackage = {
   icon:        path.join(projectRoot, 'assets', 'icon-512.png'),

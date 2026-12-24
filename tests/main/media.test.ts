@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isAiff, openAiffAsWav } from '../../src/main/aiff'
 import { handleMediaRequests, parseRange } from '../../src/main/media-protocol'
-import { makeAiff } from '../helpers/audioFiles'
+import type { WorkerClient } from '../../src/main/worker-client'
 
 
 const electron = vi.hoisted(() =>
@@ -53,8 +52,18 @@ describe('media://', () => {
   const readArtwork = vi.fn(async (artId: string) =>
     artId === 'known' ? { mime: 'image/png', data: Uint8Array.from([ 1, 2 ]) } : null)
 
+  /** Has a WAV of five bytes for one file, and nothing for any other. */
+  const call = vi.fn(async (type: string, payload: unknown) => {
+    if (type === 'open')
+      return String(payload).endsWith('lossless.m4a') ? { id: 7, size: 5 } : null
+
+    const { position, length } = payload as { position: number; length: number }
+    return type === 'read' ? Uint8Array.from([ 1, 2, 3, 4, 5 ]).subarray(position, position + length) : undefined
+  })
+  const wav = { call } as unknown as WorkerClient
+
   const request = (url: string, range?: string) => {
-    handleMediaRequests(readArtwork)
+    handleMediaRequests({ readArtwork, wav })
     return (electron.handler as Handler)(new Request(url, range ? { headers: { range }} : {}))
   }
 
@@ -84,49 +93,28 @@ describe('media://', () => {
     expect((await track(path.join(folder, 'missing.mp3'))).status).toBe(404)
   })
 
+  it('serves what has to be decoded from the worker that does, and lets go of it after', async () => {
+    const url      = `media://track/${encodeURIComponent(await file('lossless.m4a', 'as it is'))}`
+    const response = await request(url, 'bytes=1-3')
+
+    expect(response.headers.get('content-type')).toBe('audio/wav')
+    expect(response.headers.get('content-range')).toBe('bytes 1-3/5')
+    expect([ ...await response.bytes() ]).toEqual([ 2, 3, 4 ])
+    expect(call).toHaveBeenLastCalledWith('close', 7)
+  })
+
+  it('serves a file of the same kind that needs no decoding as it is', async () => {
+    const response = await request(`media://track/${encodeURIComponent(await file('plain.m4a', 'as it is'))}`)
+
+    expect(response.headers.get('content-type')).toBe('audio/mp4')
+    expect(await response.text()).toBe('as it is')
+  })
+
   it('serves covers by their hash, forever', async () => {
     const response = await request('media://artwork/known')
 
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('cache-control')).toContain('immutable')
     expect((await request('media://artwork/unknown')).status).toBe(404)
-  })
-})
-
-describe('AIFF as WAV', () => {
-  const samples = Array.from({ length: 50 }, (_, i) =>
-    i * 1000 - 25_000)
-
-  it('is recognised by its extension', () => {
-    expect(isAiff('/a/B.AIF')).toBe(true)
-    expect(isAiff('/a/b.aiff')).toBe(true)
-    expect(isAiff('/aiff/b.wav')).toBe(false)
-  })
-
-  it('has a WAV header and the same samples, the other way round', async () => {
-    const source = await openAiffAsWav(await file('a.aif', makeAiff(samples)))
-    const header = Buffer.from(await source.read(0, 44))
-    const body   = Buffer.from(await source.read(44, 1000))
-    await source.close()
-
-    expect(source.size).toBe(44 + samples.length * 2)
-    expect(header.toString('latin1', 0, 4)).toBe('RIFF')
-    expect(header.readUInt32LE(24)).toBe(44_100)
-    expect(header.readUInt32LE(40)).toBe(samples.length * 2)
-    expect(samples.map((_, i) =>
-      body.readInt16LE(i * 2))).toEqual(samples)
-  })
-
-  it('reads the same bytes from the middle of a sample as from the start', async () => {
-    const source = await openAiffAsWav(await file('a.aif', makeAiff(samples)))
-    const whole  = Buffer.from(await source.read(44, 1000))
-    const odd    = Buffer.from(await source.read(44 + 7, 9))
-    await source.close()
-
-    expect(odd).toEqual(whole.subarray(7, 16))
-  })
-
-  it('refuses something that only claims to be one', async () => {
-    await expect(openAiffAsWav(await file('a.aif', 'nope'))).rejects.toThrow()
   })
 })

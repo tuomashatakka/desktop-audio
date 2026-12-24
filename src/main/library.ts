@@ -11,7 +11,7 @@ import { app, ipcMain } from 'electron'
 import type { WebContents } from 'electron'
 import type { ArtworkOutcome, TrackAnalysis } from '../app/services/types'
 import type { WaveformRecord } from '../workers/track-schema'
-import type { Artwork } from './media-protocol'
+import type { Artwork, MediaSources } from './media-protocol'
 import { createWorkerClient } from './worker-client'
 import type { WorkerName } from './worker-client'
 
@@ -25,7 +25,9 @@ const DATABASE_FILE = 'library.db'
 const DATABASE_SUFFIXES = [ '-wal', '-shm', '' ] as const
 
 export interface Library {
-  readonly readArtwork: (artId: string) => Promise<Artwork | null>
+
+  /** What `media://` is served from. */
+  readonly media: MediaSources
 
   /** Stops the workers, once nothing is being written any more. */
   readonly close: () => Promise<void>
@@ -92,6 +94,7 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
   const reader   = client('db-reader')
   const writer   = client('db-writer')
   const analysis = client('analysis-worker', analyzer)
+  const wav      = client('wav-worker')
 
   const report = (error: unknown) =>
     announce({ type: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -141,12 +144,15 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     analysis.call('save', { trackId, analysis: result }))
 
   return {
-    readArtwork: artId =>
-      reader.call<Artwork | null>('artwork', artId),
+    media: {
+      wav,
+      readArtwork: artId =>
+        reader.call<Artwork | null>('artwork', artId),
+    },
     close: async () => {
       // Reading can be dropped; what is being written cannot. The analyzer is a
       // process of its own, which outlives a worker that is merely terminated.
-      await Promise.all([ scanner.terminate(), reader.terminate(), analysis.finish('stop'), writer.finish() ])
+      await Promise.all([ scanner.terminate(), reader.terminate(), wav.terminate(), analysis.finish('stop'), writer.finish() ])
     },
   }
 }
