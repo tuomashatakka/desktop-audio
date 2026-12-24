@@ -115,4 +115,26 @@ describe('useKeyboardShortcuts', () => {
     await press('i', { ctrlKey: true })
     expect(app.ui.overlay).toBeNull()
   })
+
+  it('goes back and forward, by key or by the side buttons of a mouse', async () => {
+    await renderApp()
+    act(() =>
+      app.ui.selectFolder('/music'))
+    act(() =>
+      app.ui.selectList('queue'))
+
+    await press('ArrowLeft', { altKey: true })
+    expect(app.ui).toMatchObject({ selectedList: null, selectedFolderPath: '/music' })
+    fireEvent.mouseUp(window, { button: 3 })
+    expect(app.ui.selectedFolderPath).toBeNull()
+    fireEvent.mouseUp(window, { button: 4 })
+    await press('ArrowRight', { altKey: true })
+    expect(app.ui.selectedList).toBe('queue')
+
+    // What is open over the library is gone back from first.
+    act(() =>
+      app.ui.openOverlay('settings'))
+    await press('ArrowLeft', { altKey: true })
+    expect(app.ui).toMatchObject({ overlay: null, selectedList: 'queue' })
+  })
 })

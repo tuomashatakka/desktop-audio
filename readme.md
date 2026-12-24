@@ -185,7 +185,11 @@ you scroll so the column header can pin to the top of the view.
 ![Library scrolled down with the column header pinned to the top](assets/screenshots/library-sticky-header.png)
 
 Tracks group by album, artist or folder, in three row densities or as a grid of
-covers. The whole library is there the moment the window is, however many thousand
+covers; press the one that is on to switch it off again, and the caret beside them to put
+the lot away. The carets in the title bar — <kbd>Alt</kbd> with the arrow keys, or the side
+buttons of a mouse — go **back and forward** between the folders, albums and playlists you
+have been to, each scrolled as you left it, and the sections of the sidebar go where you
+drag them. The whole library is there the moment the window is, however many thousand
 tracks it holds, and folders are watched, so new music simply appears. Drop a folder
 on the window to add it.
 

@@ -42,6 +42,7 @@ export const DEFAULT_PLAYLIST_ICON: PlaylistIcon = 'music'
 export type IconName =
   | 'add' |
   'bolt' |
+  'chevron-left' |
   'chevron-right' |
   'clock' |
   'close' |

@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { useUI } from '../../src/app/contexts'
 import { Titlebar } from '../../src/app/layout/Titlebar'
 import { renderWithProviders } from '../helpers/renderWithProviders'
 
@@ -42,5 +43,32 @@ describe('Titlebar', () => {
 
     for (const name of [ 'Minimize', 'Maximize', 'Close' ])
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
+  })
+
+  it('has a way back, for as long as there is somewhere to go back to', () => {
+    function Elsewhere () {
+      const { selectFolder } = useUI()
+      return <button
+        type='button' onClick={ () =>
+          selectFolder('/music') }>Elsewhere
+      </button>
+    }
+    renderWithProviders(
+      <Titlebar>
+        <Elsewhere />
+      </Titlebar>
+    )
+
+    const [ back, forward ] = [ 'Back', 'Forward' ].map(name =>
+      screen.getByRole('button', { name }))
+    expect(back).toBeDisabled()
+
+    fireEvent.click(screen.getByText('Elsewhere'))
+    expect(back).toBeEnabled()
+    expect(forward).toBeDisabled()
+
+    fireEvent.click(back!)
+    expect(back).toBeDisabled()
+    expect(forward).toBeEnabled()
   })
 })

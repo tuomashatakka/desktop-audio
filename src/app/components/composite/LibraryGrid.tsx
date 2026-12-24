@@ -39,6 +39,9 @@ const GAP = 8
 const NOTHING: Pick<Arrangement, 'grouping' | 'groups' | 'tracks' | 'indexOf'> = { grouping: 'none', groups: [], tracks: [], indexOf: new Map() }
 
 interface LibraryGridProps {
+
+  /** Which stay at this list it is, to have it scrolled as it was left when it is come back to. */
+  readonly visit?: number
   readonly tracks: readonly Track[]
 
   /** What the grid is narrowed to. A new search is read from the top. */
@@ -156,7 +159,7 @@ function GridCard ({ card, index, count, layout, onOpen, onPlay, onContextMenu }
   </li>
 }
 
-export function LibraryGrid ({ tracks, query, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
+export function LibraryGrid ({ visit, tracks, query, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
   const scrollRef         = useRef<HTMLDivElement>(null)
   const listRef           = useRef<HTMLUListElement>(null)
   const { sort, setSort } = useUI()
@@ -181,6 +184,7 @@ export function LibraryGrid ({ tracks, query, grouping, density, onOpen, onPlay,
 
   const { from, to, ...position } = useScrollWindow(scrollRef, listRef, arrangement?.name)
   useScrollAnchor(scrollRef, listRef, position, {
+    visit,
     layout,
     contents: JSON.stringify([ query, sort, grouping ]),
     at:       top => {

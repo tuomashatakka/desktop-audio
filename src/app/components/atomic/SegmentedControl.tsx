@@ -15,6 +15,9 @@ interface SegmentedControlProps<T extends string> {
   readonly options:  readonly SegmentedOption<T>[]
   readonly onChange: (value: T) => void
 
+  /** What it goes back to when the one that is on is pressed again. */
+  readonly off?: T
+
   /** Show only the icon, with the label carried by `title` and `aria-label`. */
   readonly iconOnly?:  boolean
   readonly className?: string
@@ -34,7 +37,7 @@ interface SegmentedControlProps<T extends string> {
  * not share a radio group, and callers shouldn't have to remember that.
  */
 export function SegmentedControl<T extends string> ({
-  legend, value, options, onChange, iconOnly = false, className = '',
+  legend, value, options, onChange, off, iconOnly = false, className = '',
 }: SegmentedControlProps<T>) {
   const name = useId()
 
@@ -50,7 +53,12 @@ export function SegmentedControl<T extends string> ({
           value={ option.value }
           checked={ value === option.value }
           onChange={ () =>
-            onChange(option.value) } />
+            onChange(option.value) }
+          onClick={ () => {
+            // One that is on already does not change, whatever is done to it.
+            if (off !== undefined && option.value === value && value !== off)
+              onChange(off)
+          } } />
 
         {option.icon && <Icon name={ option.icon } />}
         {!iconOnly && <span>{option.label}</span>}

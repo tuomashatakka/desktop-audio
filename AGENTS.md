@@ -160,7 +160,7 @@ be caught by a token override.
 | File | What belongs in it |
 |---|---|
 | `base.css` | reset, then element-level defaults — `button`, `input`, headings, `<kbd>`. No class ever, bar `.app-root`. |
-| `components.css` | every **named component**: buttons, inputs, the overlay, the player's own parts (`.chord-ribbon`, `.frequency-matrix`, `.eq-*`, `.dsp-*`, `.waveform-*`, sidebar rows). |
+| `components.css` | every **named component**: buttons, inputs, the overlay, the player's own parts (`.chord-strip`, `.frequency-matrix`, `.eq-*`, `.dsp-*`, `.waveform-*`, sidebar rows). |
 | `layout.css` | **structure only** — the app shell, the titlebar, the sidebar box, `.player-view` / `.player-content`, and every `@container player` / `data-height-tier` block. |
 | `views.css` | one screen's rules: library, settings, tag editor, DSP. |
 
@@ -248,6 +248,13 @@ the mesh simply was not there.
 Where the two copies look different, **the place is what selects it**: the
 overlay's copy is outside `.app-shell`, so height-tier rules cannot reach it,
 and the analysis layout is scoped `.player-overlay &[data-mode='analysis']`.
+
+#### Small windows go by shape
+
+Below the `normal` tier the player is the window: one thing under the other where it is tall,
+and with the cover to one side where it is wider than 3∶2 (`min-aspect-ratio`), as in
+`assets/screenshots/mini-player-*.png`. Height alone cannot tell: 700×440 and 350×440 are the
+same tier. Shuffle and repeat are for the big one, and the window-size button is in the corner.
 
 #### Three traps this invariant sets
 
@@ -425,6 +432,20 @@ gesture to wait for; `afterPointerRelease` shows it immediately.
 
 ---
 
+## Where One Is
+
+Which part of the library is showing — a folder, a playlist, an own list, a group within
+one — is the end of a `Trail` (`services/trail`) that `UIProvider` keeps. `selectFolder` and
+its like go somewhere new; the carets in the title bar, `Alt` with the arrow keys and the side
+buttons of a mouse go back and forward. An overlay is not a place on it: going back closes it.
+
+Every stay has a number, `visitId`, and the list on screen is keyed by it: a new stay is a new
+list, from the top. Whatever should still be so when one comes back is remembered under that
+number — `useScrollAnchor` does it for the scroll position, by what was there and not by
+pixels, and `useTableLayout` for the groups that were closed.
+
+---
+
 ## Track Table Columns
 
 `useColumnConfig` owns order, width and visibility, persisted to
@@ -443,7 +464,8 @@ of it.
 
 ### Invariant: One Drag Vocabulary
 
-Everything draggable — track rows, folder rows, sidebar folders, album/artist
+Everything draggable (but the sidebar's sections and the column headers, which only ever
+change places among themselves) — track rows, folder rows, sidebar folders, album/artist
 group headings, grid cards, playlists — describes itself as a `DragPayload` on
 the `application/x-desktop-audio` MIME type (`src/app/utils/dnd.ts`), and every
 drop target resolves it with `tracksForPayload`. Add a drag source by adding a

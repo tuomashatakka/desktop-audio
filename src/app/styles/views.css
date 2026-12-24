@@ -136,6 +136,43 @@
 }
 
 
+/* How the list is laid out, which folds away for good once it is as one likes it. */
+.layout-options {
+  display:              flex;
+  flex-wrap:            wrap;
+  align-items:          center;
+  gap:                  var(--sp-2);
+  overflow:             clip;
+  overflow-clip-margin: var(--sp-1);
+  interpolate-size:     allow-keywords;
+  transition:
+    inline-size var(--duration) var(--ease-emphasis),
+    opacity var(--duration-fast) var(--ease),
+    visibility var(--duration) allow-discrete;
+
+  &:disabled {
+    flex-wrap:   nowrap;
+    inline-size: 0;
+    overflow:    hidden;
+    opacity:     0;
+    visibility:  hidden;
+  }
+}
+
+
+.layout-toggle {
+  color: var(--text-muted);
+
+  > .icon {
+    transition: rotate var(--duration) var(--ease-emphasis);
+  }
+
+  &[aria-expanded='false'] > .icon {
+    rotate: 180deg;
+  }
+}
+
+
 /* Tabular, so a count that is still climbing does not shuffle the bar. */
 .library-status {
   flex:                 0 0 auto;
@@ -328,6 +365,16 @@
   flex-direction: column;
   min-block-size: 0;
 
+  /* An album's tracks are listed beside its cover, and the columns are over the tracks. */
+  &[data-grouping='album'] {
+    --cover: 112px;
+    --aside: calc(var(--cover) + var(--pad-x));
+
+    @media (width <= 620px) {
+      --cover: 80px;
+    }
+  }
+
   /* No inline padding: the header and the rows each carry the same `--pad-x`,
      so their columns line up while both still span the full width. */
   padding-inline: 0;
@@ -398,7 +445,8 @@
 
 /* Fixed header height keeps --head-h truthful for sticky group offsets. */
 .track-header-row {
-  block-size: var(--head-h);
+  block-size:           var(--head-h);
+  padding-inline-start: calc(var(--pad-x) + var(--aside, 0px));
 }
 
 
@@ -433,7 +481,11 @@
     cursor: pointer;
   }
 
-  &:is(.col-index, .col-duration, .col-size, .col-trackNumber, .col-year, .col-bpm) {
+  &.col-index {
+    justify-content: center;
+  }
+
+  &:is(.col-duration, .col-size, .col-trackNumber, .col-year, .col-bpm) {
     justify-content: end;
   }
 }
@@ -452,7 +504,7 @@
  */
 .track-row {
   position:   absolute;
-  inset:      var(--rows-top, 0) 0 auto;
+  inset:      var(--rows-top, 0) 0 auto var(--aside, 0);
   block-size: var(--row-h);
   contain:    strict;
   cursor:     default;
@@ -496,8 +548,8 @@
   }
 
   .col-index .icon {
-    margin-inline-start: auto;
-    color:               var(--accent);
+    margin-inline: auto;
+    color:         var(--accent);
   }
 
   :is(.col-artist, .col-album, .col-genre, .col-path) {
@@ -519,7 +571,11 @@
     letter-spacing: 0.1em;
   }
 
-  :is(.col-index, .col-duration, .col-size, .col-trackNumber, .col-year, .col-bpm) {
+  .col-index {
+    text-align: center;
+  }
+
+  :is(.col-duration, .col-size, .col-trackNumber, .col-year, .col-bpm) {
     text-align: end;
   }
 }
@@ -626,10 +682,6 @@
 
   position: absolute;
   inset:    0 0 auto;
-
-  &[data-grouping='album'] {
-    background: var(--bg-raised);
-  }
 }
 
 
@@ -643,7 +695,18 @@
   gap:                   var(--sp-2);
   block-size:            var(--group-h);
   padding-inline:        var(--pad-x);
-  background:            var(--bg);
+  container-type:        scroll-state;
+
+  /* What the rows go under, which there is only a need for once they do: see below. */
+  &::before {
+    content:    '';
+    position:   absolute;
+    inset:      0 0 auto;
+    z-index:    -1;
+    block-size: var(--group-h);
+    background: transparent;
+    transition: background-color var(--duration-fast) var(--ease);
+  }
 
   > [role='gridcell'] {
     display: contents;
@@ -669,29 +732,57 @@
     block-size: var(--group-h-sm);
   }
 
-  /* An album leads with its cover, with the name and what is in it beside. */
+  /*
+   * An album has its cover at the side, with the name and the tracks beside it. Both stay
+   * for as long as it does, so this is as tall as the cover; but only the line with the
+   * name has rows go under it. The rest of it is the rows' own.
+   */
   .track-group[data-grouping='album'] & {
-    grid-template: 'toggle cover title' 1fr 'toggle cover subtitle' 1fr / auto auto minmax(0, 1fr);
-    gap:           0 var(--sp-3);
-    background:    var(--bg-raised);
+    grid-template:  'cover title toggle' 1fr 'cover subtitle toggle' 1fr / var(--cover) minmax(0, 1fr) auto;
+    gap:            0 var(--pad-x);
+    pointer-events: none;
 
-    .group-toggle {
-      grid-area: toggle;
-    }
-
-    .album-art-play {
-      grid-area: cover;
+    &::before,
+    :is(button, h2, small) {
+      pointer-events: auto;
     }
 
     h2 {
       grid-area:  title;
       align-self: end;
+      font-size:  var(--text-lg);
     }
 
     small {
       grid-area:  subtitle;
       align-self: start;
     }
+
+    .group-toggle {
+      grid-area: toggle;
+    }
+
+    .album-art-play {
+      grid-area:  cover;
+      align-self: start;
+    }
+  }
+
+  .track-group[data-grouping='album']:not([data-collapsed]) & {
+    grid-template-rows: calc(var(--group-h) / 2) calc(var(--group-h) / 2) 1fr;
+    block-size:         var(--group-least);
+
+    .album-art-play {
+      grid-row:           1 / -1;
+      margin-block-start: var(--sp-3);
+    }
+  }
+}
+
+
+@container scroll-state(stuck: top) {
+  .track-group-heading::before {
+    background: var(--bg);
   }
 }
 
@@ -699,12 +790,13 @@
 /* The cover plays the album. */
 .album-art-play {
   position:      relative;
-  inline-size:   calc(var(--group-h) - 2 * var(--sp-3));
+  inline-size:   var(--cover);
   overflow:      hidden;
   border-radius: var(--radius-lg);
 
   .track-group[data-collapsed] & {
-    inline-size: calc(var(--group-h-sm) - 2 * var(--sp-2));
+    justify-self: end;
+    inline-size:  calc(var(--group-h-sm) - 2 * var(--sp-2));
   }
 
   > .album-art {

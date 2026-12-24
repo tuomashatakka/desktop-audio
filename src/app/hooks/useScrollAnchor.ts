@@ -5,14 +5,22 @@
  * lays the list out anew, and the same scroll offset is then somewhere else
  * entirely. The browser has scroll anchoring for this, but it goes by elements,
  * and the ones that were on screen are exactly the ones that no longer exist.
+ *
+ * The same goes for a list that is left and come back to, which is made anew.
  */
 import { useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { ScrollWindow } from './useScrollWindow'
 
 
+/** Where the lists that are gone were left, by visit. */
+const left = new Map<number, Place>()
+
 /** A list, as far as finding one's place in it goes. Offsets are its own. */
 export interface Anchored {
+
+  /** Which stay at this list it is. One that is come back to is where it was left. */
+  readonly visit?: number | undefined
 
   /** Names what is listed and in which order; a new name starts at the top. */
   readonly contents: string
@@ -30,17 +38,37 @@ export interface Anchored {
   readonly offsetOf: (key: string) => number | undefined
 }
 
-/** Where to scroll to, given what the list was and what it has become. */
-export function keepPlace (was: Anchored, now: Anchored, offset: number): number {
-  const keys      = was.at(offset)
-  const [ exact ] = keys
-  const key       = keys.find(candidate =>
-    now.offsetOf(candidate) !== undefined)
-  const target       = key === undefined ? 0 : now.offsetOf(key) ?? 0
-  const isPixelExact = key !== undefined && key === exact
+/** Where in a list one is, in terms of what is there. */
+interface Place {
+  readonly keys: readonly string[]
 
-  return target + (isPixelExact ? offset - (was.offsetOf(key) ?? offset) : 0)
+  /** How far past the first of them; or, with none, how far above the list. */
+  readonly within: number
 }
+
+/** Whether this is a list that is come back to. */
+export const wasLeft = (visit: number | undefined): boolean =>
+  visit !== undefined && left.has(visit)
+
+/** What is at an offset, to be found again whatever becomes of the list. */
+function placeAt (list: Anchored, offset: number): Place {
+  const keys = offset > 0 ? list.at(offset) : []
+  const top  = keys[0] === undefined ? 0 : list.offsetOf(keys[0]) ?? offset
+  return { keys, within: offset - top }
+}
+
+/** The offset a place is at now. */
+function offsetOfPlace (list: Anchored, { keys, within }: Place): number {
+  const key = keys.find(candidate =>
+    list.offsetOf(candidate) !== undefined)
+  if (key === undefined)
+    return keys.length === 0 ? within : 0
+  return (list.offsetOf(key) ?? 0) + (key === keys[0] ? within : 0)
+}
+
+/** Where to scroll to, given what the list was and what it has become. */
+export const keepPlace = (was: Anchored, now: Anchored, offset: number): number =>
+  offsetOfPlace(now, placeAt(was, offset))
 
 /**
  * @param offset How far into `content` the scroller is, as of the last scroll —
@@ -54,7 +82,21 @@ export function useScrollAnchor (
   { offset, measure, shift }: Pick<ScrollWindow, 'offset' | 'measure' | 'shift'>,
   now: Anchored
 ): void {
-  const last = useRef(now)
+  const { visit } = now
+  const last      = useRef(now)
+  const returning = useRef<Place | undefined>(undefined)
+
+  useLayoutEffect(() => {
+    if (visit === undefined)
+      return
+
+    returning.current = left.get(visit)
+    return () => {
+      // Exactly nought is one that was never looked at: what it scrolls in has a header.
+      if (offset.current !== 0)
+        left.set(visit, placeAt(last.current, offset.current))
+    }
+  }, [ visit, offset ])
 
   useLayoutEffect(() => {
     const was    = last.current
@@ -72,5 +114,16 @@ export function useScrollAnchor (
       measure()
     else if (was.above !== now.above)
       shift()
+  })
+
+  // What was above the list is there from the start, and the list once it is arranged.
+  useLayoutEffect(() => {
+    const back = returning.current
+    if (!scroller.current || !back || back.keys.length > 0 && now.at(0).length === 0)
+      return
+
+    returning.current          = undefined
+    scroller.current.scrollTop = (content.current?.offsetTop ?? 0) + offsetOfPlace(now, back)
+    measure()
   })
 }

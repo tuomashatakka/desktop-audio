@@ -53,4 +53,19 @@ describe('SegmentedControl', () => {
     expect(within(screen.getByRole('group', { name: 'One' })).getByRole('radio', { name: 'List' })).toBeChecked()
     expect(within(screen.getByRole('group', { name: 'Two' })).getByRole('radio', { name: 'Grid' })).toBeChecked()
   })
+
+  it('goes back to what it is without when the one that is on is pressed', () => {
+    const onChange     = vi.fn()
+    const { rerender } = render(
+      <SegmentedControl legend='Layout' value='grid' options={ OPTIONS } off='list' onChange={ onChange } />
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Grid' }))
+    expect(onChange.mock.calls).toEqual([[ 'list' ]])
+
+    rerender(
+      <SegmentedControl legend='Layout' value='list' options={ OPTIONS } off='list' onChange={ onChange } />
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
 })

@@ -17,15 +17,19 @@ import { TITLE_ORDER, useSortOrder } from './useSortOrder'
 
 const ROW_HEIGHTS: Readonly<Record<RowDensity, number>> = { compact: 28, normal: 40, relaxed: 64 }
 
+/** The groups that were closed, by visit. */
+const closed = new Map<number | undefined, ReadonlySet<string>>()
+
 /** One object, or everything that follows from it would be worked out on every render. */
 const NOTHING_YET: Omit<Arrangement, 'grouping'> = { name: '', groups: [], tracks: [], starts: [], indexOf: new Map() }
 
 /** Heading heights per grouping; `.track-group-heading` fills whichever it gets. */
 const GROUP_METRICS: Readonly<Record<Grouping, Omit<LayoutMetrics, 'rowHeight'>>> = {
-  none:   { headingHeight: 0, collapsedHeight: 0, gap: 0 },
-  album:  { headingHeight: 104, collapsedHeight: 56, gap: 12 },
-  artist: { headingHeight: 40, collapsedHeight: 40, gap: 12 },
-  path:   { headingHeight: 40, collapsedHeight: 40, gap: 12 },
+  none:   { headingHeight: 0, collapsedHeight: 0, leastHeight: 0, gap: 0 },
+  // As tall as its cover, which stands beside the rows.
+  album:  { headingHeight: 64, collapsedHeight: 56, leastHeight: 144, gap: 12 },
+  artist: { headingHeight: 40, collapsedHeight: 40, leastHeight: 40, gap: 12 },
+  path:   { headingHeight: 40, collapsedHeight: 40, leastHeight: 40, gap: 12 },
 }
 
 /** Where a row is: its section, its place in it, and its place in the table. */
@@ -39,6 +43,9 @@ interface Listing {
   readonly tracks:   readonly Track[]
   readonly grouping: Grouping
   readonly density:  Density
+
+  /** Which stay at this list it is. What was closed in one still is when it is come back to. */
+  readonly visit?: number | undefined
 
   /** Names a list whose given order is the point: it is shown in that order and never in buckets. */
   readonly naturalOrder: string | null
@@ -84,9 +91,11 @@ function usePlaces ({ groups, tracks, starts, indexOf }: Arrangement, collapsed:
 }
 
 /** Groups the user has closed. Closed rather than open, so new ones start open. */
-function useCollapsed (groups: readonly GroupBlock[]) {
+function useCollapsed (groups: readonly GroupBlock[], visit: number | undefined) {
   const [ collapsed, setCollapsed ] = useState<ReadonlySet<string>>(() =>
-    new Set())
+    closed.get(visit) ?? new Set())
+  if (visit !== undefined)
+    closed.set(visit, collapsed)
 
   const toggle = useCallback((key: string, all: boolean) =>
     setCollapsed(current => {
@@ -108,7 +117,7 @@ function useCollapsed (groups: readonly GroupBlock[]) {
   return [ collapsed, toggle ] as const
 }
 
-export function useTableLayout ({ tracks, naturalOrder, density, grouping: chosenGrouping }: Listing) {
+export function useTableLayout ({ tracks, naturalOrder, density, grouping: chosenGrouping, visit }: Listing) {
   const { sort, setSort } = useUI()
 
   const wanted     = naturalOrder === null ? chosenGrouping : 'none'
@@ -124,7 +133,7 @@ export function useTableLayout ({ tracks, naturalOrder, density, grouping: chose
   const arrangement                = useArranged(tracks, order, wanted)
   const shown                      = arrangement ?? { grouping: wanted, ...NOTHING_YET }
   const { grouping, groups, name } = shown
-  const [ collapsed, toggleGroup ] = useCollapsed(groups)
+  const [ collapsed, toggleGroup ] = useCollapsed(groups, visit)
   const { visible, placeOf }       = usePlaces(shown, collapsed)
 
   const metrics = useMemo<LayoutMetrics>(() =>

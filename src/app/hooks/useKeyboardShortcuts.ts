@@ -29,6 +29,9 @@ const REPEATABLE_ACTIONS = new Set<KeybindingAction>([
   'volume-up', 'volume-down', 'seek-forward', 'seek-backward', 'slower', 'faster',
 ])
 
+/** By the number a mouse event gives them. */
+const SIDE_BUTTONS: Partial<Record<number, KeybindingAction>> = { 3: 'go-back', 4: 'go-forward' }
+
 const VOLUME_STEP = 0.05
 const SEEK_STEP_S = 10
 
@@ -72,11 +75,11 @@ function focusSearch (): void {
  * through `navigator.mediaSession` — see `useMediaSession`.
  */
 export function useKeyboardShortcuts (): void {
-  const { currentTrack, toggle, seekBy, next, previous, rate, setRate, markLoop } = useAudio()
-  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }               = useSettings()
-  const { openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks }    = useUI()
-  const { trackById }                                                             = useLibrary()
-  const { bindings }                                                              = useKeybindings()
+  const { currentTrack, toggle, seekBy, next, previous, rate, setRate, markLoop }                          = useAudio()
+  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }                                        = useSettings()
+  const { overlay, openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks, goBack, goForward } = useUI()
+  const { trackById }                                                                                      = useLibrary()
+  const { bindings }                                                                                       = useKeybindings()
 
   const actions = useLatestHandlers<Record<KeybindingAction, () => void>>({
     'next-track':     next,
@@ -118,6 +121,11 @@ export function useKeyboardShortcuts (): void {
       focusSearch()
     },
     'toggle-sidebar': toggleSidebar,
+    // What is over the library is where one is, and closing it the way back from there.
+    'go-back':        () =>
+      overlay ? closeOverlay() : goBack(),
+    'go-forward': () =>
+      overlay || goForward(),
   })
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Binds a `keydown` listener on `window`.
@@ -134,4 +142,20 @@ export function useKeyboardShortcuts (): void {
     return () =>
       keydown.dispose()
   }, [ actions, bindings ])
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Binds a listener on `window`, for the two buttons some mice have at the side.
+  useEffect(() => {
+    const release = listen(window, 'mouseup', event => {
+      const action = SIDE_BUTTONS[(event as MouseEvent).button]
+      if (!action)
+        return
+
+      // The page has a history of its own, of the sections of a sheet that were looked at.
+      event.preventDefault()
+      actions[action]()
+    })
+
+    return () =>
+      release.dispose()
+  }, [ actions ])
 }

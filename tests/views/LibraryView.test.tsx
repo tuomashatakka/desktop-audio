@@ -58,6 +58,18 @@ const choose = (...items: readonly string[]) => {
 }
 
 describe('the toolbar', () => {
+  it('puts the layout options away and has them back', async () => {
+    await renderLibrary()
+
+    const options = screen.getByRole('group', { name: 'Layout' })
+    expect(options).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide layout options' }))
+    expect(options).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Show layout options' }))
+    expect(options).toBeEnabled()
+  })
+
   it('sits above the collection it acts on, and offers both list and grid', async () => {
     await renderLibrary()
     expect(screen.getByRole('region', { name: 'Library' })).toBeInTheDocument()

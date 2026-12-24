@@ -19,7 +19,7 @@ belongs to exactly one layer:
 | `tokens` | `tokens.css` | Every CSS custom property, the `@property` registrations, and the single `:root` / `[data-theme=…]` / `[data-ui-density]` / `[data-corners]` selectors |
 | `reset` | `base.css` (imports reset) | Normalize / zero-out browser defaults |
 | `base` | `base.css` | Element-level typography and defaults |
-| `components` | `components.css` | Every named component — buttons, inputs, the overlay, sidebar rows, and all of the player's own parts (`.album-art-bg`, `.chord-ribbon`, `.frequency-matrix`, `.eq-*`, `.dsp-*`, `.waveform-*`) |
+| `components` | `components.css` | Every named component — buttons, inputs, the overlay, sidebar rows, and all of the player's own parts (`.album-art-bg`, `.chord-strip`, `.frequency-matrix`, `.eq-*`, `.dsp-*`, `.waveform-*`) |
 | `layout` | `layout.css` | Structure only: the app shell, titlebar, sidebar box, `.player-view` / `.player-content`, and every `@container player` / `[data-height-tier]` block |
 | `views` | `views.css` | One screen's rules: library, settings, tag editor, audio processing |
 | `utilities` | `utilities.css` | Shared recipes: `.surface`, `.fade-y` / `.fade-x`, `.sr-only`, text-overflow helpers |
@@ -35,7 +35,7 @@ token override can never catch a `@font-face` — a face is a URL, not a colour.
 ### Why components sit below layout
 
 A component's own rules and the rules that *resize it for a given window* are
-different jobs, and they live in different layers on purpose. `.chord-ribbon`
+different jobs, and they live in different layers on purpose. `.chord-strip`
 declares its type scale in `components`; the `@container player` block that
 retunes that scale at 480px lives in `layout`, one layer up, and therefore wins
 without having to be more specific than the default it is overriding.

@@ -184,4 +184,50 @@ describe('playlist files', () => {
     expect(app.library.playlists).toEqual([])
     expect(noticeStore.getSnapshot().at(-1)).toMatchObject({ tone: 'error', message: 'Nothing in “Elsewhere” is in your library' })
   })
+
+  describe('the sections', () => {
+    const headings = () =>
+      Array.from(document.querySelectorAll('.sidebar-sections summary'))
+
+    const titles = () =>
+      headings().map(heading =>
+        heading.textContent)
+
+    it('are where they were dragged to', async () => {
+      await renderSidebar()
+      expect(titles()).toEqual([ 'Playback', 'Collections', 'Folders', 'Playlists' ])
+
+      const held         = new Map<string, string>()
+      const dataTransfer = {
+        get types () {
+          return [ ...held.keys() ]
+        },
+        setData: (type: string, value: string) =>
+          held.set(type, value),
+        getData: (type: string) =>
+          held.get(type),
+      }
+
+      // Every box is at nought in here, so that below them all is the end of the list.
+      const [ playback ] = headings()
+      fireEvent.dragStart(playback!, { dataTransfer })
+      fireEvent.dragOver(playback!, { dataTransfer, clientY: 100 })
+      fireEvent.drop(playback!, { dataTransfer })
+      expect(titles()).toEqual([ 'Collections', 'Folders', 'Playlists', 'Playback' ])
+    })
+
+    it('are moved from the keyboard, and no further than there is', async () => {
+      await renderSidebar()
+
+      const press = (at: number, key: string) =>
+        fireEvent.keyDown(headings()[at]!, { key, altKey: true })
+
+      press(0, 'ArrowUp')
+      press(0, 'ArrowDown')
+      expect(titles()).toEqual([ 'Collections', 'Playback', 'Folders', 'Playlists' ])
+      press(3, 'ArrowDown')
+      press(3, 'ArrowUp')
+      expect(titles()).toEqual([ 'Collections', 'Playback', 'Playlists', 'Folders' ])
+    })
+  })
 })

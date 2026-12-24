@@ -146,6 +146,22 @@
 }
 
 
+/* Back and forward, where a browser has them. */
+.titlebar-history {
+  display:            flex;
+  -webkit-app-region: no-drag;
+
+  .button {
+    color:     var(--text-dim);
+    font-size: var(--text-base);
+
+    &:disabled {
+      color: var(--text-muted);
+    }
+  }
+}
+
+
 /* Decorative, so it stays part of the drag region rather than punching a hole. */
 .logo-icon {
   inline-size:   18px;
@@ -295,9 +311,37 @@
     }
   }
 
-  details + details {
-    margin-block-start: var(--sp-1);
-    border-block-start: 1px solid var(--border);
+  .sidebar-sections > details {
+    + details {
+      margin-block-start: var(--sp-1);
+      border-block-start: 1px solid var(--border);
+    }
+
+    /* Not positioned itself: the folder tree goes by where it is in what scrolls. */
+    > summary {
+      position: relative;
+    }
+
+    /* Where the one being dragged would land. */
+    > summary::before {
+      content:        '';
+      position:       absolute;
+      inset:          -2px var(--sp-2) auto;
+      block-size:     2px;
+      border-radius:  var(--radius);
+      background:     var(--accent);
+      opacity:        0;
+      pointer-events: none;
+      transition:     opacity var(--duration-fast) var(--ease);
+    }
+
+    &[data-drop-before] > summary::before {
+      opacity: 1;
+    }
+  }
+
+  .sidebar-sections[data-drop-end] {
+    box-shadow: 0 2px 0 var(--accent);
   }
 
   /* `min-height: 0` is what makes this scroll at all: a flex item's default
@@ -325,6 +369,11 @@
     cursor:                pointer;
     list-style:            none;
     transition:            color var(--duration-fast) var(--ease);
+
+    /* What a section is moved by, too. */
+    &:active {
+      cursor: grabbing;
+    }
 
     &::-webkit-details-marker {
       display: none;

@@ -27,7 +27,7 @@ import { useRowSelection } from '../../hooks/useRowSelection'
 import type { ScrollWindow } from '../../hooks/useScrollWindow'
 import { useTableLayout } from '../../hooks/useTableLayout'
 import type { TableLayout } from '../../hooks/useTableLayout'
-import { useTableScroll } from '../../hooks/useTableScroll'
+import { useFollow, useTableScroll } from '../../hooks/useTableScroll'
 import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
 import { afterPointerRelease, focusSoon } from '../../utils/events'
@@ -55,12 +55,17 @@ const ARIA_FIRST_ROW = 2
  */
 export const TrackTable = memo(Table)
 
+type DropIndicatorProps = { readonly index: number }
+
 interface TrackTableProps {
   readonly tracks: readonly Track[]
 
   /** Given and not looked up, so that the whole table can be a moment behind as one. */
   readonly grouping: Grouping
   readonly density:  Density
+
+  /** Which stay at this list it is, to have it scrolled as it was left when it is come back to. */
+  readonly visit?: number
 
   /** What the list is narrowed to. A new search is read from the top. */
   readonly query?:       string
@@ -120,6 +125,11 @@ function tabStopOf ({ groups, placeOf, layout, metrics }: TableLayout, { from, t
   return undefined
 }
 
+/** The line dragged rows would land on: before the row of this index. */
+function DropIndicator ({ index }: DropIndicatorProps) {
+  return <hr className='drop-indicator' style={{ transform: `translateY(calc(${index} * var(--row-h)))` }} />
+}
+
 function Table ({
   tracks,
   query,
@@ -136,15 +146,21 @@ function Table ({
   density,
   grouping: wanted,
   naturalOrder = null,
+  visit,
 }: TrackTableProps) {
   const {
     columns, visible: visibleColumns, gridTemplate, toggleColumn, resizeColumn, reorderColumn, resetColumns, sort,
   } = useUI()
 
-  const table = useTableLayout({ tracks, naturalOrder, density, grouping: wanted })
+  const currentId = currentTrack?.id
+  const table     = useTableLayout({ tracks, naturalOrder, density, grouping: wanted, visit })
 
   const { isReady, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, placeOf, metrics, layout } = table
-  const { scrollRef, headRef, bodyRef, from, to, top, reveal }                                                                  = useTableScroll(table, JSON.stringify([ query, sort ]), folders?.length)
+  const { scrollRef, headRef, bodyRef, from, to, top, reveal }                                                                  = useTableScroll(table, {
+    visit,
+    contents: JSON.stringify([ query, sort ]),
+    above:    folders?.length,
+  })
 
   const selection                             = useRowSelection()
   const [ menu, setMenu ]                     = useState<ColumnMenuTarget | null>(null)
@@ -155,7 +171,7 @@ function Table ({
     visible.map(track =>
       track.id), [ visible ])
 
-  const tabStopId = tabStopOf(table, { from, to, top }, focusedId, currentTrack?.id)
+  const tabStopId = tabStopOf(table, { from, to, top }, focusedId, currentId)
 
   /**
    * Rows skeletons stand in for: ones on their way, never ones there are. Those of a long
@@ -281,15 +297,7 @@ function Table ({
     onKeyDown: handleRowKey,
   } satisfies RowHandlers)
 
-  // Keep the playing track in view — when it changes, not whenever the list
-  // does: a scan adding rows must not yank the page back from where it is.
-  const revealCurrent   = useRef(reveal)
-  revealCurrent.current = reveal
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Scrolls to the row that started playing; an imperative scroll no render can express.
-  useEffect(() => {
-    if (currentTrack && isReady)
-      revealCurrent.current(currentTrack.id, 'centre')
-  }, [ currentTrack?.id, isReady ])
+  useFollow(reveal, isReady ? currentId : undefined, visit)
 
   const { dropIndex, dropHandlers } = useRowDrop({
     body:      bodyRef,
@@ -306,10 +314,11 @@ function Table ({
 
   const sections = layout.sectionsIn(from, to)
   const style    = {
-    '--track-grid': gridTemplate,
-    '--row-h':      `${metrics.rowHeight}px`,
-    '--group-h':    `${metrics.headingHeight}px`,
-    '--group-h-sm': `${metrics.collapsedHeight}px`,
+    '--track-grid':  gridTemplate,
+    '--row-h':       `${metrics.rowHeight}px`,
+    '--group-h':     `${metrics.headingHeight}px`,
+    '--group-h-sm':  `${metrics.collapsedHeight}px`,
+    '--group-least': `${metrics.leastHeight}px`,
   } as CSSProperties
 
   const rowContext: RowContext = {
@@ -317,7 +326,7 @@ function Table ({
     density:     rowDensity,
     handlers,
     rowHeight:   metrics.rowHeight,
-    currentId:   currentTrack?.id,
+    currentId,
     isPlaying,
     tabStopId,
     isSelected:  selection.isSelected,
@@ -329,6 +338,7 @@ function Table ({
     className='track-table'
     style={ style }
     data-density={ rowDensity }
+    data-grouping={ grouping }
     aria-label='Tracks'
     aria-colcount={ visibleColumns.length }
     aria-rowcount={ visible.length + ARIA_FIRST_ROW - 1 }
@@ -384,9 +394,7 @@ function Table ({
               onPlay={ playGroup } />)
         }
 
-        {dropIndex !== null &&
-          <hr className='drop-indicator' style={{ transform: `translateY(${dropIndex * metrics.rowHeight}px)` }} />
-        }
+        {dropIndex !== null && <DropIndicator index={ dropIndex } />}
       </section>
     </div>
 

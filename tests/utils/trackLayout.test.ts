@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { layoutTracks } from '../../src/app/utils/trackLayout'
 
 
-const METRICS = { rowHeight: 10, headingHeight: 50, collapsedHeight: 20, gap: 5 }
+const METRICS = { rowHeight: 10, headingHeight: 50, collapsedHeight: 20, leastHeight: 0, gap: 5 }
 
 // 0–80: heading, three rows · 85–105: collapsed · 110–180: heading, two rows
 const layout = layoutTracks([
@@ -30,6 +30,13 @@ describe('layoutTracks', () => {
     expect(layout.rowsIn(0, 0, 1000)).toEqual({ start: 0, end: 3 })
     expect(layout.rowsIn(0, 55, 65)).toEqual({ start: 0, end: 2 })
     expect(layout.rowsIn(1, 0, 1000)).toEqual({ start: 0, end: 0 })
+  })
+
+  it('gives an open section the room it needs, however few rows it has', () => {
+    const roomy = layoutTracks([{ rows: 1, collapsed: false }, { rows: 1, collapsed: true }, { rows: 9, collapsed: false }],
+                               { ...METRICS, leastHeight: 100 })
+    expect([ 0, 1, 2 ].map(index =>
+      roomy.section(index).height)).toEqual([ 100, 20, 140 ])
   })
 
   it('has nothing to show for nothing', () => {

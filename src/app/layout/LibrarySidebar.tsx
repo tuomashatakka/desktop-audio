@@ -33,6 +33,7 @@ import { PLAYBACK_LISTS, SMART_LISTS } from '../services/ownLists'
 import type { OwnList, PlaybackList } from '../services/ownLists'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
+import { SidebarSections } from './SidebarSections'
 import { PLAYLIST_FILES, usePlaylistFiles } from '../hooks/usePlaylistFiles'
 import { listenAll } from '../utils/events'
 import { pickFiles } from '../utils/files'
@@ -362,96 +363,79 @@ export function LibrarySidebar () {
         `min-height: auto` and refuses to shrink below its content, which is
         why a deep tree used to be clipped with no way to reach the rest. */}
     <div ref={ scrollRef } className='sidebar-scroll'>
-      {/* The two lists playback itself produces. They sit above the folder tree
-          because they answer "what am I listening to", which is a question one
-          asks far more often than "where is this file". */}
-      <details open>
-        <summary>
-          <Icon name='chevron-right' />
-          Playback
-        </summary>
+      <SidebarSections
+        sections={{
+          playback: {
+            title:   'Playback',
+            content: <OwnLists lists={ PLAYBACK_LISTS } counts={ listCounts } />,
+          },
+          collections: {
+            title:   'Collections',
+            content: <OwnLists lists={ SMART_LISTS } />,
+          },
+          folders: {
+            title:   'Folders',
+            content: <FolderTree
+              scroller={ scrollRef }
+              folders={ folders }
+              selectedPath={ selectedFolderPath }
+              onSelect={ selectFolder }
+              onToggle={ toggleFolder }
+              onDrop={ handleFolderTreeDrop } />,
+          },
 
-        <OwnLists lists={ PLAYBACK_LISTS } counts={ listCounts } />
-      </details>
+          // The "new playlist" controls are the last list items rather than buttons
+          // inside <summary>, which would nest two buttons in the a11y tree.
+          playlists: {
+            title:   'Playlists',
+            content: <>
+              <PlaylistTree
+                playlists={ playlists }
+                folders={ playlistFolders }
+                selectedId={ selectedPlaylistId }
+                onSelect={ selectPlaylist }
+                onToggle={ togglePlaylistFolder }
+                onDrop={ handleDrop }
+                onContextMenu={ (target, point) =>
+                  setMenu({ target, point }) } />
 
-      <details open>
-        <summary>
-          <Icon name='chevron-right' />
-          Collections
-        </summary>
+              <ul className='playlist-list'>
+                <li>
+                  <button
+                    className='add-playlist'
+                    type='button'
+                    onClick={ () =>
+                      setPrompt({ kind: 'new-playlist', folderId: null }) }>
+                    <Icon name='add' />
+                    <span className='name'>New playlist</span>
+                  </button>
+                </li>
 
-        <OwnLists lists={ SMART_LISTS } />
-      </details>
+                <li>
+                  <button
+                    className='add-playlist'
+                    type='button'
+                    onClick={ () =>
+                      setPrompt({ kind: 'new-folder', parentId: null }) }>
+                    <Icon name='folder' />
+                    <span className='name'>New folder</span>
+                  </button>
+                </li>
 
-      <details open>
-        <summary>
-          <Icon name='chevron-right' />
-          Folders
-        </summary>
-
-        <FolderTree
-          scroller={ scrollRef }
-          folders={ folders }
-          selectedPath={ selectedFolderPath }
-          onSelect={ selectFolder }
-          onToggle={ toggleFolder }
-          onDrop={ handleFolderTreeDrop } />
-      </details>
-
-      <details open>
-        {/* The "new playlist" controls are the last list items rather than
-              buttons inside <summary> — nesting a button in a summary nests
-              two buttons in the a11y tree. */}
-        <summary>
-          <Icon name='chevron-right' />
-          Playlists
-        </summary>
-
-        <PlaylistTree
-          playlists={ playlists }
-          folders={ playlistFolders }
-          selectedId={ selectedPlaylistId }
-          onSelect={ selectPlaylist }
-          onToggle={ togglePlaylistFolder }
-          onDrop={ handleDrop }
-          onContextMenu={ (target, point) =>
-            setMenu({ target, point }) } />
-
-        <ul className='playlist-list'>
-          <li>
-            <button
-              className='add-playlist'
-              type='button'
-              onClick={ () =>
-                setPrompt({ kind: 'new-playlist', folderId: null }) }>
-              <Icon name='add' />
-              <span className='name'>New playlist</span>
-            </button>
-          </li>
-
-          <li>
-            <button
-              className='add-playlist'
-              type='button'
-              onClick={ () =>
-                setPrompt({ kind: 'new-folder', parentId: null }) }>
-              <Icon name='folder' />
-              <span className='name'>New folder</span>
-            </button>
-          </li>
-
-          <li>
-            <button
-              className='add-playlist'
-              type='button'
-              onClick={ async () =>
-                await importPlaylists(await pickFiles(PLAYLIST_FILES)) }>
-              <Icon name='file-in' />
-              <span className='name'>Import playlist…</span>
-            </button>
-          </li>
-        </ul>
-      </details>
+                <li>
+                  <button
+                    className='add-playlist'
+                    type='button'
+                    onClick={ async () =>
+                      await importPlaylists(await pickFiles(PLAYLIST_FILES)) }>
+                    <Icon name='file-in' />
+                    <span className='name'>Import playlist…</span>
+                  </button>
+                </li>
+              </ul>
+            </>,
+          },
+        }} />
     </div>
 
     {/* Settings used to be a titlebar tab. It sits here now because it is the

@@ -1,7 +1,7 @@
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { useAudio, useLibrary, useSettings, useUI } from '../contexts'
 import type { Density, Grouping, Track } from '../contexts'
-import { Button, SegmentedControl } from '../components/atomic'
+import { Button, Icon, IconButton, SegmentedControl } from '../components/atomic'
 import type { SegmentedOption } from '../components/atomic'
 import { Breadcrumbs } from '../components/composite/Breadcrumbs'
 import type { Crumb } from '../components/composite/Breadcrumbs'
@@ -56,11 +56,12 @@ function LibraryStatus ({ tracks }: LibraryToolbarProps) {
 export function LibraryToolbar ({ tracks }: LibraryToolbarProps) {
   const {
     selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup,
-    selectFolder, density, setDensity, grouping, setGrouping,
+    selectFolder, density, setDensity, grouping, setGrouping, layoutOpen, toggleLayout,
   }                                         = useUI()
   const { playlists }                       = useLibrary()
   const { queue, currentTrack, clearQueue } = useAudio()
   const { libraryPaths }                    = useSettings()
+  const layoutId                            = useId()
 
   const title = selectedList
     ? OWN_LISTS[selectedList].title
@@ -94,20 +95,34 @@ export function LibraryToolbar ({ tracks }: LibraryToolbarProps) {
         <Button type='button' variant='ghost' size='sm' onClick={ clearQueue }>Clear queue</Button>
       }
 
-      {!title &&
-        <SegmentedControl
-          legend='Group tracks by'
-          value={ grouping }
-          options={ GROUPINGS }
-          onChange={ setGrouping } />
-      }
+      <fieldset id={ layoutId } className='layout-options' aria-label='Layout' disabled={ !layoutOpen }>
+        {!title &&
+          <SegmentedControl
+            legend='Group tracks by'
+            value={ grouping }
+            options={ GROUPINGS }
+            off='none'
+            onChange={ setGrouping } />
+        }
 
-      <SegmentedControl
-        legend='Collection layout'
-        value={ density }
-        options={ DENSITIES }
-        iconOnly
-        onChange={ setDensity } />
+        <SegmentedControl
+          legend='Collection layout'
+          value={ density }
+          options={ DENSITIES }
+          off='normal'
+          iconOnly
+          onChange={ setDensity } />
+      </fieldset>
+
+      <IconButton
+        className='layout-toggle'
+        aria-controls={ layoutId }
+        aria-expanded={ layoutOpen }
+        label={ layoutOpen ? 'Hide layout options' : 'Show layout options' }
+        type='button'
+        onClick={ toggleLayout }>
+        <Icon name='chevron-right' />
+      </IconButton>
     </div>
   </header>
 }

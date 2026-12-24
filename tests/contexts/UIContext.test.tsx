@@ -123,4 +123,28 @@ describe('UIContext', () => {
     expect(() =>
       renderHook(useUI)).toThrow('useUI must be used within UIProvider')
   })
+
+  it('keeps the order of the sections, and has a place for one that is new', () => {
+    localStorage.setItem('desktop-audio-view', JSON.stringify({ sectionOrder: [ 'playlists', 'gone', 'playback' ]}))
+
+    const { result } = renderUI()
+    expect(result.current.sectionOrder).toEqual([ 'playlists', 'playback', 'collections', 'folders' ])
+
+    act(() =>
+      result.current.moveSection('folders', 'playlists'))
+    act(() =>
+      result.current.moveSection('playlists', null))
+    expect(result.current.sectionOrder).toEqual([ 'folders', 'playback', 'collections', 'playlists' ])
+
+    flushStorage()
+    expect(renderUI().result.current.sectionOrder).toEqual(result.current.sectionOrder)
+  })
+
+  it('remembers that the layout options were put away', () => {
+    const { result } = renderUI()
+    act(() =>
+      result.current.toggleLayout())
+    flushStorage()
+    expect(renderUI().result.current.layoutOpen).toBe(false)
+  })
 })

@@ -5,6 +5,7 @@ import type { IconName } from '../../services/types'
 const DRAWING: Record<IconName, ReactNode> = {
   'add':             <path d='M12 5v14M5 12h14' />,
   'bolt':            <path d='M13 3 5 14h6l-2 7 8-11h-6l2-7Z' />,
+  'chevron-left':    <path d='m15 18-6-6 6-6' />,
   'chevron-right':   <path d='m9 18 6-6-6-6' />,
   'clock':           <path d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-14v5l3.5 2' />,
   'close':           <path d='M6 6l12 12M18 6 6 18' />,

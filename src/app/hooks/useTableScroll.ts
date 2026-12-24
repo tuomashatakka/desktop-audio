@@ -5,8 +5,9 @@
  * All of it measures from below the column header, and from below the group
  * heading where there is one: both stay put while the rows go under them.
  */
-import { useCallback, useRef } from 'react'
-import { useScrollAnchor } from './useScrollAnchor'
+import { useCallback, useEffect, useRef } from 'react'
+import { useScrollAnchor, wasLeft } from './useScrollAnchor'
+import type { Anchored } from './useScrollAnchor'
 import { useScrollWindow } from './useScrollWindow'
 import type { TableLayout } from './useTableLayout'
 
@@ -15,10 +16,13 @@ import type { TableLayout } from './useTableLayout'
 export type RevealAt = 'nearest' | 'centre'
 
 /**
- * @param contents What is listed, and in which order. A new one starts at the top.
- * @param above Changes with what is above the tracks.
+ * @param list `contents` is what is listed, and in which order: a new one starts at the
+ *   top. `above` changes with what is above the tracks. See `useScrollAnchor`.
  */
-export function useTableScroll ({ name, groups, placeOf, layout, metrics }: TableLayout, contents: string, above: unknown) {
+export function useTableScroll (
+  { name, groups, placeOf, layout, metrics }: TableLayout,
+  { contents, above, visit }: Pick<Anchored, 'contents' | 'above' | 'visit'>
+) {
   const { rowHeight, headingHeight } = metrics
 
   const scrollRef                      = useRef<HTMLDivElement>(null)
@@ -39,6 +43,7 @@ export function useTableScroll ({ name, groups, placeOf, layout, metrics }: Tabl
     contents,
     layout,
     above,
+    visit,
     at: top => {
       const line    = top + headHeight()
       const section = layout.sectionsIn(line, line + 1).start
@@ -72,4 +77,31 @@ export function useTableScroll ({ name, groups, placeOf, layout, metrics }: Tabl
   }, [ placeOf, layout, rowHeight, headingHeight ])
 
   return { scrollRef, headRef, bodyRef, from, to, top, reveal }
+}
+
+/**
+ * Keep the playing track in view — when it changes, not whenever the list does: a scan
+ * adding rows must not yank the page back from where it is, and neither must coming back
+ * to a list that was left somewhere else.
+ *
+ * @param trackId `undefined` for none, or for as long as there are no rows to go to.
+ */
+export function useFollow (
+  reveal: (trackId: string, where: RevealAt) => void,
+  trackId: string | undefined,
+  visit: number | undefined
+): void {
+  const revealCurrent   = useRef(reveal)
+  revealCurrent.current = reveal
+
+  const isReturn        = useRef(wasLeft(visit))
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Scrolls to the row that started playing; an imperative scroll no render can express.
+  useEffect(() => {
+    if (trackId === undefined)
+      return
+    if (!isReturn.current)
+      revealCurrent.current(trackId, 'centre')
+    isReturn.current = false
+  }, [ trackId ])
 }

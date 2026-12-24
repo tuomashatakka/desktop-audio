@@ -140,7 +140,7 @@ function useFolderRows (isOwnList: boolean) {
  */
 export function LibraryView () {
   const {
-    selectedList, selectedFolderPath, selectedGroup, selectFolder, selectGroup, selectPlaylist,
+    visitId, selectedList, selectedGroup, selectFolder, selectGroup, selectPlaylist,
     density, grouping, openOverlay,
   }                                                      = useUI()
   const { addPlaylist, hydrated, scanning, searchQuery } = useLibrary()
@@ -181,6 +181,8 @@ export function LibraryView () {
 
   const collection = isGridDensity(density) && !scoped
     ? <LibraryGrid
+      key={ visitId }
+      visit={ visitId }
       tracks={ tracks }
       query={ searchQuery }
       grouping={ grouping }
@@ -189,7 +191,8 @@ export function LibraryView () {
       onPlay={ handlePlay }
       onContextMenu={ openMenu } />
     : <TrackTable
-      key={ naturalOrder ?? `${selectedFolderPath ?? ''}|${selectedGroup?.key ?? ''}` }
+      key={ visitId }
+      visit={ visitId }
       tracks={ tracks }
       query={ searchQuery }
       isLoading={ isLoading || isPending }

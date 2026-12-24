@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import { useUI } from '../contexts'
 import { useHost } from '../data'
-import { Icon } from '../components/atomic'
+import { Icon, IconButton } from '../components/atomic'
 
 
 type TitlebarProps = { readonly children?: ReactNode }
 
 /**
- * Window chrome: sidebar toggle, wordmark, a context slot, window buttons.
+ * Window chrome: sidebar toggle, wordmark, back and forward, a context slot, window buttons.
  *
  * There is no view switcher any more. The library is the only view — Now
  * Playing, Settings and the Tag Editor are overlays over it — so the slot
@@ -15,8 +15,8 @@ type TitlebarProps = { readonly children?: ReactNode }
  * sidebar where the rest of the library navigation is.
  */
 export function Titlebar ({ children }: TitlebarProps) {
-  const { sidebarOpen, toggleSidebar } = useUI()
-  const host                           = useHost()
+  const { sidebarOpen, toggleSidebar, canGoBack, canGoForward, goBack, goForward } = useUI()
+  const host                                                                       = useHost()
 
   return <>
     <button
@@ -29,6 +29,21 @@ export function Titlebar ({ children }: TitlebarProps) {
     </button>
 
     <Icon className='logo-icon' name='waveform' />
+
+    <menu className='titlebar-history' aria-label='History'>
+      <li>
+        <IconButton label='Back' type='button' disabled={ !canGoBack } onClick={ goBack }>
+          <Icon name='chevron-left' />
+        </IconButton>
+      </li>
+
+      <li>
+        <IconButton label='Forward' type='button' disabled={ !canGoForward } onClick={ goForward }>
+          <Icon name='chevron-right' />
+        </IconButton>
+      </li>
+    </menu>
+
     {children && <div className='titlebar-context'>{children}</div>}
 
     {host.hasWindowControls &&

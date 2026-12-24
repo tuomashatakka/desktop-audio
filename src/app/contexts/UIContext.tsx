@@ -28,6 +28,9 @@ import type { ColumnConfigApi } from '../hooks/useColumnConfig'
 import { useStoredState } from '../hooks/useStoredState'
 import type { OwnList } from '../services/ownLists'
 import type { SortDir, SortKey } from '../utils/order'
+import { goBack, goForward, startAt, visit } from '../services/trail'
+import type { Trail } from '../services/trail'
+import { moveBefore } from '../utils/list'
 import { readStored } from '../utils/storage'
 
 
@@ -38,25 +41,27 @@ const VIEW_KEY = 'desktop-audio-view'
 const DENSITIES: readonly Density[]  = [ 'compact', 'normal', 'relaxed', 'grid-sm', 'grid-lg' ]
 const GROUPINGS: readonly Grouping[] = [ 'none', 'album', 'artist', 'path' ]
 
+/** As they are to begin with. */
+const SECTIONS: readonly SectionName[] = [ 'playback', 'collections', 'folders', 'playlists' ]
+
 export const MIN_SIDEBAR_WIDTH     = 180
 export const MAX_SIDEBAR_WIDTH     = 400
 
 const DEFAULT_SIDEBAR_WIDTH = 220
 
 /** Clears every scope — see the module docstring. */
-const NO_SCOPE = {
+const NO_SCOPE: Scope = {
   selectedFolderPath: null,
   selectedPlaylistId: null,
   selectedList:       null,
   selectedGroup:      null,
-} as const
+}
 
-const INITIAL_VIEW: ViewState = {
+const INITIAL_VIEW: Omit<ViewState, keyof Scope> = {
   overlay:         null,
   playerMode:      'default',
   lyricsOpen:      false,
   editingTrackIds: [],
-  ...NO_SCOPE,
 }
 
 /** The dialogs that can sit over the library. Only one at a time. */
@@ -124,10 +129,27 @@ interface ViewPreferences {
   readonly sort:         SortOrder | null
   readonly sidebarOpen:  boolean
   readonly sidebarWidth: number
+
+  /** The sidebar's sections, from the top. */
+  readonly sectionOrder: readonly SectionName[]
+
+  /** Whether the library's toolbar has the switches for all of this. */
+  readonly layoutOpen: boolean
+}
+
+/** A part of the sidebar. */
+export type SectionName = 'playback' | 'collections' | 'folders' | 'playlists'
+
+/** Which part of the library is showing: what going back and forward is between. */
+interface Scope {
+  readonly selectedFolderPath: string | null
+  readonly selectedPlaylistId: string | null
+  readonly selectedList:       OwnList | null
+  readonly selectedGroup:      GroupScope | null
 }
 
 /** What is showing right now; starts afresh every session. */
-interface ViewState {
+interface ViewState extends Scope {
   readonly overlay:    OverlayName | null
   readonly playerMode: PlayerMode
 
@@ -140,11 +162,6 @@ interface ViewState {
    * nudges that view's content out of its way.
    */
   readonly lyricsOpen: boolean
-
-  readonly selectedFolderPath: string | null
-  readonly selectedPlaylistId: string | null
-  readonly selectedList:       OwnList | null
-  readonly selectedGroup:      GroupScope | null
 
   /** The tracks open in the tag editor; several are edited as one. */
   readonly editingTrackIds: readonly string[]
@@ -175,16 +192,31 @@ interface UIActions {
    */
   readonly selectGroup: (scope: GroupScope | null) => void
 
+  /**
+   * To where one was before, and from there again. With something open over the library,
+   * going back is to close it.
+   */
+  readonly goBack:    () => void
+  readonly goForward: () => void
+
   /** Open the tag editor on these tracks. */
   readonly editTracks:      (trackIds: readonly string[]) => void
   readonly setDensity:      (density: Density) => void
   readonly setGrouping:     (grouping: Grouping) => void
   readonly setSort:         (sort: SortOrder | null) => void
   readonly setSidebarWidth: (width: SetStateAction<number>) => void
+  readonly moveSection:     (name: SectionName, before: SectionName | null) => void
+  readonly toggleLayout:    () => void
 }
 
 /** UI state plus the actions that mutate it. */
-interface UIContextValue extends ViewState, ViewPreferences, UIActions, ColumnConfigApi {}
+interface UIContextValue extends ViewState, ViewPreferences, UIActions, ColumnConfigApi {
+
+  /** Tells this stay in this part of the library from any other. */
+  readonly visitId:      number
+  readonly canGoBack:    boolean
+  readonly canGoForward: boolean
+}
 
 /**
  * Wraps the app and provides {@link UIContextValue}. Pass `value` to inject
@@ -238,18 +270,27 @@ function normalizeView (stored: unknown): ViewPreferences {
     sidebarWidth: clampSidebarWidth(Number(
       view.sidebarWidth ?? readStored('desktop-audio-sidebar-width') ?? DEFAULT_SIDEBAR_WIDTH
     )),
+    // One that has been added since comes after those there were.
+    sectionOrder: [ ...new Set([ ...view.sectionOrder ?? [], ...SECTIONS ]) ].filter(name =>
+      SECTIONS.includes(name)),
+    layoutOpen: view.layoutOpen ?? true,
   }
 }
 
 export function UIProvider ({ children, value }: UIProviderProps) {
-  const [ state, setState ]             = useState(INITIAL_VIEW)
+  const [ state, setState ] = useState(INITIAL_VIEW)
+  const [ trail, setTrail ] = useState<Trail<Scope>>(() =>
+    startAt(NO_SCOPE))
   const [ preferences, setPreferences ] = useStoredState(VIEW_KEY, normalizeView)
   const columnConfig                    = useColumnConfig()
 
   const actions = useMemo<UIActions>(() => {
-    const show = (change: Partial<ViewState>) =>
+    const show = (change: Partial<typeof INITIAL_VIEW>) =>
       setState(current =>
         ({ ...current, ...change }))
+    const go = (change: Partial<Scope>) =>
+      setTrail(current =>
+        visit(current, { ...current.here.place, ...change }))
     const prefer = (change: Partial<ViewPreferences>) =>
       setPreferences(current =>
         ({ ...current, ...change }))
@@ -266,13 +307,18 @@ export function UIProvider ({ children, value }: UIProviderProps) {
           ({ ...current, lyricsOpen: !current.lyricsOpen })),
 
       selectFolder: path =>
-        show({ ...NO_SCOPE, selectedFolderPath: path }),
+        go({ ...NO_SCOPE, selectedFolderPath: path }),
       selectPlaylist: id =>
-        show({ ...NO_SCOPE, selectedPlaylistId: id }),
+        go({ ...NO_SCOPE, selectedPlaylistId: id }),
       selectList: list =>
-        show({ ...NO_SCOPE, selectedList: list }),
+        go({ ...NO_SCOPE, selectedList: list }),
       selectGroup: scope =>
-        show({ selectedPlaylistId: null, selectedList: null, selectedGroup: scope }),
+        go({ selectedPlaylistId: null, selectedList: null, selectedGroup: scope }),
+
+      goBack: () =>
+        setTrail(goBack),
+      goForward: () =>
+        setTrail(goForward),
 
       editTracks: editingTrackIds =>
         show({ editingTrackIds, overlay: 'tag-editor' }),
@@ -283,6 +329,14 @@ export function UIProvider ({ children, value }: UIProviderProps) {
         prefer({ grouping }),
       setSort: sort =>
         prefer({ sort }),
+      toggleLayout: () =>
+        setPreferences(current =>
+          ({ ...current, layoutOpen: !current.layoutOpen })),
+      moveSection: (name, before) =>
+        setPreferences(current =>
+          ({ ...current,
+            sectionOrder: moveBefore(current.sectionOrder, section =>
+              section, new Set([ name ]), before) })),
       toggleSidebar: () =>
         setPreferences(current =>
           ({ ...current, sidebarOpen: !current.sidebarOpen })),
@@ -296,7 +350,17 @@ export function UIProvider ({ children, value }: UIProviderProps) {
   // `value` is the test-injection escape hatch — spread last so a test can
   // override any slice of this without having to build all of it.
   const contextValue = useMemo<UIContextValue>(() =>
-    ({ ...state, ...preferences, ...columnConfig, ...actions, ...value }), [ state, preferences, columnConfig, actions, value ])
+    ({
+      ...state,
+      ...trail.here.place,
+      ...preferences,
+      ...columnConfig,
+      ...actions,
+      visitId:      trail.here.id,
+      canGoBack:    trail.past.length > 0,
+      canGoForward: trail.future.length > 0,
+      ...value,
+    }), [ state, trail, preferences, columnConfig, actions, value ])
 
   return <UIContext.Provider value={ contextValue }>
     {children}

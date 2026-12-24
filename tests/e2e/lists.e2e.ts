@@ -21,8 +21,11 @@ test('keeps group headings in view, and one\'s place when regrouping', async ({ 
   const top = () =>
     page.evaluate(() => {
       const { bottom } = document.querySelector('.track-header')!.getBoundingClientRect()
-      const heading    = Array.from(document.querySelectorAll('.track-group-heading'), element =>
-        element.getBoundingClientRect())
+      // Only the line with the name: an album's cover reaches further down, beside the rows.
+      const heading = Array.from(document.querySelectorAll('.track-group-heading'), element => {
+        const { top } = element.getBoundingClientRect()
+        return { top, bottom: top + Number.parseFloat(getComputedStyle(element).getPropertyValue('--group-h')) }
+      })
         .find(box =>
           box.bottom > bottom)
       const line = Math.max(bottom, heading && heading.top <= bottom + 1 ? heading.bottom : 0)
@@ -178,4 +181,43 @@ test('goes to the ends of long lists from the keyboard', async ({ running: { pag
   expect(await page.getByRole('treeitem').count()).toBeLessThan(100)
   await page.keyboard.press('Home')
   await expect(focused).toHaveAttribute('data-tree-path', /folders$/)
+})
+
+test('comes back to where one was', async ({ running: { page }, sandbox }) => {
+  const nested = path.join(sandbox.root, 'nested')
+  await fillWithTracks(nested, 400, 10)
+  await configure(page, nested)
+  await expect(page.locator('.library-status')).toContainText('400 tracks')
+  await openSidebar(page)
+
+  const scroller = page.locator('.track-scroll')
+  const top      = async () =>
+    await scroller.evaluate(element =>
+      element.scrollTop)
+  await scroller.evaluate(element =>
+    element.scrollTo(0, 6000))
+
+  const inView = page.locator('.track-row').nth(12)
+  await expect(inView).toBeInViewport()
+
+  await page.getByRole('treeitem', { name: 'nested' }).click()
+  await expect.poll(top).toBe(0)
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect.poll(top).toBe(6000)
+  await expect(inView).toBeInViewport()
+
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(top).toBe(0)
+})
+
+test('has the sections of the sidebar where they were dragged', async ({ running: { page }}) => {
+  await openSidebar(page)
+
+  const headings = page.locator('.sidebar-sections summary')
+  await headings.filter({ hasText: 'Playlists' }).dragTo(headings.first(), { targetPosition: { x: 40, y: 4 }})
+  await expect(headings).toHaveText([ 'Playlists', 'Playback', 'Collections', 'Folders' ])
+
+  await page.reload()
+  await expect(headings).toHaveText([ 'Playlists', 'Playback', 'Collections', 'Folders' ])
 })

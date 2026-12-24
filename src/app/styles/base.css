@@ -76,6 +76,13 @@
   textarea {
     border-radius: var(--control-radius);
   }
+
+  fieldset {
+    min-inline-size: 0;
+    margin:          0;
+    padding:         0;
+    border:          0;
+  }
 }
 
 

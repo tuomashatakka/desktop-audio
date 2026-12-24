@@ -5,6 +5,20 @@ import config from '@tuomashatakka/eslint-config'
 /** This file lives in config/, so the tsconfig root climbs one level. */
 const projectRoot = path.resolve(import.meta.dirname, '..')
 
+/** What the CSS parser does not know yet. */
+const cssSyntax = {
+  properties: {
+    // Electron's own, for what the window can be dragged by.
+    '-webkit-app-region': 'drag | no-drag',
+    'container-type':     'normal | [ [ size | inline-size ] || scroll-state ]',
+  },
+  features: { container: {
+    'scroll-state' () {
+      return this.Declaration()
+    },
+  }},
+}
+
 export default [
   { ignores: [ '.vite/**', 'dist/**', 'coverage/**', 'src/app/index.js' ]},
 
@@ -19,8 +33,7 @@ export default [
 
   {
     files:           [ '**/*.css' ],
-    // Electron's own property, for what the window can be dragged by.
-    languageOptions: { customSyntax: { properties: { '-webkit-app-region': 'drag | no-drag' }}},
+    languageOptions: { customSyntax: cssSyntax },
     rules:           {
       // The one browser this runs in ships with it; see the `target` in vite.
       'css/use-baseline':          'off',

@@ -18,6 +18,9 @@ export interface LayoutMetrics {
   readonly headingHeight:   number
   readonly collapsedHeight: number
 
+  /** Of an open section, however few rows it has: there may be more to it than those. */
+  readonly leastHeight: number
+
   /** Space between one section and the next. */
   readonly gap: number
 }
@@ -60,10 +63,10 @@ export function lastAtOrAbove (tops: ArrayLike<number>, position: number): numbe
 }
 
 export function layoutTracks (sections: readonly SectionShape[], metrics: LayoutMetrics): TrackLayout {
-  const { rowHeight, headingHeight, collapsedHeight, gap } = metrics
+  const { rowHeight, headingHeight, collapsedHeight, leastHeight, gap } = metrics
 
   const heights = Float64Array.from(sections, ({ rows, collapsed }) =>
-    collapsed ? collapsedHeight : headingHeight + rows * rowHeight)
+    collapsed ? collapsedHeight : Math.max(leastHeight, headingHeight + rows * rowHeight))
   const tops = new Float64Array(sections.length)
 
   let height = 0

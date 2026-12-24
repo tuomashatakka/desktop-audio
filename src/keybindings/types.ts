@@ -1,6 +1,8 @@
 export type KeybindingAction =
   | 'edit-tags' |
   'faster' |
+  'go-back' |
+  'go-forward' |
   'mark-loop' |
   'mute' |
   'next-track' |
