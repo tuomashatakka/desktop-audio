@@ -8,6 +8,7 @@ import { open } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { openAsWav } from '../shared/as-wav'
 import type { RandomAccess } from '../shared/as-wav'
+import { accessTo } from './file-access'
 import { serve, Transfer } from './rpc'
 
 
@@ -31,15 +32,7 @@ async function openWav (filePath: string): Promise<{ id: number; size: number } 
   const handle = await open(filePath)
 
   try {
-    const { size } = await handle.stat()
-    const wav      = await openAsWav(filePath, {
-      size,
-      read: async (position, length) => {
-        const { buffer, bytesRead } = await handle.read(new Uint8Array(length), 0, length, position)
-        return buffer.subarray(0, bytesRead)
-      },
-    })
-
+    const wav = await openAsWav(filePath, await accessTo(handle))
     if (wav) {
       const id = nextId++
       files.set(id, { handle, wav })

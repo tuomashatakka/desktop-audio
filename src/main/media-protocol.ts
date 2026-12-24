@@ -12,11 +12,11 @@
  *     media://artwork/<content hash>
  */
 import { open } from 'node:fs/promises'
-import type { FileHandle } from 'node:fs/promises'
 import { protocol } from 'electron'
 import { mayNeedWav } from '../shared/as-wav'
 import type { RandomAccess } from '../shared/as-wav'
 import { audioTypeOf } from '../shared/audio-files'
+import { accessTo } from '../workers/file-access'
 import type { WorkerClient } from './worker-client'
 
 
@@ -82,18 +82,13 @@ export function parseRange (header: string | null, size: number): ByteRange | nu
 
 /** The plain case: a file served exactly as it is on disk. */
 async function openFile (filePath: string, contentType: string): Promise<ByteSource> {
-  const handle   = await open(filePath)
-  const { size } = await handle.stat()
+  const handle = await open(filePath)
 
   return {
-    size,
+    ...await accessTo(handle),
     contentType,
-    read: async (position, length) => {
-      const { buffer, bytesRead } = await handle.read(new Uint8Array(length), 0, length, position)
-      return buffer.subarray(0, bytesRead)
-    },
     close: async () =>
-      await (handle as FileHandle).close(),
+      await handle.close(),
   }
 }
 

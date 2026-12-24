@@ -23,6 +23,13 @@ interface Codec {
   readonly floatingPoint: boolean
 }
 
+/** A named piece of the file, without its header. */
+export interface Chunk {
+  readonly name:   string
+  readonly start:  number
+  readonly length: number
+}
+
 interface Layout {
   readonly format: PcmFormat & Codec
 
@@ -37,18 +44,29 @@ function readExtended (view: DataView, offset: number): number {
   return Number(view.getBigUint64(offset + 2)) * 2 ** (exponent - 63)
 }
 
-/** Walks the chunks for the format and the samples. */
+/** Everything an AIFF file is made of, in order. Nothing, for any other file. */
+export async function* chunksOf (file: RandomAccess): AsyncGenerator<Chunk> {
+  if (file.size < 12 || nameAt(await viewOf(file, 0, 4), 0) !== 'FORM')
+    return
+
+  for (let position = 12; position + 8 <= file.size;) {
+    const header = await viewOf(file, position, 8)
+    const length = header.getUint32(4)
+    yield { name: nameAt(header, 0), start: position + 8, length }
+
+    // Chunks are padded to an even length.
+    position += 8 + length + length % 2
+  }
+}
+
+/** Looks through the chunks for the format and the samples. */
 async function readLayout (file: RandomAccess): Promise<Layout | null> {
   let format: Layout['format'] | null                = null
   let samples: Pick<Layout, 'start' | 'size'> | null = null
 
-  for (let position = 12; position + 8 <= file.size && !(format && samples);) {
-    const header = await viewOf(file, position, 8)
-    const name   = nameAt(header, 0)
-    const length = header.getUint32(4)
-
+  for await (const { name, start, length } of chunksOf(file)) {
     if (name === 'COMM') {
-      const common = await viewOf(file, position + 8, Math.min(length, 22))
+      const common = await viewOf(file, start, Math.min(length, 22))
       const codec  = PCM_CODECS[length >= 22 ? nameAt(common, 18) : 'NONE']
       if (!codec)
         return null
@@ -62,16 +80,15 @@ async function readLayout (file: RandomAccess): Promise<Layout | null> {
     }
 
     if (name === 'SSND') {
-      const skipped = (await viewOf(file, position + 8, 8)).getUint32(0)
-      const start   = position + 16 + skipped
-      samples       = { start, size: Math.min(length - 8 - skipped, file.size - start) }
+      const first = start + 8 + (await viewOf(file, start, 8)).getUint32(0)
+      samples     = { start: first, size: Math.min(start + length, file.size) - first }
     }
 
-    // Chunks are padded to an even length.
-    position += 8 + length + length % 2
+    if (format && samples)
+      return { format, ...samples }
   }
 
-  return format && samples && { format, ...samples }
+  return null
 }
 
 /** Turn big-endian samples around, in place. */

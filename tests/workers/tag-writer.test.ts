@@ -1,10 +1,10 @@
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readFileTags } from '../../src/workers/file-tags'
 import { toCommonTags, writePicture, writeTags } from '../../src/workers/tag-writer'
-import { COVER, silentMp3 } from '../helpers/audioFiles'
+import { COVER, makeAiff, silentMp3 } from '../helpers/audioFiles'
 import { fixturePath } from '../helpers/randomAccess'
 
 
@@ -83,6 +83,36 @@ describe('writing tags into a file', () => {
     const { tags, picture } = await readFileTags(copy)
     expect(tags).toMatchObject({ ...EDIT, title: 'Bachelorette' })
     expect(picture?.data).toEqual(new Uint8Array(COVER))
+  })
+
+  it('does the same for AIFF, and leaves everything else in it as it was', async () => {
+    const aiff    = path.join(folder, 'song.aif')
+    const samples = Array.from({ length: 999 }, (_, i) =>
+      i)
+    const original = makeAiff(samples)
+    await writeFile(aiff, original)
+    await writeTags(aiff, EDIT)
+    await writePicture(aiff, { mime: 'image/png', data: COVER })
+    await writeTags(aiff, { title: 'Bachelorette' })
+
+    const { tags, picture } = await readFileTags(aiff)
+    expect(tags).toMatchObject({ ...EDIT, title: 'Bachelorette' })
+    expect(picture?.data).toEqual(new Uint8Array(COVER))
+
+    const edited = await readFile(aiff)
+    expect(edited.readUInt32BE(4)).toBe(edited.length - 8)
+    expect(edited.subarray(12, original.length)).toEqual(original.subarray(12))
+    expect(await readdir(folder)).not.toContainEqual(expect.stringContaining('tmp'))
+  })
+
+  it('leaves an AIFF alone that it cannot make sense of', async () => {
+    const aiff    = path.join(folder, 'song.aif')
+    const damaged = makeAiff([ 1, 2, 3 ]).subarray(0, -4)
+    await writeFile(aiff, damaged)
+
+    await expect(writeTags(aiff, { title: 'x' })).rejects.toThrow('the file is damaged')
+    expect(await readFile(aiff)).toEqual(damaged)
+    expect(await readdir(folder)).toHaveLength(2)
   })
 
   it('says so when there is no writing into a file', async () => {
