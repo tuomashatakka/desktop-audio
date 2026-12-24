@@ -99,6 +99,8 @@ export function* groupSteps (
   }
 
   const groups: GroupBlock[] = []
+  let ordering               = 0
+
   for (const [ key, members ] of buckets) {
     // Without tags everybody is the same unknown artist, and that is one very long group.
     const ordered = sorted
@@ -107,8 +109,13 @@ export function* groupSteps (
         ? yield* sortSteps(members, NATURAL_ORDER[grouping])
         : members.sort(NATURAL_ORDER[grouping])
     groups.push(describe(key, ordered, grouping))
-    if (groups.length % STEP === 0)
+
+    // By how much there was to put in order, not by how many groups that made.
+    ordering += members.length
+    if (ordering >= STEP) {
+      ordering = 0
       yield
+    }
   }
 
   return sorted
