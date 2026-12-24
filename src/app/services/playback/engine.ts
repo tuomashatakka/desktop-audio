@@ -54,6 +54,12 @@ export const RATE_STEP = 0.05
 /** Two marks closer together than this are a change of mind, not a loop. */
 const MIN_LOOP_S = 0.25
 
+/**
+ * After this many tracks in a row that will not play, it is not the tracks: the
+ * drive they are on is gone, and the rest of the queue is on it as well.
+ */
+const GIVE_UP_AFTER = 5
+
 /** How long a pause lasts before the audio device is given back. */
 const SUSPEND_AFTER_MS = 10_000
 
@@ -127,6 +133,9 @@ interface EngineOptions {
 
   /** Told about a track that would not play, before it is skipped. */
   readonly onFailure?: (track: Track, reason: string) => void
+
+  /** Told when it stops trying, after several of those in a row. */
+  readonly onGiveUp?: (failures: number) => void
 }
 
 type Listener = () => void
@@ -749,8 +758,11 @@ export class PlaybackEngine {
     this.options.onFailure?.(currentTrack, error instanceof Error ? error.message : String(error))
     this.publish({ isPlaying: false, isLoading: false })
 
+    this.failures++
+    if (this.failures >= GIVE_UP_AFTER)
+      this.options.onGiveUp?.(this.failures)
     // Once round the queue without a sound means there is nothing to find.
-    if (++this.failures < this.queue.tracks.length)
+    else if (this.failures < this.queue.tracks.length)
       this.advance(1)
   }
 

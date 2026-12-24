@@ -15,9 +15,9 @@ const handle = (url: string): MediaHandle =>
   ({ url, dispose: vi.fn() })
 
 function setUp (openMedia = async (id: string) =>
-  handle(id)) {
+  handle(id), onGiveUp?: (failures: number) => void) {
   const onFailure = vi.fn()
-  const engine    = new PlaybackEngine({ openMedia, onFailure })
+  const engine    = new PlaybackEngine({ openMedia, onFailure, onGiveUp })
 
   /** The deck a track is loaded on, or fails the test. */
   const deckOf = (id: string): FakeAudio => {
@@ -225,6 +225,24 @@ describe('a track that will not play', () => {
 
     expect(onFailure).toHaveBeenCalledExactlyOnceWith(a, expect.any(String))
     expect(current(engine)).toBe('b')
+  })
+
+  it('gives up on a long queue whose drive is gone, and starts afresh when asked', async () => {
+    const onGiveUp              = vi.fn()
+    const { engine, onFailure } = setUp(async () => {
+      throw new Error('gone')
+    }, onGiveUp)
+    engine.playQueue(Array.from({ length: 500 }, (_, i) =>
+      makeTrack({ id: `${i}` })))
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(onFailure).toHaveBeenCalledTimes(5)
+    expect(onGiveUp).toHaveBeenCalledExactlyOnceWith(5)
+    expect(engine.getState().isPlaying).toBe(false)
+
+    engine.next()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onGiveUp).toHaveBeenCalledTimes(2)
   })
 
   it('does not spin on a queue where nothing plays', async () => {
