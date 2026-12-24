@@ -77,18 +77,18 @@ describe('createWorkerClient', () => {
   it('lets nobody wait on a worker that died, and starts another', async () => {
     const client = createWorkerClient('db-writer', { workerData: () =>
       ({}) })
-    const lost = client.call('update-track')
+    const lost = client.call('update-tracks')
     newest().emit('error', new Error('boom'))
     await expect(lost).rejects.toThrow('boom')
 
-    void client.call('update-track')
+    void client.call('update-tracks')
     expect(threads.spawned).toHaveLength(2)
   })
 
   it('finishes what it was asked before stopping', async () => {
     const client = createWorkerClient('db-writer', { workerData: () =>
       ({}) })
-    const writes   = [ client.call('update-track', 1), client.call('update-track', 2) ]
+    const writes   = [ client.call('update-tracks', 1), client.call('update-tracks', 2) ]
     const finished = client.finish()
 
     reply(0, { type: 'result' })
@@ -98,6 +98,27 @@ describe('createWorkerClient', () => {
     reply(1, { type: 'result' })
     await finished
     expect(newest().terminate).toHaveBeenCalledOnce()
+  })
+
+  it('waits as long as there are signs of life, and not for ever', async () => {
+    vi.useFakeTimers()
+
+    const client = createWorkerClient('db-writer', { workerData: () =>
+      ({}) })
+    const stuck    = client.call('update-tracks')
+    const finished = client.finish()
+    stuck.catch(() => {})
+
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(9000)
+      reply(0, { type: 'event', event: 'written' })
+    }
+    expect(newest().terminate).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    await finished
+    expect(newest().terminate).toHaveBeenCalledOnce()
+    vi.useRealTimers()
   })
 
   it('has a last word with a worker that is running, and starts none for it', async () => {

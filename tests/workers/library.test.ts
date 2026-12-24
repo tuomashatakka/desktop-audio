@@ -5,7 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseFile } from 'music-metadata/node'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Track } from '../../src/app/services/types'
+import type { ArtworkOutcome, Track } from '../../src/app/services/types'
 import { writePicture, writeTags } from '../../src/workers/tag-writer'
 import { COVER, silentMp3 } from '../helpers/audioFiles'
 import { loadWorker } from '../helpers/loadWorker'
@@ -259,7 +259,7 @@ describe('the writer', () => {
 
     const before = await readFile(track)
     const writer = await loadWorker('db-writer', { dbPath })
-    await writer.call('update-track', { trackId: track, patch: { title: 'After', path: '/evil' }, toFile: false })
+    await writer.call('update-tracks', { trackIds: [ track ], patch: { title: 'After', path: '/evil' }, toFile: false })
 
     expect(await scan()).toMatchObject({ tracks: []})
     expect(await readLibrary()).toMatchObject([{ id: track, path: track, title: 'After' }])
@@ -272,7 +272,7 @@ describe('the writer', () => {
     await scan()
 
     const writer = await loadWorker('db-writer', { dbPath })
-    await writer.call('update-track', { trackId: track, patch: { title: 'After' }, toFile: true })
+    await writer.call('update-tracks', { trackIds: [ track ], patch: { title: 'After' }, toFile: true })
 
     expect((await parseFile(track)).common).toMatchObject({ title: 'After', artist: 'Someone' })
     expect(await scan()).toMatchObject({ tracks: []})
@@ -285,23 +285,52 @@ describe('the writer', () => {
 
     const writer = await loadWorker('db-writer', { dbPath })
 
-    await expect(writer.call('update-track', { trackId: track, patch: { title: 'After' }, toFile: true }))
+    await expect(writer.call('update-tracks', { trackIds: [ track ], patch: { title: 'After' }, toFile: true }))
       .rejects.toThrow(/saved to the library/)
     expect(await readLibrary()).toMatchObject([{ title: 'After' }])
+  })
+
+  it('edits many at once, and lets no file that refuses keep it from the rest', async () => {
+    const [ one, gone, three ] = await Promise.all([ put('1.mp3'), put('2.mp3'), put('3.mp3') ])
+    await (await openScanner()).scan()
+    await rm(gone)
+
+    const trackIds = [ one, gone, three ]
+    const writer   = await loadWorker('db-writer', { dbPath })
+    await expect(writer.call('update-tracks', { trackIds, patch: { album: 'Same' }, toFile: true }))
+      .rejects.toThrow(/1 of 3 files could not be written/)
+
+    const { artId, problem } = await writer.call<ArtworkOutcome>('set-artwork', { trackIds, picture: { mime: 'image/png', data: COVER }, toFile: true })
+    expect(problem).toMatch(/1 of 3 files/)
+
+    expect((await readLibrary()).map(track =>
+      [ track.album, track.artId ])).toEqual(trackIds.map(() =>
+      [ 'Same', artId ]))
+    for (const track of [ one, three ])
+      expect((await parseFile(track)).common).toMatchObject({ album: 'Same', picture: [{ format: 'image/png' }]})
+    // Heard from once per file: quitting waits for as long as it is.
+    expect(writer.events).toHaveLength(6)
   })
 
   it('replaces and clears a cover, and does not keep the old one', async () => {
     const track = await put('one.mp3')
     await (await openScanner()).scan()
 
-    const writer = await loadWorker('db-writer', { dbPath })
-    const reader = await loadWorker('db-reader', { dbPath })
-    const artId  = await writer.call<string>('set-artwork', { trackId: track, picture: { mime: 'image/png', data: COVER }, toFile: true })
+    const writer             = await loadWorker('db-writer', { dbPath })
+    const reader             = await loadWorker('db-reader', { dbPath })
+    const { artId, problem } = await writer.call<ArtworkOutcome>('set-artwork', { trackIds: [ track ], picture: { mime: 'image/png', data: COVER }, toFile: true })
+
+    expect(problem).toBeNull()
 
     expect((await parseFile(track)).common.picture).toHaveLength(1)
     expect(await readLibrary()).toMatchObject([{ artId }])
 
-    await writer.call('set-artwork', { trackId: track, picture: null, toFile: true })
+    vi.useFakeTimers({ toFake: [ 'setTimeout', 'clearTimeout' ]})
+    await writer.call('set-artwork', { trackIds: [ track ], picture: null, toFile: true })
+    // The page may still be showing it.
+    expect(await reader.call('artwork', artId)).not.toBeNull()
+    vi.runAllTimers()
+    vi.useRealTimers()
     expect(await reader.call('artwork', artId)).toBeNull()
     expect((await parseFile(track)).common.picture).toBeUndefined()
   })

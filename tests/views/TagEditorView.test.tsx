@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useUI } from '../../src/app/contexts'
 import type { Track } from '../../src/app/contexts'
@@ -61,7 +61,7 @@ describe('editing one track', () => {
     type('Artist', 'X')
     await save()
 
-    expect(data.updateTrack).toHaveBeenCalledExactlyOnceWith(ONE.id, { title: 'New' }, false)
+    expect(data.updateTracks).toHaveBeenCalledExactlyOnceWith([ ONE.id ], { title: 'New' }, false)
     expect(ui.overlay).toBeNull()
   })
 
@@ -69,16 +69,16 @@ describe('editing one track', () => {
     const data = await openEditor([ ONE ])
     type('Lyrics', '')
     await save()
-    expect(data.updateTrack).toHaveBeenCalledWith(ONE.id, { lyrics: undefined }, false)
+    expect(data.updateTracks).toHaveBeenCalledWith([ ONE.id ], { lyrics: undefined }, false)
   })
 
   it('goes into the file when the setting says so, and stays open when that fails', async () => {
     const data = await openEditor([ ONE ], { writeTagsToFiles: true })
-    vi.mocked(data.updateTrack).mockRejectedValueOnce(new Error('read-only'))
+    vi.mocked(data.updateTracks).mockRejectedValueOnce(new Error('read-only'))
     type('Title', 'New')
     await save()
 
-    expect(data.updateTrack).toHaveBeenCalledWith(ONE.id, { title: 'New' }, true)
+    expect(data.updateTracks).toHaveBeenCalledWith([ ONE.id ], { title: 'New' }, true)
     expect(ui.overlay).toBe('tag-editor')
     expect(noticeStore.getSnapshot().at(-1)).toMatchObject({ tone: 'error', message: expect.stringContaining('read-only') })
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled()
@@ -103,9 +103,6 @@ describe('editing several at once', () => {
     type('Album', 'Other')
     await save()
 
-    await waitFor(() =>
-      expect(data.updateTrack).toHaveBeenCalledTimes(2))
-    for (const { id } of [ ONE, TWO ])
-      expect(data.updateTrack).toHaveBeenCalledWith(id, { album: 'Other' }, false)
+    expect(data.updateTracks).toHaveBeenCalledExactlyOnceWith([ ONE.id, TWO.id ], { album: 'Other' }, false)
   })
 })

@@ -7,10 +7,12 @@
  */
 import { workerData } from 'node:worker_threads'
 import { stat } from 'node:fs/promises'
+import type { ArtworkOutcome } from '../app/services/types'
 import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
-import { lazyLibrary } from './database'
+import { lazyLibrary, transaction } from './database'
 import { messageOf, serve } from './rpc'
+import type { Emit } from './rpc'
 import { writePicture, writeTags } from './tag-writer'
 import { dtoColumns, dtoToParams, MTIME_COLUMN, rootScopeClause, updateSql } from './track-schema'
 import type { WaveformRecord } from './track-schema'
@@ -18,23 +20,29 @@ import type { WaveformRecord } from './track-schema'
 
 const library = lazyLibrary((workerData as { dbPath: string }).dbPath)
 
+/** Longer than the page takes to hear that a cover has been replaced. */
+const PRUNE_AFTER_MS = 5000
+
+let pruning: NodeJS.Timeout | undefined
+
 /** Columns a renderer write may never touch. */
 const IMMUTABLE_COLUMNS: readonly string[] = [ 'path', 'added_at' ]
 
-interface TrackUpdate {
-  readonly trackId: string
+interface Edit {
+  readonly trackIds: readonly string[]
 
-  /** Only the fields being changed; see `dtoColumns` for what absence means. */
-  readonly patch: Readonly<Record<string, unknown>>
-
-  /** Write the edit into the audio file as well. */
+  /** Write it into the audio files as well. */
   readonly toFile: boolean
 }
 
-interface ArtworkUpdate {
-  readonly trackId: string
+interface TagEdit extends Edit {
+
+  /** Only the fields being changed; see `dtoColumns` for what absence means. */
+  readonly patch: Readonly<Record<string, unknown>>
+}
+
+interface ArtworkEdit extends Edit {
   readonly picture: Picture | null
-  readonly toFile:  boolean
 }
 
 interface RootRemoval {
@@ -49,51 +57,95 @@ interface WaveformWrite extends WaveformRecord {
 }
 
 /**
- * Carry an edit that is already in the library over to the file.
- *
- * The file's new modification time is recorded with it, or the next scan would
- * take our own write for someone else's and read every tag back again.
+ * Drop the covers nothing uses any more — in a moment, as until it hears of the
+ * change the page goes on showing them. If the app is closed before that, the next
+ * time will do.
  */
-async function alsoInFile (trackId: string, write: () => Promise<void>): Promise<void> {
-  try {
-    await write()
-  }
-  catch (error) {
-    throw new Error(`saved to the library, but the file itself could not be written: ${messageOf(error)}`)
-  }
-
-  library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
-    .run(Math.round((await stat(trackId)).mtimeMs), trackId)
+function pruneSoon (): void {
+  clearTimeout(pruning)
+  pruning = setTimeout(() =>
+    createArtworkStore(library()).prune(), PRUNE_AFTER_MS)
+  pruning.unref()
 }
 
-async function updateTrack ({ trackId, patch, toFile }: TrackUpdate): Promise<void> {
-  const dto     = { ...patch, id: trackId }
-  const columns = dtoColumns(dto).filter(column =>
+/**
+ * Carry an edit that is already in the library over to the files.
+ *
+ * Each file's new modification time is recorded with it, or the next scan would
+ * take our own write for someone else's and read every tag back again. One that
+ * cannot be written does not keep the others from it.
+ *
+ * @returns What went wrong, phrased for whoever asked, or `null`.
+ */
+async function writeFiles (
+  trackIds: readonly string[],
+  write: (trackId: string) => Promise<void>,
+  emit: Emit
+): Promise<string | null> {
+  const recordTime         = library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
+  const failures: string[] = []
+
+  for (const trackId of trackIds) {
+    try {
+      await write(trackId)
+      recordTime.run(Math.round((await stat(trackId)).mtimeMs), trackId)
+    }
+    catch (error) {
+      failures.push(messageOf(error))
+    }
+    // A sign of life: quitting waits for as long as there are any.
+    emit('written')
+  }
+
+  const which = trackIds.length === 1 ? 'the file itself' : `${failures.length} of ${trackIds.length} files`
+  return failures.length === 0 ? null : `saved to the library, but ${which} could not be written: ${failures[0]}`
+}
+
+async function updateTracks ({ trackIds, patch, toFile }: TagEdit, emit: Emit): Promise<void> {
+  const columns = dtoColumns({ ...patch, id: '' }).filter(column =>
     !IMMUTABLE_COLUMNS.includes(column))
 
   // `id` alone means the patch named nothing storable.
-  if (columns.length > 1)
-    library().prepare(updateSql(columns))
-      .run(dtoToParams(dto, columns))
+  if (columns.length > 1) {
+    const update = library().prepare(updateSql(columns))
+    transaction(library(), () => {
+      for (const id of trackIds)
+        update.run(dtoToParams({ ...patch, id }, columns))
+    })
+  }
 
-  if (toFile)
-    await alsoInFile(trackId, () =>
-      writeTags(trackId, patch))
+  const problem = toFile
+    ? await writeFiles(trackIds, async trackId =>
+      await writeTags(trackId, patch), emit)
+    : null
+  if (problem)
+    throw new Error(problem)
 }
 
-/** Replace or clear one track's cover; returns the id the renderer loads by. */
-async function setArtwork ({ trackId, picture, toFile }: ArtworkUpdate): Promise<string | null> {
-  const store = createArtworkStore(library())
-  const artId = picture ? store.put(picture) : null
+/**
+ * Replace or clear the cover of some tracks.
+ *
+ * Trouble with the files comes back beside the result rather than instead of it:
+ * the covers in the library have changed, and the page has to know to what.
+ */
+async function setArtwork ({ trackIds, picture, toFile }: ArtworkEdit, emit: Emit): Promise<ArtworkOutcome> {
+  const artId = transaction(library(), () => {
+    const store  = createArtworkStore(library())
+    const update = library().prepare('UPDATE tracks SET art_id = ? WHERE id = ?')
+    const id     = picture ? store.put(picture) : null
 
-  library().prepare('UPDATE tracks SET art_id = ? WHERE id = ?')
-    .run(artId, trackId)
-  store.prune()
+    for (const trackId of trackIds)
+      update.run(id, trackId)
+    return id
+  })
 
-  if (toFile)
-    await alsoInFile(trackId, () =>
-      writePicture(trackId, picture))
-  return artId
+  pruneSoon()
+
+  return { artId,
+    problem: toFile
+      ? await writeFiles(trackIds, async trackId =>
+        await writePicture(trackId, picture), emit)
+      : null }
 }
 
 /**
@@ -108,7 +160,7 @@ function forgetRoots ({ roots, remaining }: RootRemoval): number {
   const spared      = rootScopeClause(remaining)
   const { changes } = library().prepare(`DELETE FROM tracks WHERE (${doomed.sql}) AND NOT (${spared.sql})`)
     .run(...doomed.params, ...spared.params)
-  createArtworkStore(library()).prune()
+  pruneSoon()
 
   return Number(changes)
 }
@@ -121,7 +173,7 @@ function forgetRoots ({ roots, remaining }: RootRemoval): number {
 function forgetTracks (trackIds: readonly string[]): number {
   const { changes } = library().prepare('DELETE FROM tracks WHERE id IN (SELECT value FROM json_each(?))')
     .run(JSON.stringify(trackIds))
-  createArtworkStore(library()).prune()
+  pruneSoon()
 
   return Number(changes)
 }
@@ -135,7 +187,7 @@ async function saveWaveform ({ trackId, bars, gain }: WaveformWrite): Promise<vo
 }
 
 serve({
-  'update-track':  updateTrack,
+  'update-tracks': updateTracks,
   'set-artwork':   setArtwork,
   'forget-roots':  forgetRoots,
   'forget-tracks': forgetTracks,

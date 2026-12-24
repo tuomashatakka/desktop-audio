@@ -12,6 +12,9 @@ import type { WorkerReply, WorkerRequest } from '../workers/rpc'
 import { log } from './log'
 
 
+/** Far longer than one file takes to write, on any disk that still works. */
+const LONGEST_SILENCE_MS = 10_000
+
 /** Worker entry points, built as `<name>.cjs` beside the main bundle. */
 export type WorkerName = 'scanner-worker' | 'db-reader' | 'db-writer' | 'analysis-worker'
 
@@ -32,8 +35,9 @@ export interface WorkerClient {
   readonly terminate: () => Promise<void>
 
   /**
-   * Stop, once everything asked for so far is done. `last` is one more thing to
-   * ask of a worker that is running, such as to hurry up.
+   * Stop, once everything asked for so far is done — or nothing has been heard for
+   * so long that something must be stuck. `last` is one more thing to ask of a
+   * worker that is running, such as to hurry up.
    */
   readonly finish: (last?: string) => Promise<void>
 }
@@ -54,6 +58,7 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
   let worker: Worker | null = null
   let nextId                = 0
   let onIdle: () => void    = () => {}
+  let onSign: () => void    = () => {}
 
   const settleAll = (error: Error) => {
     worker        = null
@@ -66,6 +71,7 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
   }
 
   const receive = (reply: WorkerReply) => {
+    onSign()
     if (reply.type === 'push') {
       onPush?.(reply.event)
       return
@@ -123,10 +129,18 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
         call(last).catch(() => {
           // It is about to be stopped either way.
         })
+
+      let silence: ReturnType<typeof setTimeout> | undefined
       if (pending.size > 0)
         await new Promise<void>(resolve => {
           onIdle = resolve
+          onSign = () => {
+            clearTimeout(silence)
+            silence = setTimeout(resolve, LONGEST_SILENCE_MS)
+          }
+          onSign()
         })
+      clearTimeout(silence)
       await terminate()
     },
   }

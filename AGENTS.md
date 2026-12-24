@@ -82,7 +82,12 @@ each does something the others must not wait for:
 | `analysis-worker` | the optional external analyzer, and stored results |
 
 Quitting closes the windows at once and then waits, unseen, for `db-writer` to finish
-(`src/main/quit.ts`): an edit saved a moment before must not be lost.
+(`src/main/quit.ts`): an edit saved a moment before must not be lost. It waits for as long
+as the worker is heard from, so a handler that takes long has to `emit` on its way.
+
+One edit is one request, however many tracks it is of: `updateTracks` and `setArtwork`
+take ids. A message per track froze the page for a large selection, and sent a cover
+across as many times as there were tracks to put it on.
 
 Bytes never cross the bridge. Audio and covers are `media://track/<path>` and
 `media://artwork/<hash>` (`src/main/media-protocol.ts`), so `<audio>` and `<img>`

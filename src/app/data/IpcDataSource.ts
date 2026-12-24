@@ -6,7 +6,7 @@
  * without asking the main process anything.
  */
 import type { ElectronAPI } from '../../global'
-import type { TrackAnalysis, TrackPatch } from '../services/types'
+import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
 import { noop } from '../utils/noop'
 import type { DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform } from './DataSource'
@@ -59,12 +59,12 @@ export class IpcDataSource implements DataSource {
     return await this.ipc.readTrack(trackId)
   }
 
-  async updateTrack (trackId: string, patch: TrackPatch, toFile = false): Promise<void> {
-    await this.ipc.updateTrack(trackId, patch, toFile)
+  async updateTracks (trackIds: readonly string[], patch: TrackPatch, toFile = false): Promise<void> {
+    await this.ipc.updateTracks(trackIds, patch, toFile)
   }
 
-  async setArtwork (trackId: string, image: Blob | null, toFile = false): Promise<string | null> {
-    return await this.ipc.setArtwork(trackId, image && {
+  async setArtwork (trackIds: readonly string[], image: Blob | null, toFile = false): Promise<ArtworkOutcome> {
+    return await this.ipc.setArtwork(trackIds, image && {
       mime: image.type,
       data: new Uint8Array(await image.arrayBuffer()),
     }, toFile)

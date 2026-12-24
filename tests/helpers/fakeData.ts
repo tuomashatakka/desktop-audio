@@ -28,8 +28,8 @@ export function fakeData (overrides: Partial<DataSource> = {}): FakeDataSource {
     artworkUrl: vi.fn((artId: string) =>
       `art://${artId}`),
     readTrack:    vi.fn(async () => null),
-    updateTrack:  vi.fn(async () => {}),
-    setArtwork:   vi.fn(async () => null),
+    updateTracks: vi.fn(async () => {}),
+    setArtwork:   vi.fn(async () => ({ artId: null, problem: null })),
     readWaveform: vi.fn(async () => null),
     saveWaveform: vi.fn(async () => {}),
     analyzeTrack: vi.fn(async () => null),

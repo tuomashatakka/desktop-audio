@@ -27,10 +27,10 @@ const api: ElectronAPI = {
 
   readTrack: trackId =>
     ipcRenderer.invoke('library:track', trackId),
-  updateTrack: (trackId, patch, toFile) =>
-    ipcRenderer.invoke('library:update-track', trackId, patch, toFile),
-  setArtwork: (trackId, picture, toFile) =>
-    ipcRenderer.invoke('library:set-artwork', trackId, picture, toFile),
+  updateTracks: (trackIds, patch, toFile) =>
+    ipcRenderer.invoke('library:update-tracks', trackIds, patch, toFile),
+  setArtwork: (trackIds, picture, toFile) =>
+    ipcRenderer.invoke('library:set-artwork', trackIds, picture, toFile),
   forgetRoots: (roots, remaining) =>
     ipcRenderer.invoke('library:forget-roots', roots, remaining),
   forgetTracks: trackIds =>

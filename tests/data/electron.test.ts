@@ -67,12 +67,12 @@ describe('IpcDataSource', () => {
   it('leaves the file alone unless asked otherwise', async () => {
     const { ipc } = fakeBridge()
     const source  = new IpcDataSource(ipc)
-    await source.updateTrack('a', { title: 'New' })
-    await source.updateTrack('a', { title: 'New' }, true)
+    await source.updateTracks([ 'a' ], { title: 'New' })
+    await source.updateTracks([ 'a' ], { title: 'New' }, true)
 
-    expect(vi.mocked(ipc.updateTrack).mock.calls).toEqual([
-      [ 'a', { title: 'New' }, false ],
-      [ 'a', { title: 'New' }, true ],
+    expect(vi.mocked(ipc.updateTracks).mock.calls).toEqual([
+      [[ 'a' ], { title: 'New' }, false ],
+      [[ 'a' ], { title: 'New' }, true ],
     ])
   })
 
@@ -82,12 +82,12 @@ describe('IpcDataSource', () => {
     const image       = new Blob([], { type: 'image/png' })
     image.arrayBuffer = async () =>
       Uint8Array.from([ 1, 2 ]).buffer
-    await source.setArtwork('a', image)
-    await source.setArtwork('a', null)
+    await source.setArtwork([ 'a', 'b' ], image)
+    await source.setArtwork([ 'a' ], null)
 
     expect(vi.mocked(ipc.setArtwork).mock.calls).toEqual([
-      [ 'a', { mime: 'image/png', data: Uint8Array.from([ 1, 2 ]) }, false ],
-      [ 'a', null, false ],
+      [[ 'a', 'b' ], { mime: 'image/png', data: Uint8Array.from([ 1, 2 ]) }, false ],
+      [[ 'a' ], null, false ],
     ])
   })
 

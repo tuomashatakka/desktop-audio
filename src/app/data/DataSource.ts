@@ -8,7 +8,7 @@
  * concerns (window controls, revealing a file) live separately on
  * {@link HostBridge}.
  */
-import type { TrackAnalysis, TrackDTO, TrackPatch } from '../services/types'
+import type { ArtworkOutcome, TrackAnalysis, TrackDTO, TrackPatch } from '../services/types'
 import type { Subscription } from '../utils/events'
 
 
@@ -102,13 +102,14 @@ export interface DataSource {
   readonly readTrack: (trackId: string) => Promise<TrackDTO | null>
 
   /**
-   * Store an edit. `toFile` asks for it in the audio file too, which a source
-   * with no way to write files is free to ignore.
+   * Store an edit of some tracks. `toFile` asks for it in the audio files too,
+   * which a source with no way to write files is free to ignore; if one cannot be
+   * written this rejects, with the edit stored all the same.
    */
-  readonly updateTrack: (trackId: string, patch: TrackPatch, toFile?: boolean) => Promise<void>
+  readonly updateTracks: (trackIds: readonly string[], patch: TrackPatch, toFile?: boolean) => Promise<void>
 
-  /** Replace or clear a cover; resolves to the `artId` it is now named by. */
-  readonly setArtwork: (trackId: string, image: Blob | null, toFile?: boolean) => Promise<string | null>
+  /** Replace or clear the cover of some tracks. */
+  readonly setArtwork: (trackIds: readonly string[], image: Blob | null, toFile?: boolean) => Promise<ArtworkOutcome>
 
   /** What was measured of a file, if it has ever been. */
   readonly readWaveform: (trackId: string) => Promise<StoredWaveform | null>

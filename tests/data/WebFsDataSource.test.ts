@@ -209,7 +209,7 @@ describe('WebFsDataSource', () => {
     const { source, scan } = setUp()
     await source.addRoot()
     await scan('Music')
-    await source.updateTrack('Music/a.mp3', { title: 'New', lyrics: undefined })
+    await source.updateTracks([ 'Music/a.mp3' ], { title: 'New', lyrics: undefined })
 
     expect(await source.readTrack('Music/a.mp3')).toMatchObject({ title: 'New', artist: 'Artist', lyrics: undefined })
   })

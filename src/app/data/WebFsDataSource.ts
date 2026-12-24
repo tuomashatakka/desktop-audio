@@ -8,7 +8,7 @@
  * knowing which they are looking at.
  */
 import { forEachConcurrent } from '../../shared/concurrency'
-import type { TrackAnalysis, TrackPatch } from '../services/types'
+import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
 import { isWithinAny } from '../utils/paths'
 import { createTaskClient } from '../workers/task'
@@ -258,16 +258,18 @@ export class WebFsDataSource implements DataSource {
     return (await idbGet<StoredTrack>('tracks', trackId))?.track ?? null
   }
 
-  async updateTrack (trackId: string, patch: TrackPatch): Promise<void> {
-    const stored = await idbGet<StoredTrack>('tracks', trackId)
-    if (stored)
-      await idbSet('tracks', trackId, { ...stored, track: { ...stored.track, ...patch }})
+  async updateTracks (trackIds: readonly string[], patch: TrackPatch): Promise<void> {
+    await Promise.all(trackIds.map(async trackId => {
+      const stored = await idbGet<StoredTrack>('tracks', trackId)
+      if (stored)
+        await idbSet('tracks', trackId, { ...stored, track: { ...stored.track, ...patch }})
+    }))
   }
 
-  async setArtwork (trackId: string, image: Blob | null): Promise<string | null> {
+  async setArtwork (trackIds: readonly string[], image: Blob | null): Promise<ArtworkOutcome> {
     const artId = image && await this.storeArtwork(image)
-    await this.updateTrack(trackId, { artId: artId ?? undefined })
-    return artId
+    await this.updateTracks(trackIds, { artId: artId ?? undefined })
+    return { artId, problem: null }
   }
 
   async readWaveform (trackId: string): Promise<StoredWaveform | null> {

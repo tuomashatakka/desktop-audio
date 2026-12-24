@@ -144,22 +144,31 @@ describe('changes', () => {
 
   it('shows an edit at once and rejects if it could not be stored', async () => {
     const { data, store } = loaded()
-    vi.mocked(data.updateTrack).mockRejectedValueOnce(new Error('read-only'))
+    vi.mocked(data.updateTracks).mockRejectedValueOnce(new Error('read-only'))
 
     const edit = store.updateTracks([ one.id, two.id ], { album: 'Same' }, true)
 
     expect(store.getSnapshot().tracks.map(track =>
       track.album)).toEqual([ 'Same', 'Same' ])
-    expect(data.updateTrack).toHaveBeenCalledWith(two.id, { album: 'Same' }, true)
+    expect(data.updateTracks).toHaveBeenCalledExactlyOnceWith([ one.id, two.id ], { album: 'Same' }, true)
     await expect(edit).rejects.toThrow('read-only')
   })
 
   it('takes the new cover\'s id from the source', async () => {
     const { data, store } = loaded()
-    vi.mocked(data.setArtwork).mockResolvedValueOnce('hash')
+    vi.mocked(data.setArtwork).mockResolvedValueOnce({ artId: 'hash', problem: null })
     await store.setArtwork([ one.id ], new Blob([ 'x' ]))
 
     expect(store.getSnapshot().tracks[0]?.artId).toBe('hash')
+  })
+
+  it('shows a cover the library has taken, even if a file has not', async () => {
+    const { data, store } = loaded()
+    vi.mocked(data.setArtwork).mockResolvedValueOnce({ artId: 'hash', problem: '1 of 2 files' })
+
+    await expect(store.setArtwork([ one.id, two.id ], new Blob([ 'x' ]), true)).rejects.toThrow('1 of 2 files')
+    expect(store.getSnapshot().tracks.map(({ artId }) =>
+      artId)).toEqual([ 'hash', 'hash' ])
   })
 })
 

@@ -140,6 +140,12 @@ export type Track = {readonly [K in keyof TrackFields]: TrackFields[K] }
 
 export type TrackDTO = Track
 
+/** What came of changing a cover: what it is loaded by now, and what files refused it. */
+export interface ArtworkOutcome {
+  readonly artId:   string | null
+  readonly problem: string | null
+}
+
 /**
  * An edit to one track: only the fields being changed.
  *

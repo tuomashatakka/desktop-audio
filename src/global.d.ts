@@ -1,5 +1,5 @@
 import type { DataEvent } from './app/data/DataSource'
-import type { TrackAnalysis, TrackDTO, TrackPatch } from './app/services/types'
+import type { ArtworkOutcome, TrackAnalysis, TrackDTO, TrackPatch } from './app/services/types'
 import type { WaveformRecord } from './workers/track-schema'
 
 
@@ -19,10 +19,10 @@ interface ElectronAPI {
   readonly readTrack: (trackId: string) => Promise<TrackDTO | null>
 
   /** `toFile` writes the edit into the audio file as well as the library. */
-  readonly updateTrack: (trackId: string, patch: TrackPatch, toFile: boolean) => Promise<void>
+  readonly updateTracks: (trackIds: readonly string[], patch: TrackPatch, toFile: boolean) => Promise<void>
 
   /** Replace or clear one cover; resolves to the id it is now loaded by. */
-  readonly setArtwork:   (trackId: string, picture: PictureBytes | null, toFile: boolean) => Promise<string | null>
+  readonly setArtwork:   (trackIds: readonly string[], picture: PictureBytes | null, toFile: boolean) => Promise<ArtworkOutcome>
   readonly forgetRoots:  (roots: readonly string[], remaining: readonly string[]) => Promise<void>
   readonly forgetTracks: (trackIds: readonly string[]) => Promise<void>
   readonly readWaveform: (trackId: string) => Promise<WaveformRecord | null>

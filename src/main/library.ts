@@ -9,7 +9,7 @@ import { access, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { app, ipcMain } from 'electron'
 import type { WebContents } from 'electron'
-import type { TrackAnalysis } from '../app/services/types'
+import type { ArtworkOutcome, TrackAnalysis } from '../app/services/types'
 import type { WaveformRecord } from '../workers/track-schema'
 import type { Artwork } from './media-protocol'
 import { createWorkerClient } from './worker-client'
@@ -127,10 +127,10 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     reader.call('waveform', trackId))
   ipcMain.handle('library:save-waveform', (_event, trackId: string, waveform: WaveformRecord) =>
     writer.call('save-waveform', { trackId, ...waveform }))
-  ipcMain.handle('library:update-track', (_event, trackId: string, patch: Record<string, unknown>, toFile: boolean) =>
-    writer.call('update-track', { trackId, patch, toFile }))
-  ipcMain.handle('library:set-artwork', (_event, trackId: string, picture: Artwork | null, toFile: boolean) =>
-    writer.call<string | null>('set-artwork', { trackId, picture, toFile }))
+  ipcMain.handle('library:update-tracks', (_event, trackIds: readonly string[], patch: Record<string, unknown>, toFile: boolean) =>
+    writer.call('update-tracks', { trackIds, patch, toFile }))
+  ipcMain.handle('library:set-artwork', (_event, trackIds: readonly string[], picture: Artwork | null, toFile: boolean) =>
+    writer.call<ArtworkOutcome>('set-artwork', { trackIds, picture, toFile }))
   ipcMain.handle('library:forget-roots', (_event, roots: readonly string[], remaining: readonly string[]) =>
     writer.call('forget-roots', { roots, remaining }))
   ipcMain.handle('library:forget-tracks', (_event, trackIds: readonly string[]) =>

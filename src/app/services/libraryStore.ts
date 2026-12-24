@@ -82,34 +82,17 @@ export class LibraryStore {
 
   /** Edit tracks: on screen at once, on disk when the write lands. */
   readonly updateTracks = async (trackIds: readonly string[], patch: TrackPatch, toFile = false): Promise<void> => {
-    const updated = new Map<string, Track>()
-
-    for (const id of trackIds) {
-      const track = this.tracks.get(id)
-      if (track)
-        updated.set(id, { ...track, ...patch })
-    }
-
-    this.merge([ ...updated.values() ])
-    this.publisher.flush()
-
-    await Promise.all(trackIds.map(id =>
-      this.data.updateTrack(id, patch, toFile)))
+    this.change(trackIds, patch)
+    await this.data.updateTracks(trackIds, patch, toFile)
   }
 
-  /** Replace or clear the cover of several tracks at once. */
+  /** Replace or clear the cover of tracks: on screen as soon as the library has it. */
   readonly setArtwork = async (trackIds: readonly string[], image: Blob | null, toFile = false): Promise<void> => {
-    const updated = new Map<string, Track>()
+    const { artId, problem } = await this.data.setArtwork(trackIds, image, toFile)
 
-    for (const id of trackIds) {
-      const artId = await this.data.setArtwork(id, image, toFile)
-      const track = this.tracks.get(id)
-      if (track)
-        updated.set(id, { ...track, artId: artId ?? undefined })
-    }
-
-    this.merge([ ...updated.values() ])
-    this.publisher.flush()
+    this.change(trackIds, { artId: artId ?? undefined })
+    if (problem)
+      throw new Error(problem)
   }
 
   readonly toggleFolder = (path: string): void =>
@@ -133,6 +116,15 @@ export class LibraryStore {
     this.snapshot = { ...this.snapshot, ...change }
     for (const listener of this.listeners)
       listener()
+  }
+
+  /** Apply `patch` to the tracks there are, and show it at once. */
+  private change (trackIds: readonly string[], patch: TrackPatch): void {
+    this.merge(trackIds.flatMap(id => {
+      const track = this.tracks.get(id)
+      return track ? [{ ...track, ...patch }] : []
+    }))
+    this.publisher.flush()
   }
 
   private publishTracks (change: Partial<LibrarySnapshot> = {}): void {
