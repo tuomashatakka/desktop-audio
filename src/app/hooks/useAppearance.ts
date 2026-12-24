@@ -20,7 +20,7 @@
 import { useLayoutEffect } from 'react'
 import { UI_FONT_STACKS, MONO_FONT_STACKS } from '../services/settings'
 import type { Theme, UiFont, MonoFont, AccentSource, UiDensity, CornerStyle } from '../services/settings'
-import { parseColor, contrastLift, toCss } from '../utils/color'
+import { contrastLift, isLight, parseColor, toCss } from '../utils/color'
 import type { Rgb } from '../utils/color'
 import type { ArtPalette } from '../utils/palette'
 
@@ -101,11 +101,7 @@ function resolveAccent (
   accentSource: AccentSource,
   artPalette: ArtPalette | null,
 ): string {
-  if (accentSource !== 'artwork' || !artPalette)
-    return accent
-
-  const vibrant = parseColor(artPalette.vibrant)
-  if (!vibrant)
+  if (accentSource !== 'artwork' || !artPalette?.accent)
     return accent
 
   // Read the background rather than assuming it: a custom theme, or a future
@@ -115,7 +111,9 @@ function resolveAccent (
   const background = parseColor(computed) ??
     (theme === 'light' ? FALLBACK_BG_LIGHT : FALLBACK_BG_DARK)
 
-  return toCss(contrastLift(vibrant, background))
+  const { onDark, onLight } = artPalette.accent
+  const fitting             = parseColor(isLight(background) ? onLight : onDark)
+  return fitting ? toCss(contrastLift(fitting, background)) : accent
 }
 
 function applyAccent (root: HTMLElement, theme: Theme, accent: string): void {

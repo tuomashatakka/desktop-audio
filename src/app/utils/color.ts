@@ -43,7 +43,7 @@ const CHANNEL_MAX = 255
 export type Rgb = readonly [number, number, number]
 
 /**
- * Parses `#rgb`, `#rrggbb`, `rgb(r g b)` and `rgb(r, g, b)`.
+ * Parses `#rgb`, `#rrggbb`, `rgb(r g b)` and `hsl(h, s%, l%)`, with commas or without.
  * Returns `null` for anything else — notably `color-mix()`, which a computed
  * custom property can legitimately still contain. Callers treat that as
  * "unknown" rather than guessing.
@@ -68,18 +68,22 @@ export function parseColor (value: string): Rgb | null {
     return Number.isNaN(r + g + b) ? null : [ r, g, b ]
   }
 
-  const match = (/^rgba?\(([^)]+)\)$/i).exec(input)
-  if (!match)
+  const [ , space = '', values = '' ] = (/^(rgb|hsl)a?\(([^)]+)\)$/i).exec(input) ?? []
+  const [ a, b, c ]                   = values.split(/[\s,/]+/).filter(Boolean)
+    .map(Number.parseFloat)
+
+  if (a === undefined || b === undefined || c === undefined || Number.isNaN(a + b + c))
     return null
+  return space.toLowerCase() === 'hsl' ? fromHsl(a, b / 100, c / 100) : [ a, b, c ]
+}
 
-  const parts = match[1].split(/[\s,/]+/).filter(Boolean)
-    .slice(0, 3)
-    .map(Number)
-
-  return parts.length === 3 && parts.every(n =>
-    !Number.isNaN(n))
-    ? [ parts[0], parts[1], parts[2] ]
-    : null
+function fromHsl (hue: number, saturation: number, lightness: number): Rgb {
+  const reach   = saturation * Math.min(lightness, 1 - lightness)
+  const channel = (offset: number) => {
+    const k = (offset + hue / 30) % 12
+    return CHANNEL_MAX * (lightness - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1)))
+  }
+  return [ channel(0), channel(8), channel(4) ]
 }
 
 /** Serialises back to the space-separated `rgb()` form the stylesheet uses. */
@@ -97,6 +101,10 @@ function toLinear (channel: number): number {
 export function relativeLuminance ([ r, g, b ]: Rgb): number {
   return LUMA_R * toLinear(r) + LUMA_G * toLinear(g) + LUMA_B * toLinear(b)
 }
+
+/** Whether something on it had better be dark. */
+export const isLight = (background: Rgb): boolean =>
+  relativeLuminance(background) > LIGHT_BG_LUMINANCE
 
 /** WCAG contrast ratio between two colours, 1–21. Order-independent. */
 export function contrastRatio (a: Rgb, b: Rgb): number {
@@ -137,7 +145,7 @@ export function contrastLift (
   // Push away from the background, not toward a fixed pole: a mid-grey accent
   // on a mid-grey page has to pick a direction, and the one with more headroom
   // is the one that can actually get there.
-  const extreme: Rgb = relativeLuminance(background) > LIGHT_BG_LUMINANCE
+  const extreme: Rgb = isLight(background)
     ? [ 0, 0, 0 ]
     : [ CHANNEL_MAX, CHANNEL_MAX, CHANNEL_MAX ]
 

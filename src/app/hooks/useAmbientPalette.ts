@@ -11,9 +11,8 @@
  * blurred-art layer is re-triggered by flipping `data-art-tick` between two
  * values that name two identical keyframes. Still no timers.
  *
- * Note this deliberately does *not* use `track.coverColor` as the primary
- * source — that's a hash of the title, not anything to do with the artwork.
- * It's only the fallback for tracks with no embedded art.
+ * What is good enough to be written here was decided in `utils/palette`: no colour is ever
+ * taken from a cover as it is.
  */
 import { useEffect } from 'react'
 import { useNowPlaying } from '../contexts'

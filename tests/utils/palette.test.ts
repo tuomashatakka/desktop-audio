@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { parseColor } from '../../src/app/utils/color'
+import { contrastRatio, parseColor } from '../../src/app/utils/color'
+import type { Rgb } from '../../src/app/utils/color'
+import { hueBetween, toOklch, toRgb } from '../../src/app/utils/oklch'
 import { flatPalette, paletteOf } from '../../src/app/utils/palette'
 import type { ArtPalette } from '../../src/app/utils/palette'
 
+
+const DARK_PAGE: Rgb = [ 11, 11, 16 ]
+
+const LIGHT_PAGE: Rgb = [ 240, 240, 240 ]
 
 type Pixel = readonly [ r: number, g: number, b: number, a?: number ]
 
@@ -13,33 +19,107 @@ const cover = (at: (index: number) => Pixel) =>
     return [ r, g, b, a ]
   }).flat())
 
-const rolesOf = ({ vibrant, muted, dark, light }: ArtPalette) =>
+/** One of every hue there is, at whatever lightness and strength a cover may have it. */
+const everyCover = () =>
+  Array.from({ length: 72 }, (_, i) => i * 5).flatMap(h =>
+    [[ 0.25, 0.05 ], [ 0.45, 0.09 ], [ 0.6, 0.2 ], [ 0.9, 0.05 ]].map(([ l = 0, c = 0 ]) => {
+      const [ r, g, b ] = toRgb({ l, c, h })
+      return { h,
+        palette: paletteOf(cover(() =>
+          [ r, g, b ])) }
+    }))
+
+const washOf = ({ vibrant, muted, dark, light }: ArtPalette) =>
   [ vibrant, muted, dark, light ]
 
-describe('paletteOf', () => {
-  it('leads with the colour the sleeve reads as, not with its shadows', () => {
-    const palette = paletteOf(cover(i =>
-      i < 300 ? [ 220, 40, 30 ] : [ 8, 8, 10 ]))
+const read = (css: string | undefined) =>
+  toOklch(parseColor(css ?? '') ?? [ 0, 0, 0 ])
 
-    expect(parseColor(palette?.vibrant ?? '')).toEqual([ 220, 40, 30 ])
-    expect(palette?.dark).not.toBe(palette?.vibrant)
+describe('oklch', () => {
+  it('goes there and back', () => {
+    for (const rgb of [[ 236, 58, 76 ], [ 0, 229, 209 ], [ 11, 11, 16 ], [ 255, 255, 255 ]] as const)
+      for (const [ i, channel ] of toRgb(toOklch(rgb)).entries())
+        expect(channel).toBeCloseTo(rgb[i]!, 0)
   })
 
+  it('gives up strength, not hue, for what a screen cannot show', () => {
+    const shown = toOklch(toRgb({ l: 0.7, c: 0.4, h: 145 }))
+    expect(shown.c).toBeLessThan(0.3)
+    expect(Math.abs(hueBetween(shown.h, 145))).toBeLessThan(2)
+  })
+})
+
+describe('the accent', () => {
+  it('can be seen, and is neither mud nor neon, whatever the cover', () => {
+    for (const { h, palette } of everyCover()) {
+      const { onDark, onLight } = palette?.accent ?? { onDark: '', onLight: '' }
+      expect(contrastRatio(parseColor(onDark)!, DARK_PAGE), `${h} on dark`).toBeGreaterThan(4.5)
+      expect(contrastRatio(parseColor(onLight)!, LIGHT_PAGE), `${h} on light`).toBeGreaterThan(3)
+
+      // As much colour as reads as one, and no more than is comfortable.
+      expect(read(onDark).c, `${h}`).toBeGreaterThan(0.06)
+      expect(read(onDark).c, `${h}`).toBeLessThan(0.215)
+
+      // A dark yellow is olive.
+      const olive = Math.abs(hueBetween(105, read(onLight).h)) < 25
+      expect(olive, `${h} on light is olive`).toBe(false)
+    }
+  })
+
+  it('is of the hue of the cover', () => {
+    for (const { h, palette } of everyCover())
+      expect(Math.abs(hueBetween(h, read(palette?.accent?.onDark).h)), `${h}`).toBeLessThan(8)
+  })
+
+  it('is the one thing on a black sleeve that is not', () => {
+    const { h } = read(paletteOf(cover(i =>
+      i < 12 ? [ 214, 42, 48 ] : [ 10, 10, 12 ]))?.accent?.onDark)
+    expect(Math.abs(hueBetween(25, h))).toBeLessThan(12)
+  })
+
+  it('is what stands out from the rest, if something does', () => {
+    const { h } = read(paletteOf(cover(i =>
+      i < 60 ? [ 255, 0, 200 ] : [ 40, 70, 60 ]))?.accent?.onDark)
+    expect(Math.abs(hueBetween(340, h))).toBeLessThan(20)
+  })
+
+  it('is left to the page when there is no colour on the cover, or no cover', () => {
+    expect(paletteOf(cover(i =>
+      [ i % 256, i % 256, i % 256 ]))?.accent).toBeNull()
+    expect(flatPalette('hsl(300, 65%, 38%)')?.accent).toBeNull()
+  })
+})
+
+describe('the wash', () => {
+  it('is dark, quiet, and of hues that go together, none of them mud', () => {
+    for (const { h, palette } of everyCover()) {
+      const wash = washOf(palette!).map(read)
+      for (const colour of wash) {
+        expect(colour.l).toBeLessThan(0.4)
+        expect(colour.c).toBeLessThan(0.09)
+        expect(Math.abs(hueBetween(100, colour.h)), `${h}`).toBeGreaterThan(30)
+      }
+      expect(Math.max(...wash.map(colour =>
+        Math.abs(hueBetween(wash[0]!.h, colour.h))))).toBeLessThan(50)
+    }
+  })
+
+  it('is grey for a grey cover', () => {
+    for (const colour of washOf(paletteOf(cover(() =>
+      [ 128, 128, 128 ]))!))
+      expect(read(colour).c).toBeLessThan(0.01)
+  })
+})
+
+describe('paletteOf', () => {
   it('is nothing when there is nothing to see', () => {
     expect(paletteOf(cover(() =>
       [ 200, 0, 0, 0 ]))).toBeNull()
+    expect(flatPalette('no colour')).toBeNull()
   })
 
   it.each([[ 0, 0 ], [ 255, 1 ]])('says how bright a cover of %d is', (value, lum) => {
     expect(paletteOf(cover(() =>
       [ value, value, value ]))?.lum).toBeCloseTo(lum, 1)
-  })
-
-  it('fills every role with a colour CSS can read, even for a grey cover', () => {
-    const grey = paletteOf(cover(i =>
-      [ i % 256, i % 256, i % 256 ]))
-    for (const role of rolesOf(grey ?? flatPalette('')))
-      expect(parseColor(role)).not.toBeNull()
-    expect(new Set(rolesOf(flatPalette('rgb(1 2 3)'))).size).toBe(1)
   })
 })

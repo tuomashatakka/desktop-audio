@@ -26,6 +26,16 @@ describe('parseColor', () => {
     expect(parseColor('rgb(10 20 30)')).toEqual([ 10, 20, 30 ])
   })
 
+  it.each([
+    [ 'hsl(0, 100%, 50%)', [ 255, 0, 0 ]],
+    [ 'hsl(120 100% 25%)', [ 0, 127.5, 0 ]],
+    [ 'hsl(300, 65%, 38%)', [ 159.9, 33.9, 159.9 ]],
+  ])('parses %s', (css, rgb) => {
+    for (const [ i, channel ] of (parseColor(css) ?? []).entries())
+      expect(channel).toBeCloseTo(rgb[i]!, 0)
+    expect(parseColor(css)).toHaveLength(3)
+  })
+
   it('returns null for color-mix()', () => {
     expect(parseColor('color-mix(in oklab, red, blue)')).toBeNull()
   })

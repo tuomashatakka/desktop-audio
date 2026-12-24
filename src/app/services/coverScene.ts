@@ -23,8 +23,8 @@ const BLUR_PX = 6
 /** Drawn past every edge, or the blur would pull transparency in from outside. */
 const OVERSCAN = BLUR_PX * 3
 
-/** Averaging a whole sleeve greys it; this puts the colour back. */
-const SATURATION = 1.25
+/** Averaging a whole sleeve greys it; this puts some of the colour back. */
+const SATURATION = 1.1
 
 export interface CoverScene {
   readonly palette: ArtPalette | null

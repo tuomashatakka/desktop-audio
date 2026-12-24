@@ -65,6 +65,7 @@ describe('useAppearance', () => {
 
   it('accentSource: artwork with a palette writes something different from the accent argument', () => {
     const palette: ArtPalette = {
+      accent:  { onDark: 'rgb(240 80 80)', onLight: 'rgb(200 50 50)' },
       vibrant: 'rgb(200 50 50)',
       muted:   'rgb(100 50 50)',
       dark:    'rgb(20 10 10)',
@@ -76,8 +77,7 @@ describe('useAppearance', () => {
         <Probe accent='#00e5d1' accentSource='artwork' artPalette={ palette } />
       )
     })
-    // The accent is derived from the palette's vibrant, not the argument
-    expect(root().style.getPropertyValue('--accent')).not.toBe('#00e5d1')
+    expect(root().style.getPropertyValue('--accent')).toBe('rgb(240 80 80)')
   })
 
   it('accentSource: artwork with null artPalette falls back to the argument', () => {

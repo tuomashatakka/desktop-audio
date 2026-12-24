@@ -4,12 +4,17 @@ import type { Track } from '../../src/app/contexts'
 import { useCoverScene } from '../../src/app/hooks/useCoverScene'
 import { readCover } from '../../src/app/services/coverScene'
 import type { CoverScene } from '../../src/app/services/coverScene'
+import { flatPalette } from '../../src/app/utils/palette'
 import { makeTrack } from '../helpers/fixtures'
 import { createWrapper } from '../helpers/renderWithProviders'
 
 
-const WITH_COVER    = makeTrack({ id: 'a', artId: 'cover', coverColor: 'rgb(1 2 3)' })
-const WITHOUT_COVER = makeTrack({ id: 'b', coverColor: 'rgb(4 5 6)' })
+const WITH_COVER    = makeTrack({ id: 'a', artId: 'cover', coverColor: 'hsl(300, 65%, 38%)' })
+const WITHOUT_COVER = makeTrack({ id: 'b', coverColor: 'hsl(200, 65%, 38%)' })
+
+/** What their own colours make of the page. */
+const COVERED = flatPalette(WITH_COVER.coverColor)?.vibrant
+const BARE    = flatPalette(WITHOUT_COVER.coverColor)?.vibrant
 
 vi.mock('../../src/app/services/coverScene', () =>
   ({ readCover: vi.fn() }))
@@ -28,7 +33,7 @@ describe('useCoverScene', () => {
   })
 
   it('tints a track without a cover in its own colour', () => {
-    expect(render(WITHOUT_COVER).result.current).toMatchObject({ palette: { vibrant: 'rgb(4 5 6)' }, backdrop: null })
+    expect(render(WITHOUT_COVER).result.current).toMatchObject({ palette: { vibrant: BARE }, backdrop: null })
   })
 
   it('keeps the last scene up until the next cover has been read, then lets go of it', async () => {
@@ -42,11 +47,11 @@ describe('useCoverScene', () => {
 
     const { result, rerender } = render(WITHOUT_COVER)
     rerender({ current: WITH_COVER })
-    expect(result.current.palette?.vibrant).toBe('rgb(4 5 6)')
+    expect(result.current.palette?.vibrant).toBe(BARE)
 
     await act(async () =>
       finish({ palette: null, backdrop: 'blob:backdrop' }))
-    expect(result.current).toMatchObject({ palette: { vibrant: 'rgb(1 2 3)' }, backdrop: 'blob:backdrop' })
+    expect(result.current).toMatchObject({ palette: { vibrant: COVERED }, backdrop: 'blob:backdrop' })
 
     rerender({ current: WITHOUT_COVER })
     await vi.advanceTimersByTimeAsync(15_000)
@@ -85,6 +90,6 @@ describe('useCoverScene', () => {
 
     const { result } = render(WITH_COVER)
     await act(async () => {})
-    expect(result.current).toMatchObject({ palette: { vibrant: 'rgb(1 2 3)' }, backdrop: null })
+    expect(result.current).toMatchObject({ palette: { vibrant: COVERED }, backdrop: null })
   })
 })
