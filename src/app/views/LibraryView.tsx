@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useUI, useLibrary, useAudio, useSettings, isGridDensity } from '../contexts'
 import type { Playlist, PlaybackList, Track } from '../contexts'
+import { useSearched } from '../hooks/useSearched'
 import { useTrackMenu } from '../hooks/useTrackMenu'
 import { Button, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
@@ -13,6 +14,8 @@ import { bucketKey } from '../utils/grouping'
 import { isWithin } from '../utils/paths'
 import { LibraryToolbar } from './LibraryToolbar'
 
+
+const NONE: readonly Track[] = []
 
 /** Why the list in front of the user is empty, in its own words. */
 function emptyHint (searching: boolean, list: PlaybackList | null, playlist: Playlist | undefined): string {
@@ -35,26 +38,27 @@ function emptyHint (searching: boolean, list: PlaybackList | null, playlist: Pla
  * folder has to open the same set it advertised.
  */
 function useShownList () {
-  const { selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup }                            = useUI()
-  const { filteredTracks, playlists, search, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery } = useLibrary()
-  const { queue, history, removeFromQueue, moveInQueue }                                                   = useAudio()
+  const { selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup }                    = useUI()
+  const { filteredTracks, playlists, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery } = useLibrary()
+  const { queue, history, removeFromQueue, moveInQueue }                                           = useAudio()
 
   const playlist = playlists.find(candidate =>
     candidate.id === selectedPlaylistId)
 
   /** The list that was picked, if that is what is showing. */
-  const own = selectedList ? { queue, history }[selectedList] : playlist?.tracks
+  const own      = selectedList ? { queue, history }[selectedList] : playlist?.tracks
+  const ownFound = useSearched(own ?? NONE, searchQuery)
 
   const tracks = useMemo(() => {
     if (own)
-      return search(own)
+      return ownFound
     if (!selectedFolderPath && !selectedGroup)
       return filteredTracks
 
     return filteredTracks.filter(track =>
       (!selectedFolderPath || isWithin(track.path, selectedFolderPath)) &&
       (!selectedGroup || bucketKey(track, selectedGroup.grouping) === selectedGroup.key))
-  }, [ own, selectedGroup, selectedFolderPath, filteredTracks, search ])
+  }, [ own, ownFound, selectedGroup, selectedFolderPath, filteredTracks ])
 
   /** Moving rows about in a filtered list would move them somewhere unseen. */
   const whole = searchQuery.trim() === ''

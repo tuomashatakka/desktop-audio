@@ -21,9 +21,10 @@ import {
 import type { NewPlaylistOptions, PlaylistChange, PlaylistStore } from '../services/playlists'
 import type { Playlist, PlaylistFolder, PlaylistIcon, Track, TrackPatch } from '../services/types'
 import { generateId } from '../utils/generateId'
+import { useSearched } from '../hooks/useSearched'
 import { noop } from '../utils/noop'
 import { runInSlices } from '../utils/schedule'
-import { indexSteps, searchTracks } from '../utils/search'
+import { indexSteps } from '../utils/search'
 import { useSettings } from './SettingsContext'
 
 
@@ -59,8 +60,7 @@ interface LibraryContextValue extends LibrarySnapshot, PlaylistActions {
   readonly searchQuery:    string
   readonly setSearchQuery: (query: string) => void
 
-  /** Narrow any list to the current search; the library's own is precomputed. */
-  readonly search:         (tracks: readonly Track[]) => readonly Track[]
+  /** The library, narrowed to the current search. */
   readonly filteredTracks: readonly Track[]
 
   readonly toggleFolder: (path: string) => void
@@ -201,12 +201,7 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
       controller.abort()
   }, [ snapshot.tracks ])
 
-  // The field stays urgent while the list it filters catches up behind it.
-  const query  = useDeferredValue(searchQuery)
-  const search = useCallback((tracks: readonly Track[]) =>
-    searchTracks(tracks, query), [ query ])
-  const filteredTracks = useMemo(() =>
-    search(snapshot.tracks), [ snapshot.tracks, search ])
+  const filteredTracks = useSearched(snapshot.tracks, searchQuery)
 
   const value = useMemo<LibraryContextValue>(() =>
     ({
@@ -216,14 +211,13 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
       playlistFolders,
       searchQuery,
       setSearchQuery,
-      search,
       filteredTracks,
       rescan:       store.rescan,
       updateTracks: store.updateTracks,
       setArtwork:   store.setArtwork,
       toggleFolder: store.toggleFolder,
       revealFolder: store.revealFolder,
-    }), [ snapshot, actions, playlists, playlistFolders, searchQuery, search, filteredTracks, store ])
+    }), [ snapshot, actions, playlists, playlistFolders, searchQuery, filteredTracks, store ])
 
   return <LibraryContext.Provider value={ value }>{children}</LibraryContext.Provider>
 }

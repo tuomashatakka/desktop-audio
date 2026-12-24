@@ -112,7 +112,8 @@ stream them, and Chromium decodes images off-thread.
   yields every so often (`Steps` in `utils/schedule`), and the caller decides:
   `runNow` up to `SMALL` items, `runInSlices` beyond. In a component that is `useSteps`
   (`useArranged` for the lists, the tag editor for a selection), with the last result
-  on screen meanwhile. Never write a second, unbroken version. `LibraryStore` publishes at most every 250 ms, in a transition.
+  on screen meanwhile. Never write a second, unbroken version, nor hand a whole group to
+  `sort`: without tags, everything is one group. `LibraryStore` publishes at most every 250 ms, in a transition.
 - **Elsewhere** — decoding, waveforms and analysis run in Web Workers called through
   `createTaskClient`.
 

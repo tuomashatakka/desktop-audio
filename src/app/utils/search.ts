@@ -17,6 +17,11 @@ const haystacks = new WeakMap<Track, string>()
 /** Combining marks, left behind when an accented letter is decomposed. */
 const MARKS = /\p{M}+/gu
 
+interface Search {
+  readonly tracks: readonly Track[]
+  readonly query:  string
+}
+
 function fold (text: string): string {
   return text.normalize('NFD').replace(MARKS, '')
     .toLowerCase()
@@ -46,15 +51,20 @@ export function* indexSteps (tracks: readonly Track[]): Steps<void> {
 }
 
 /** The tracks matching every word of `query`, in the order they were given. */
-export function searchTracks<T extends Track> (tracks: readonly T[], query: string): readonly T[] {
+export function* searchSteps ({ tracks, query }: Search): Steps<readonly Track[]> {
   const words = fold(query).split(/\s+/)
     .filter(Boolean)
+  if (words.length === 0)
+    return tracks
 
-  return words.length === 0
-    ? tracks
-    : tracks.filter(track => {
-      const text = haystackOf(track)
-      return words.every(word =>
-        text.includes(word))
-    })
+  const matches: Track[] = []
+  for (const [ i, track ] of tracks.entries()) {
+    const text = haystackOf(track)
+    if (words.every(word =>
+      text.includes(word)))
+      matches.push(track)
+    if (i % STEP === 0)
+      yield
+  }
+  return matches
 }

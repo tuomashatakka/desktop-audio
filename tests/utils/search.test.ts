@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { searchTracks } from '../../src/app/utils/search'
+import { runNow } from '../../src/app/utils/schedule'
+import { searchSteps } from '../../src/app/utils/search'
+import type { Track } from '../../src/app/services/types'
 import { idsOf, makeTrack } from '../helpers/fixtures'
 
 
@@ -8,12 +10,15 @@ const library = [
   makeTrack({ id: 'homogenic', title: 'Jóga', artist: 'Björk', album: 'Homogenic', year: 1997 }),
 ]
 
-const found = (query: string) =>
-  idsOf(searchTracks(library, query))
+const search = (tracks: readonly Track[], query: string) =>
+  runNow(searchSteps({ tracks, query }))
 
-describe('searchTracks', () => {
+const found = (query: string) =>
+  idsOf(search(library, query))
+
+describe('searchSteps', () => {
   it('returns the very same list when there is nothing to look for', () => {
-    expect(searchTracks(library, '   ')).toBe(library)
+    expect(search(library, '   ')).toBe(library)
   })
 
   it('wants every word, in any order and any field', () => {
@@ -28,7 +33,7 @@ describe('searchTracks', () => {
 
   it('notices an edited track', () => {
     const edited = { ...makeTrack({ id: 'x', title: 'Before' }) }
-    searchTracks([ edited ], 'before')
-    expect(searchTracks([{ ...edited, title: 'After' }], 'after')).toHaveLength(1)
+    search([ edited ], 'before')
+    expect(search([{ ...edited, title: 'After' }], 'after')).toHaveLength(1)
   })
 })
