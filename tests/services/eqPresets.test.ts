@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DSP_RANGES, EQ_BANDS } from '../../src/app/services/dspChain'
+import { DSP_RANGES } from '../../src/app/services/dspChain'
+import { EQ_BANDS } from '../../src/app/services/eqBands'
 import { EQ_PRESETS } from '../../src/app/services/eqPresets'
 
 

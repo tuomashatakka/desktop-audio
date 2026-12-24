@@ -2,10 +2,10 @@
  * The equaliser's magnitude response, in dB.
  *
  * The curve on screen has to be the curve the filters actually produce, not a
- * spline through the band gains: sixteen bands at `Q` 1.4 overlap heavily (see
- * `BAND_Q` in `dspChain`), so two neighbours at +6 dB sum to appreciably more
- * than +6 between them. Interpolating the fader values would draw a line the
- * chain never plays.
+ * spline through the band gains: sixteen bands overlap heavily (see
+ * `BAND_Q`), so what neighbours do adds up. All of them at +12 dB once played
+ * +26. {@link filterGainsFor} works out what to ask of the filters for the sum of
+ * them to be what was drawn, and with that the true curve is a smooth one too.
  *
  * So this evaluates the same biquads Chromium builds. The coefficient formulas
  * are the ones the Web Audio spec names for `peaking`, `lowshelf` and
@@ -16,10 +16,29 @@
  * would give the same answer but only once a graph exists, which would make the
  * panel undrawable before playback and untestable in jsdom.
  */
-import { BAND_Q, EQ_BANDS } from './dspChain'
+import { BAND_Q, EQ_BANDS, centreOf } from './eqBands'
 
 
 const FLAT: Coefficients = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 }
+
+/** What Chromium opens an output at, where nobody says otherwise. */
+const USUAL_RATE = 48_000
+
+/** Below this the top bands are all squeezed under one ceiling, and cannot be told apart. */
+const LEAST_RATE = 40_000
+
+/** Where the curve is to be as high as it was drawn. */
+const DRAWN_AT = EQ_BANDS.map(({ hz, settled = hz }) =>
+  settled)
+
+/**
+ * What a filter does elsewhere is all but in proportion to its gain, in decibels. How much
+ * all but is what this is for; each round leaves a tenth of what the last one was off by.
+ */
+const ROUNDS = 4
+
+/** What a band that is not to do anything is taken to be like, to see what it would do. */
+const PROBE_DB = 0.5
 
 /** Biquad coefficients, already normalised by `a0`. */
 interface Coefficients {
@@ -71,7 +90,7 @@ function coefficientsFor (index: number, gainDb: number, sampleRate: number): Co
   if (!band || gainDb === 0)
     return FLAT
 
-  const w0 = 2 * Math.PI * band.hz / sampleRate
+  const w0 = 2 * Math.PI * centreOf(band, sampleRate) / sampleRate
 
   if (band.type === 'lowshelf')
     return shelf(w0, gainDb, 1)
@@ -113,7 +132,7 @@ function magnitudeDb (c: Coefficients, w: number): number {
 export function eqResponseDb (
   gains: readonly number[],
   hz: readonly number[],
-  sampleRate = 48000
+  sampleRate = USUAL_RATE
 ): Float32Array {
   const out = new Float32Array(hz.length)
 
@@ -129,6 +148,59 @@ export function eqResponseDb (
   }
 
   return out
+}
+
+/**
+ * The gains to give the filters for the curve to go where it was drawn.
+ *
+ * @param drawn One height per {@link EQ_BANDS} band, in dB.
+ */
+export function filterGainsFor (drawn: readonly number[], sampleRate = USUAL_RATE): readonly number[] {
+  if (sampleRate < LEAST_RATE || drawn.every(height =>
+    height === 0))
+    return drawn
+
+  let gains = drawn
+  for (let round = 0; round < ROUNDS; round++) {
+    const reach = gains.map((gain, band) => {
+      const probe = Math.abs(gain) < PROBE_DB ? PROBE_DB : gain
+      const alone = coefficientsFor(band, probe, sampleRate)
+      return DRAWN_AT.map(hz =>
+        magnitudeDb(alone, 2 * Math.PI * hz / sampleRate) / probe)
+    })
+
+    gains = solve(DRAWN_AT.map((_, at) =>
+      [ ...reach.map(band =>
+        band[at] ?? 0), drawn[at] ?? 0 ]))
+  }
+  return gains
+}
+
+/** Gaussian elimination, on rows that have the right-hand side as their last column. */
+function solve (rows: number[][]): readonly number[] {
+  const size = rows.length
+
+  for (let column = 0; column < size; column++) {
+    const pivot = rows.reduce((best, row, i) =>
+      i > column && Math.abs(row[column]!) > Math.abs(rows[best]![column]!) ? i : best, column);
+    [ rows[column], rows[pivot] ] = [ rows[pivot]!, rows[column]! ]
+
+    for (const row of rows.slice(column + 1)) {
+      const factor = row[column]! / rows[column]![column]!
+      for (let i = column; i <= size; i++)
+        row[i]! -= factor * rows[column]![i]!
+    }
+  }
+
+  const solution = rows.map(() =>
+    0)
+  for (let i = size - 1; i >= 0; i--) {
+    const row  = rows[i]!
+    const rest = row.slice(i + 1, size).reduce((sum, value, k) =>
+      sum + value * solution[i + 1 + k]!, 0)
+    solution[i] = (row[size]! - rest) / row[i]!
+  }
+  return solution
 }
 
 /**

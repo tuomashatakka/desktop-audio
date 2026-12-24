@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DspPanel } from '../../../src/app/components/composite/DspPanel'
-import { DEFAULT_DSP, EQ_BANDS } from '../../../src/app/services/dspChain'
+import { DEFAULT_DSP } from '../../../src/app/services/dspChain'
+import { EQ_BANDS } from '../../../src/app/services/eqBands'
 import type { DspSettings } from '../../../src/app/services/dspChain'
 
 
@@ -42,8 +43,8 @@ describe('DspPanel', () => {
     )
 
     expect(screen.getAllByRole('slider')).toHaveLength(EQ_BANDS.length + 6)
-    expect(screen.getByRole('slider', { name: '1.2k Hz' })).toBeInTheDocument()
-    expect(screen.getByRole('slider', { name: '16k Hz' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: '1.2 kHz' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: '16 kHz' })).toBeInTheDocument()
   })
 
   it('offers exactly the knobs each dynamics module has', () => {

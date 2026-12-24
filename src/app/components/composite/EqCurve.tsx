@@ -1,3 +1,5 @@
+/* eslint-disable react-strict/no-style-prop -- Where things stand on the graph is measured
+   data, shared with the curve they belong to. */
 /**
  * The equaliser, drawn as one line over the output spectrum.
  *
@@ -22,49 +24,35 @@
  * of them writes. Without that, a drag re-picked the nearest band on every
  * move and smeared one gesture across half the spectrum.
  *
- * Their *labels* are no longer clipped with them. The band frequencies were in
- * the accessibility tree and nowhere on screen, so the curve was a picture with
- * three unlabelled decade lines on it; they surface as a ruler along the bottom
- * edge on hover, with the band under the pointer called out. The clipping moved
- * from the list to the inputs, which is the only part that has to stay
- * invisible.
+ * What stands around them is not clipped: each is a handle on the curve, at the
+ * height that is set, and the one that is picked or pointed at says what it is.
+ * Behind it all is graph paper, with the pitches and decibels it is ruled in.
  */
 import { useMemo, useRef, useState } from 'react'
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { DSP_RANGES, EQ_BANDS } from '../../contexts'
 import { useFrameLoop } from '../../hooks/useFrameLoop'
-import { axisFrequency, axisPosition, eqResponseDb } from '../../services/eqResponse'
+import { HALF, MAX_HZ, MIN_HZ, SCALE, VIEW_H, VIEW_W, clamp, gainY, xOf } from '../../services/eqGraph'
+import { axisFrequency, eqResponseDb, filterGainsFor } from '../../services/eqResponse'
+import { SpectrumLine } from '../../services/spectrumLine'
+import { smoothPath } from '../../utils/curve'
+import { EqGrid, EqScales, placeOf } from './EqGrid'
 
-
-const VIEW_W = 1000
-const VIEW_H = 260
-
-/** The audible decade span the axis covers. */
-const MIN_HZ = 20
-const MAX_HZ = 20000
 
 /** Points along the curve. Enough to keep a 12 dB peak smooth, cheap to sum. */
 const SAMPLES = 192
-
-/** Vertical breathing room, so a band at the limit is not welded to the edge. */
-const PAD = 18
-
-/** Grid lines, at the decade boundaries a mixing engineer already thinks in. */
-const GRID_HZ = [ 100, 1000, 10000 ]
-
-const HALF  = VIEW_H / 2
-const SCALE = HALF - PAD
 
 /** Log-spaced sample frequencies, and their x, computed once for the module. */
 const SAMPLE_HZ = Array.from({ length: SAMPLES }, (_, i) =>
   axisFrequency(i / (SAMPLES - 1), MIN_HZ, MAX_HZ))
 
-const SAMPLE_X = SAMPLE_HZ.map(hz =>
-  axisPosition(hz, MIN_HZ, MAX_HZ) * VIEW_W)
+const SAMPLE_X = SAMPLE_HZ.map(xOf)
 
 /** Band centres on the same axis, so a pointer lands where it looks like it does. */
-const BAND_X = EQ_BANDS.map(band =>
-  axisPosition(band.hz, MIN_HZ, MAX_HZ) * VIEW_W)
+const BAND_HZ = EQ_BANDS.map(band =>
+  band.hz)
+
+const BAND_X = BAND_HZ.map(xOf)
 
 interface EqCurveProps {
   readonly gains:    readonly number[]
@@ -73,14 +61,8 @@ interface EqCurveProps {
   readonly onGain:   (index: number, gain: number) => void
 }
 
-function clamp (value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max)
-}
-
-/** dB → y, with 0 dB on the centre line. */
-function gainY (db: number): number {
-  return HALF - clamp(db / DSP_RANGES.eqGain.max, -1, 1) * SCALE
-}
+const hertz = ({ label }: typeof EQ_BANDS[number]): string =>
+  label.endsWith('k') ? `${label.slice(0, -1)} kHz` : `${label} Hz`
 
 /** The band whose centre is nearest this x. */
 function bandAtX (x: number): number {
@@ -91,44 +73,6 @@ function bandAtX (x: number): number {
       nearest = i
 
   return nearest
-}
-
-/**
- * Bin ranges for each x sample.
- *
- * An FFT is linear in frequency and this axis is not, so the low end of the
- * plot spans a fraction of a bin while the top octave spans hundreds. Each
- * sample therefore takes the loudest bin in its own slice: skipping between
- * bins would alias the high end into a comb.
- */
-function binRanges (bins: number, nyquist: number): Int32Array {
-  const ranges = new Int32Array(SAMPLES * 2)
-
-  for (let i = 0; i < SAMPLES; i++) {
-    const low  = i === 0 ? MIN_HZ : ((SAMPLE_HZ[i - 1] ?? MIN_HZ) + (SAMPLE_HZ[i] ?? MIN_HZ)) / 2
-    const high = i === SAMPLES - 1 ? MAX_HZ : ((SAMPLE_HZ[i] ?? MIN_HZ) + (SAMPLE_HZ[i + 1] ?? MAX_HZ)) / 2
-
-    const start = clamp(Math.floor(low / nyquist * bins), 0, bins - 1)
-    const end   = clamp(Math.ceil(high / nyquist * bins), start + 1, bins)
-
-    ranges[i * 2]     = start
-    ranges[i * 2 + 1] = end
-  }
-
-  return ranges
-}
-
-/** The filled outline of `levels`, the loudest bin of each slice at a time. */
-function spectrumPath (levels: Uint8Array, ranges: Int32Array): string {
-  const outline = SAMPLE_X.map((x, i) => {
-    let peak = 0
-    for (let bin = ranges[i * 2] ?? 0; bin < (ranges[i * 2 + 1] ?? 0); bin++)
-      peak = Math.max(peak, levels[bin] ?? 0)
-
-    return `L${x.toFixed(1)} ${(VIEW_H - peak / 255 * VIEW_H).toFixed(1)}`
-  })
-
-  return `M0 ${VIEW_H}${outline.join('')}L${VIEW_W} ${VIEW_H}Z`
 }
 
 export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
@@ -165,24 +109,24 @@ export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
    * band's response measurably against the 48 kHz default, and the top band is
    * a shelf that reaches all the way to Nyquist.
    */
-  const curve = useMemo(() => {
-    const response = eqResponseDb(gains, SAMPLE_HZ, analyzer?.context.sampleRate)
+  const { curve, heights } = useMemo(() => {
+    const rate    = analyzer?.context.sampleRate
+    const filters = filterGainsFor(gains, rate)
 
-    return response.reduce(
-      (path, db, i) =>
-        `${path}${i === 0 ? 'M' : 'L'}${(SAMPLE_X[i] ?? 0).toFixed(1)} ${gainY(db).toFixed(1)}`,
-      ''
-    )
+    return {
+      curve:   smoothPath(SAMPLE_X, eqResponseDb(filters, SAMPLE_HZ, rate).map(gainY)),
+      heights: eqResponseDb(filters, BAND_HZ, rate).map(gainY),
+    }
   }, [ gains, analyzer ])
 
   const spectrum = useMemo(() => {
     if (!analyzer)
       return null
 
-    const bins = analyzer.frequencyBinCount
+    const { fftSize, frequencyBinCount, context: { sampleRate }} = analyzer
     return {
-      levels: new Uint8Array(bins),
-      ranges: binRanges(bins, analyzer.context.sampleRate / 2),
+      bins: new Uint8Array(frequencyBinCount),
+      line: new SpectrumLine(SAMPLE_HZ, sampleRate / fftSize, frequencyBinCount),
     }
   }, [ analyzer ])
 
@@ -190,9 +134,11 @@ export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
     if (!analyzer || !spectrum)
       return
 
-    const { levels, ranges } = spectrum
-    analyzer.getByteFrequencyData(levels)
-    spectrumRef.current?.setAttribute('d', spectrumPath(levels, ranges))
+    analyzer.getByteFrequencyData(spectrum.bins)
+
+    const levels = spectrum.line.read(spectrum.bins).map(level =>
+      VIEW_H * (1 - level))
+    spectrumRef.current?.setAttribute('d', `${smoothPath(SAMPLE_X, levels)}V${VIEW_H}H0Z`)
   })
 
   /** The band nearest this event's x, or `null` if the box has no width yet. */
@@ -274,30 +220,21 @@ export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
       onPointerDown={ onPointerDown }
       onPointerMove={ onPointerMove }
       onPointerLeave={ onPointerLeave }>
+      <EqGrid />
       <path ref={ spectrumRef } className='eq-spectrum' />
-      <line className='eq-zero' x1='0' y1={ HALF } x2={ VIEW_W } y2={ HALF } />
-
-      {GRID_HZ.map(hz =>
-        <line
-          key={ hz }
-          className='eq-grid'
-          x1={ axisPosition(hz, MIN_HZ, MAX_HZ) * VIEW_W }
-          y1='0'
-          x2={ axisPosition(hz, MIN_HZ, MAX_HZ) * VIEW_W }
-          y2={ VIEW_H } />
-      )}
-
       <path className='eq-line' d={ curve } />
     </svg>
 
+    <EqScales />
+
     {/*
-      * The real controls, and the ruler that names them.
+      * The real controls, and the handles that name them.
       *
       * The inputs are clipped, never `display: none`, so they keep their place
       * in the tab order and their names in the accessibility tree — the same
       * arrangement `SegmentedControl` and `Rating` use for their radios. The
-      * list around them is not clipped: each item sits at its own band centre
-      * on the log axis (`--at`) and shows on hover.
+      * list around them is not clipped: each item sits on the curve, at its
+      * own band centre.
       *
       * The `aria-label` names the input rather than letting the wrapping
       * `<label>` do it, for the reason `ParamControl` documents: the gain
@@ -308,19 +245,19 @@ export function EqCurve ({ gains, enabled, analyzer, onGain }: EqCurveProps) {
       {EQ_BANDS.map((band, index) =>
         <li
           key={ band.hz }
-          /* eslint-disable-next-line react-strict/no-style-prop -- The band's position on the log axis is measured data, shared with the curve it labels. */
-          style={{ '--at': ((BAND_X[index] ?? 0) / VIEW_W).toFixed(4) } as CSSProperties}
+          style={ placeOf(BAND_X[index] ?? 0, heights[index] ?? HALF) }
+          data-below={ (heights[index] ?? HALF) < VIEW_H / 4 || undefined }
           data-focus={ focused === index || undefined }
           data-hover={ hovered === index || undefined }>
           <label>
-            <span className='eq-band-hz'>{band.label} Hz</span>
+            <span className='eq-band-hz'>{hertz(band)}</span>
 
             <b className='eq-band-gain' aria-hidden='true'>
               {(gains[index] ?? 0).toFixed(1)} dB
             </b>
 
             <input
-              aria-label={ `${band.label} Hz` }
+              aria-label={ hertz(band) }
               aria-valuetext={ `${(gains[index] ?? 0).toFixed(1)} dB` }
               type='range'
               value={ gains[index] ?? 0 }

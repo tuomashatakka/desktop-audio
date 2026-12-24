@@ -9,10 +9,11 @@ export {
 export { SettingsProvider, useSettings } from './SettingsContext'
 
 export {
-  DSP_RANGES, EQ_BANDS,
+  DSP_RANGES,
   withEqGain, withEqCurve, withEqEnabled, withCompressor, withLimiter,
   type DspSettings, type DynamicsModule,
 } from '../services/dspChain'
+export { EQ_BANDS } from '../services/eqBands'
 
 export type { RepeatMode } from '../services/playback/queue'
 

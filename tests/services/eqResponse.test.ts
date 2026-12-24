@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { axisFrequency, axisPosition, eqResponseDb } from '../../src/app/services/eqResponse'
-import { EQ_BANDS } from '../../src/app/services/dspChain'
+import { axisFrequency, axisPosition, eqResponseDb, filterGainsFor } from '../../src/app/services/eqResponse'
+import { EQ_BANDS } from '../../src/app/services/eqBands'
 
 
 /** Gains array of the right length with a few bands lifted. */
@@ -43,7 +43,7 @@ describe('eqResponseDb', () => {
   })
 
   // The reason the curve is evaluated rather than interpolated through the
-  // fader values. At Q 1.4 the bands overlap deliberately (see `BAND_Q`), so
+  // fader values. The bands overlap deliberately (see `BAND_Q`), so
   // two neighbours at +6 sum to more than +6 between them — a spline through
   // the gains would draw a dip the chain does not play.
   it('sums overlapping neighbours above either band alone', () => {
@@ -97,5 +97,52 @@ describe('axisPosition', () => {
   it('round-trips through axisFrequency', () => {
     for (const hz of [ 20, 440, 1000, 15800, 20000 ])
       expect(axisFrequency(axisPosition(hz, 20, 20000), 20, 20000)).toBeCloseTo(hz, 6)
+  })
+})
+
+describe('filterGainsFor', () => {
+  const CENTRES = EQ_BANDS.slice(1, -1).map(({ hz }) =>
+    hz)
+  const AXIS = Array.from({ length: 400 }, (_, i) =>
+    axisFrequency(i / 399, 20, 20_000))
+
+  const SHAPES: Readonly<Record<string, readonly number[]>> = {
+    'one band':      gainsWith({ 7: 12 }),
+    'everything up': EQ_BANDS.map(() =>
+      12),
+    'everything down': EQ_BANDS.map(() =>
+      -12),
+    'a smile': EQ_BANDS.map((_, i) =>
+      8 * Math.cos(i / 15 * 2 * Math.PI)),
+    'a step': EQ_BANDS.map((_, i) =>
+      i < 8 ? 9 : -9),
+  }
+
+  it.each(Object.entries(SHAPES))('has the curve go where it was drawn: %s', (_, drawn) => {
+    for (const rate of [ 44_100, 48_000, 96_000 ]) {
+      const filters = filterGainsFor(drawn, rate)
+      eqResponseDb(filters, CENTRES, rate).forEach((db, i) =>
+        expect(db).toBeCloseTo(drawn[i + 1]!, 1))
+
+      // And nowhere past it, where it used to play more than twice what was asked for.
+      const highest = Math.max(...drawn.map(Math.abs))
+      for (const db of eqResponseDb(filters, AXIS, rate))
+        expect(Math.abs(db)).toBeLessThan(highest * 1.12)
+    }
+  })
+
+  it('has no bumps between bands that were moved together', () => {
+    const response = eqResponseDb(filterGainsFor(SHAPES['everything up']!), AXIS)
+    for (const [ i, hz ] of AXIS.entries())
+      if (hz > 40)
+        expect(Math.abs(response[i]! - 12), `${Math.round(hz)} Hz`).toBeLessThan(0.7)
+  })
+
+  it('has nothing to do for a flat line, and leaves a rate alone that has no room for the top', () => {
+    const flat = gainsWith({})
+    expect(filterGainsFor(flat)).toBe(flat)
+
+    const drawn = gainsWith({ 3: 6 })
+    expect(filterGainsFor(drawn, 16_000)).toBe(drawn)
   })
 })

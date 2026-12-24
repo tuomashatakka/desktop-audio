@@ -118,4 +118,12 @@ describe('EqCurve', () => {
     fireEvent.pointerDown(svg, { button: 2, pointerId: 2, clientX: 500, clientY: 60 })
     expect(focusedIndex(container)).toBe(1)
   })
+
+  it('is ruled in hertz and decibels', () => {
+    const { container } = renderCurve()
+    const scale         = Array.from(container.querySelectorAll('.eq-scales small'), label =>
+      label.textContent)
+    expect(scale).toEqual([ '50', '100', '200', '500', '1k', '2k', '5k', '10k', '+12', '+6', '0', '-6', '-12' ])
+    expect(container.querySelectorAll('.eq-grid').length).toBeGreaterThan(scale.length)
+  })
 })

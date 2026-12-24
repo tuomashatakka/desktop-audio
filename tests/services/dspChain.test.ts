@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  createDspChain, dspNodeValues, normalizeDsp,
-  withCompressor, withEqCurve, withEqEnabled, withEqGain, withLimiter,
-  BAND_Q, DEFAULT_DSP, DSP_RANGES, EQ_BANDS,
-} from '../../src/app/services/dspChain'
+import { createDspChain, dspNodeValues, normalizeDsp, withCompressor, withEqCurve, withEqEnabled, withEqGain, withLimiter, DEFAULT_DSP, DSP_RANGES } from '../../src/app/services/dspChain'
+import { BAND_Q, EQ_BANDS } from '../../src/app/services/eqBands'
+import { eqResponseDb } from '../../src/app/services/eqResponse'
 import type { DspSettings } from '../../src/app/services/dspChain'
 
 
@@ -111,8 +109,9 @@ describe('dspNodeValues', () => {
     expect(dspNodeValues(boosted).eqGains.every(gain =>
       gain === 0)).toBe(true)
 
-    // ...and passes them straight through when it is not.
-    expect(dspNodeValues(withEqEnabled(boosted, true)).eqGains[4]).toBe(9)
+    // ...and has the filters do what they say when it is not.
+    const { eqGains } = dspNodeValues(withEqEnabled(boosted, true))
+    expect(eqResponseDb(eqGains, [ EQ_BANDS[4]!.hz ])[0]).toBeCloseTo(9, 1)
   })
 })
 
@@ -136,6 +135,7 @@ describe('EQ_BANDS', () => {
     // two bands it sits between.
     expect(EQ_BANDS[0]!.hz).toBeCloseTo(Math.sqrt(20 * 31.5), 0)
     expect(EQ_BANDS[15]!.hz).toBeCloseTo(Math.sqrt(12500 * 20000), -2)
+    expect(EQ_BANDS[15]!.corner).toBeLessThan(EQ_BANDS[15]!.hz)
   })
 })
 
@@ -176,9 +176,10 @@ describe('createDspChain', () => {
     const { ctx, filters } = fakeContext()
     const chain            = createDspChain(ctx)
 
-    chain.apply(withEqGain(withEqEnabled(DEFAULT_DSP, true), 3, 6))
+    const dsp = withEqGain(withEqEnabled(DEFAULT_DSP, true), 3, 6)
+    chain.apply(dsp)
 
-    expect(filters[3]!.gain.setTargetAtTime).toHaveBeenCalledWith(6, 0, 0.01)
+    expect(filters[3]!.gain.setTargetAtTime).toHaveBeenCalledWith(dspNodeValues(dsp, ctx.sampleRate).eqGains[3], 0, 0.01)
     expect(filters[3]!.gain.value).toBe(0)
   })
 
@@ -200,10 +201,12 @@ describe('createDspChain', () => {
     expect(compressors.every(c =>
       c.threshold.setTargetAtTime.mock.calls.length === 0)).toBe(true)
 
-    // Move one band, and only that band is rewritten.
-    chain.apply(withEqGain(live, 2, -4))
-    expect(filters[2]!.gain.setTargetAtTime).toHaveBeenCalledWith(-4, 0, 0.01)
-    expect(filters[5]!.gain.setTargetAtTime).not.toHaveBeenCalled()
+    // Move one knob, and only that is rewritten.
+    chain.apply(withCompressor(live, { threshold: -30 }))
+    expect(compressors[0]!.threshold.setTargetAtTime).toHaveBeenCalledWith(-30, 0, 0.01)
+    expect(compressors[1]!.threshold.setTargetAtTime).not.toHaveBeenCalled()
+    expect(filters.every(f =>
+      f.gain.setTargetAtTime.mock.calls.length === 0)).toBe(true)
   })
 
   it('never re-plumbs the graph when a module is bypassed', () => {

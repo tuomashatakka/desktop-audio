@@ -1,5 +1,6 @@
 /** Curves for the equaliser to start from: those that come with the app, and how to tell one. */
-import { DSP_RANGES, EQ_BANDS, normalizeEqGains } from './dspChain'
+import { DSP_RANGES, normalizeEqGains } from './dspChain'
+import { EQ_BANDS } from './eqBands'
 
 
 /** As they would be drawn by hand: at so many hertz, so many decibels, and a line in between. */

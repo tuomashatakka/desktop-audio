@@ -62,9 +62,9 @@ equaliser**, a **compressor** and a **limiter**, each switchable on its own.
 ![The audio processing page with sixteen EQ faders, compressor knobs and a limiter](assets/screenshots/dsp-chain.png)
 
 **The equaliser is one line you draw on, over the sound it is shaping.** The
-curve is the filter cascade's real magnitude response — not a spline through
-sixteen fader values, which would draw dips the chain never plays, because the
-bands overlap on purpose — and the filled shape beneath it is the analyser,
+curve is the filter cascade's real magnitude response, and it goes where you drew
+it: the bands overlap on purpose, so what neighbours add to each other is worked
+out and taken off again before the filters get it — and the filled shape beneath it is the analyser,
 wired **downstream of the chain**. So the spectrum shows what is coming out
 rather than what went in, and a band you lift lifts the ground under the bump
 you just drew. Both share a logarithmic frequency axis, because on a linear one
@@ -82,8 +82,9 @@ inputs behind it for keyboard and screen-reader use, and each knob is a range
 input under a drawn face — pointer, wheel and keyboard all work, dragging is
 vertical and relative so a full sweep takes real travel rather than 52 pixels,
 and holding <kbd>Shift</kbd>, <kbd>⌘</kbd> or <kbd>Ctrl</kbd> drops it to fine
-mode. Hovering the curve raises a ruler of the sixteen band frequencies and
-calls out the one under your pointer with its current gain.
+mode. The curve is drawn on logarithmic graph paper, ruled in hertz and decibels;
+hovering it shows a handle for each of the sixteen bands, and names the one under
+your pointer with its current gain.
 
 The page has the window to itself, reached from the sidebar. It used to be a
 layer inside Now Playing, where sixteen faders and six knobs had to share the
