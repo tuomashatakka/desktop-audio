@@ -17,15 +17,15 @@
  */
 /* eslint-disable react-strict/no-style-prop -- Every `style` here carries
    geometry CSS cannot know: the column template, and where each section is. */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import { useUI } from '../../contexts'
 import type { Track } from '../../contexts'
 import { useLatestHandlers } from '../../hooks/useLatestHandlers'
 import { useRowDrop } from '../../hooks/useRowDrop'
 import { useRowSelection } from '../../hooks/useRowSelection'
-import { useScrollWindow } from '../../hooks/useScrollWindow'
 import { useTableLayout } from '../../hooks/useTableLayout'
+import { useTableScroll } from '../../hooks/useTableScroll'
 import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
 import { afterPointerRelease } from '../../utils/events'
@@ -54,7 +54,10 @@ const ARIA_FIRST_ROW = 2
 export const TrackTable = memo(Table)
 
 interface TrackTableProps {
-  readonly tracks:       readonly Track[]
+  readonly tracks: readonly Track[]
+
+  /** What the list is narrowed to. A new search is read from the top. */
+  readonly query?:       string
   readonly isLoading:    boolean
   readonly currentTrack: Track | null
   readonly isPlaying:    boolean
@@ -84,16 +87,9 @@ interface TrackTableProps {
   readonly naturalOrder?: string | null
 }
 
-/** Scroll `element` the least it takes to show `[top, top + height)`. */
-function scrollIntoView (element: HTMLElement, top: number, height: number, margin: number): void {
-  if (top - margin < element.scrollTop)
-    element.scrollTop = top - margin
-  else if (top + height > element.scrollTop + element.clientHeight)
-    element.scrollTop = top + height - element.clientHeight
-}
-
 function Table ({
   tracks,
+  query,
   isLoading,
   currentTrack,
   isPlaying,
@@ -107,17 +103,14 @@ function Table ({
   naturalOrder = null,
 }: TrackTableProps) {
   const {
-    columns, visible: visibleColumns, gridTemplate, toggleColumn, resizeColumn, reorderColumn, resetColumns,
+    columns, visible: visibleColumns, gridTemplate, toggleColumn, resizeColumn, reorderColumn, resetColumns, sort,
   } = useUI()
 
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const bodyRef   = useRef<HTMLDivElement>(null)
+  const table = useTableLayout(tracks, naturalOrder)
 
-  const {
-    grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout,
-  } = useTableLayout(tracks, naturalOrder)
+  const { grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout } = table
+  const { scrollRef, headRef, bodyRef, from, to, reveal }                                                             = useTableScroll(table, JSON.stringify([ query, sort ]))
 
-  const { from, to }                          = useScrollWindow(scrollRef, bodyRef)
   const selection                             = useRowSelection()
   const [ menu, setMenu ]                     = useState<ColumnMenuTarget | null>(null)
   const [ focusedId, setFocusedId ]           = useState<string | null>(null)
@@ -133,19 +126,6 @@ function Table ({
 
   /** Rows skeletons stand in for — an empty list only, never over cached ones. */
   const showSkeleton = isLoading && tracks.length === 0
-
-  const reveal = useCallback((trackId: string, centre = false) => {
-    const scroller = scrollRef.current
-    const place    = places.get(trackId)
-    if (!scroller || !place)
-      return
-
-    const top = (bodyRef.current?.offsetTop ?? 0) + layout.rowTop(place.section, place.row)
-    if (centre)
-      scroller.scrollTop = top - (scroller.clientHeight - metrics.rowHeight) / 2
-    else
-      scrollIntoView(scroller, top, metrics.rowHeight, bodyRef.current?.offsetTop ?? 0)
-  }, [ places, layout, metrics ])
 
   /** Move focus to the row at `index` of what is showing, mounting it if need be. */
   const focusRow = (index: number, event: KeyboardEvent) => {
@@ -276,7 +256,7 @@ function Table ({
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Scrolls to the row that started playing; an imperative scroll no render can express.
   useEffect(() => {
     if (currentTrack)
-      revealCurrent.current(currentTrack.id, true)
+      revealCurrent.current(currentTrack.id, 'centre')
   }, [ currentTrack?.id ])
 
   const { dropIndex, dropHandlers } = useRowDrop({
@@ -324,7 +304,7 @@ function Table ({
     aria-multiselectable='true'
     role='grid'>
     <div ref={ scrollRef } className='track-scroll' role='presentation'>
-      <header className='track-header' role='rowgroup'>
+      <header ref={ headRef } className='track-header' role='rowgroup'>
         <div className='track-header-row' aria-rowindex={ 1 } role='row'>
           {visibleColumns.map(column =>
             <HeaderCell
@@ -342,6 +322,7 @@ function Table ({
 
       <FolderRows
         folders={ folders }
+        columnCount={ visibleColumns.length }
         selectedPath={ selectedFolder }
         onSelect={ setSelectedFolder }
         onOpen={ navigate } />

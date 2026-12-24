@@ -152,6 +152,7 @@ export function LibraryView () {
   const collection = isGridDensity(density) && !scoped
     ? <LibraryGrid
       tracks={ tracks }
+      query={ searchQuery }
       grouping={ grouping }
       density={ density }
       onOpen={ selectGroup }
@@ -160,6 +161,7 @@ export function LibraryView () {
     : <TrackTable
       key={ naturalOrder ?? `${selectedFolderPath ?? ''}|${selectedGroup?.key ?? ''}` }
       tracks={ tracks }
+      query={ searchQuery }
       isLoading={ isLoading }
       currentTrack={ currentTrack }
       isPlaying={ isPlaying }
@@ -176,7 +178,7 @@ export function LibraryView () {
     if (ready && libraryPaths.length === 0 && naturalOrder === null)
       return <div className='library-empty'>
         <article className='library-empty-card'>
-          <h3>No library folder yet</h3>
+          <h2>No library folder yet</h2>
           <p>Add a folder in Settings to start scanning for music, or drop one on this window.</p>
 
           <Button type='button' variant='secondary' onClick={ goToLibrarySettings }>

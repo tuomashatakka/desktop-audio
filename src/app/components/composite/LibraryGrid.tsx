@@ -13,6 +13,7 @@ import type { KeyboardEvent, MouseEvent } from 'react'
 import { useSettings, useUI } from '../../contexts'
 import type { GridDensity, Grouping, GroupScope, Track } from '../../contexts'
 import { useElementWidth } from '../../hooks/useElementWidth'
+import { useScrollAnchor } from '../../hooks/useScrollAnchor'
 import { useScrollWindow } from '../../hooks/useScrollWindow'
 import { TITLE_ORDER, useSortableTable } from '../../hooks/useSortableTable'
 import { setDragPayload } from '../../utils/dnd'
@@ -34,7 +35,10 @@ const CAPTION_HEIGHT = 52
 const GAP = 8
 
 interface LibraryGridProps {
-  readonly tracks:   readonly Track[]
+  readonly tracks: readonly Track[]
+
+  /** What the grid is narrowed to. A new search is read from the top. */
+  readonly query?:   string
   readonly grouping: Grouping
   readonly density:  GridDensity
 
@@ -125,7 +129,7 @@ function GridCard ({ card, index, count, layout, onOpen, onPlay, onContextMenu }
   </li>
 }
 
-export function LibraryGrid ({ tracks, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
+export function LibraryGrid ({ tracks, query, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
   const scrollRef         = useRef<HTMLDivElement>(null)
   const listRef           = useRef<HTMLUListElement>(null)
   const { sort, setSort } = useUI()
@@ -146,7 +150,19 @@ export function LibraryGrid ({ tracks, grouping, density, onOpen, onPlay, onCont
       gap:           GAP,
     }), [ cards.length, width, density, fontScale ])
 
-  const { from, to }   = useScrollWindow(scrollRef, listRef)
+  const { from, to, offset } = useScrollWindow(scrollRef, listRef)
+  useScrollAnchor(scrollRef, listRef, offset, {
+    layout,
+    contents: JSON.stringify([ query, sort, grouping ]),
+    at:       top =>
+      [ cards[layout.cardsIn(top, top + 1).start]?.key ?? '' ],
+    offsetOf: key => {
+      const index = cards.findIndex(card =>
+        card.key === key)
+      return index < 0 ? undefined : layout.position(index).y
+    },
+  })
+
   const { start, end } = layout.cardsIn(from, to)
 
   /** Arrow keys move between cards the way they are laid out. */

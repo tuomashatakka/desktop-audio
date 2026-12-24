@@ -44,7 +44,7 @@
   box-shadow:      var(--shadow-card);
   text-align:      center;
 
-  h3 {
+  h2 {
     color:     var(--text);
     font-size: var(--text-lg);
   }
@@ -282,15 +282,21 @@
 
 
 /* ─── library grid ─────────────────────────────────────────────────────── */
-/*
- * Card browsing. One custom property carries the size, so the two grid
- * densities differ by a single value rather than by a second rule set.
- */
+/* Both lists' scrollers are positioned, because `offsetTop` is measured from the
+   nearest thing that is. The browser's scroll anchoring would undo what
+   `useScrollAnchor` does, and only knows about what happens to be mounted. */
+:is(.library-grid-scroll, .track-scroll) {
+  position:        relative;
+  flex:            1;
+  min-block-size:  0;
+  overflow:        auto;
+  overflow-anchor: none;
+}
+
+
+/* Card browsing. */
 .library-grid-scroll {
-  flex:           1;
-  min-block-size: 0;
-  padding:        var(--sp-3);
-  overflow:       auto;
+  padding: var(--sp-3);
 }
 
 
@@ -342,13 +348,6 @@
       font-size: var(--text-xs);
     }
   }
-}
-
-
-.track-scroll {
-  flex:           1;
-  min-block-size: 0;
-  overflow:       auto;
 }
 
 
@@ -566,10 +565,11 @@
   border-block-end: 1px solid var(--border);
 
   /* A library can have hundreds of artists at its root, and only the few on
-     screen are worth laying out. */
-  > li {
-    content-visibility:     auto;
-    contain-intrinsic-size: auto 32px;
+     screen are worth laying out. Their height is given rather than estimated:
+     where the tracks start depends on it. */
+  > * {
+    block-size:         var(--tree-row-h);
+    content-visibility: auto;
   }
 
   .folder-entry {
@@ -578,7 +578,8 @@
     gap:                   var(--sp-2);
     align-items:           center;
     inline-size:           100%;
-    padding:               var(--sp-2) var(--pad-x);
+    block-size:            var(--tree-row-h);
+    padding-inline:        var(--pad-x);
     text-align:            start;
 
     &:hover {
@@ -652,13 +653,17 @@
   padding-inline:        var(--pad-x);
   background:            var(--bg);
 
-  :is(h3, small) {
+  > [role='gridcell'] {
+    display: contents;
+  }
+
+  :is(h2, small) {
     overflow:      hidden;
     text-overflow: ellipsis;
     white-space:   nowrap;
   }
 
-  h3 {
+  h2 {
     color:       var(--text);
     font-size:   var(--text-base);
     font-weight: var(--font-semibold);
@@ -686,7 +691,7 @@
       grid-area: cover;
     }
 
-    h3 {
+    h2 {
       grid-area:  title;
       align-self: end;
     }
@@ -959,15 +964,6 @@
 }
 
 
-.theme-intensity {
-  display:               grid;
-  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
-  align-items:           center;
-  gap:                   var(--sp-4);
-  margin:                0;
-}
-
-
 .settings-actions {
   display:      flex;
   flex-wrap:    wrap;
@@ -1042,10 +1038,10 @@
     margin-block-start: var(--sp-2);
   }
 
-  &[data-disabled] {
+  &[data-disabled] .color-field {
     opacity: 0.5;
 
-    input[type='color'] {
+    input {
       cursor: not-allowed;
     }
   }

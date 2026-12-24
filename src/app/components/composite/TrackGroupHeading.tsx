@@ -13,6 +13,9 @@ interface TrackGroupHeadingProps {
   readonly collapsed: boolean
   readonly roots:     readonly string[]
 
+  /** It spans the whole table, and says so. */
+  readonly columnCount: number
+
   /** `all` when the user held Alt: do to every group what is done to this one. */
   readonly onToggle:   (key: string, all: boolean) => void
   readonly onNavigate: (path: string | null) => void
@@ -31,7 +34,7 @@ interface TrackGroupHeadingProps {
  * names stays navigable; an artist is just a name.
  */
 export function TrackGroupHeading ({
-  group, grouping, collapsed, roots, onToggle, onNavigate, onPlay,
+  group, grouping, collapsed, roots, columnCount, onToggle, onNavigate, onPlay,
 }: TrackGroupHeadingProps) {
   const [ first ] = group.tracks
 
@@ -40,18 +43,19 @@ export function TrackGroupHeading ({
     setDragPayload(event.dataTransfer, { kind: 'group', grouping, key: group.key, label: group.label })
   }
 
-  return <header className='track-group-heading' draggable onDragStart={ startDrag }>
-    <button
-      className='group-toggle'
-      aria-expanded={ !collapsed }
-      aria-label={ `${collapsed ? 'Expand' : 'Collapse'} ${group.label}` }
-      type='button'
-      onClick={ event =>
-        onToggle(group.key, event.altKey) }>
-      <Icon name='chevron-right' />
-    </button>
+  return <header className='track-group-heading' draggable role='row' onDragStart={ startDrag }>
+    <div aria-colspan={ columnCount } role='gridcell'>
+      <button
+        className='group-toggle'
+        aria-expanded={ !collapsed }
+        aria-label={ `${collapsed ? 'Expand' : 'Collapse'} ${group.label}` }
+        type='button'
+        onClick={ event =>
+          onToggle(group.key, event.altKey) }>
+        <Icon name='chevron-right' />
+      </button>
 
-    {grouping === 'album' && first &&
+      {grouping === 'album' && first &&
       <button
         className='album-art-play'
         aria-label={ `Play ${group.label}` }
@@ -61,13 +65,14 @@ export function TrackGroupHeading ({
         <AlbumArt artId={ first.artId } color={ first.coverColor } />
         <Icon name='play' />
       </button>
-    }
+      }
 
-    {grouping === 'path'
-      ? <Breadcrumbs path={ group.key } roots={ roots } label='Group folder' onNavigate={ onNavigate } />
-      : <h3>{group.label}</h3>
-    }
+      {grouping === 'path'
+        ? <Breadcrumbs path={ group.key } roots={ roots } headingLevel={ 2 } label='Group folder' onNavigate={ onNavigate } />
+        : <h2>{group.label}</h2>
+      }
 
-    <small>{group.subtitle}</small>
+      <small>{group.subtitle}</small>
+    </div>
   </header>
 }

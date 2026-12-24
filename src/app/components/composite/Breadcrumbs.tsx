@@ -3,7 +3,7 @@
  *
  * Renders `nav > ol > li` (the canonical breadcrumb pattern). Every crumb
  * except the last is a real `<button>`; the last carries `aria-current`
- * and is inert text, because you cannot navigate to where you already are.
+ * and is an inert heading, because you cannot navigate to where you already are.
  *
  * `roots` lets the trail collapse the library root down to its folder name
  * instead of spelling out `/Users/…/Music` one useless segment at a time.
@@ -25,6 +25,9 @@ interface BreadcrumbsProps {
   readonly rootLabel?: string
   readonly label?:     string
 
+  /** Where the trail ends is the title of what is below it, at this level. */
+  readonly headingLevel: 1 | 2
+
   /**
    * Crumbs appended after the path, for a scope that isn't a folder — the
    * album or artist drilled into from the grid. The last crumb of the whole
@@ -34,7 +37,7 @@ interface BreadcrumbsProps {
   readonly trail?: readonly Crumb[]
 }
 
-export function buildCrumbs (path: string | null, roots: readonly string[], rootLabel: string): readonly Crumb[] {
+function buildCrumbs (path: string | null, roots: readonly string[], rootLabel: string): readonly Crumb[] {
   const start: Crumb = { label: rootLabel, path: null }
   if (!path)
     return [ start ]
@@ -46,9 +49,10 @@ export function buildCrumbs (path: string | null, roots: readonly string[], root
 }
 
 export function Breadcrumbs ({
-  path, roots, onNavigate, rootLabel = 'Library', label = 'Folder', trail = [],
+  path, roots, onNavigate, headingLevel, rootLabel = 'Library', label = 'Folder', trail = [],
 }: BreadcrumbsProps) {
-  const crumbs = [ ...buildCrumbs(path, roots, rootLabel), ...trail ]
+  const Heading = `h${headingLevel}` as const
+  const crumbs  = [ ...buildCrumbs(path, roots, rootLabel), ...trail ]
 
   return <nav className='breadcrumbs' aria-label={ label }>
     <ol>
@@ -57,7 +61,7 @@ export function Breadcrumbs ({
         // `null` path, so the path alone is not unique once a trail exists.
         <li key={ `${i}:${crumb.path ?? ''}` }>
           {i === crumbs.length - 1
-            ? <span aria-current='page'>{crumb.label}</span>
+            ? <Heading aria-current='page'>{crumb.label}</Heading>
             : <button
               type='button'
               onClick={ () =>

@@ -237,6 +237,48 @@ test('the window can be shrunk to a mini player and brought back', async ({ runn
       innerHeight)).toBeGreaterThan(500)
 })
 
+// Sticky positioning, and what is under it, exists nowhere but in a browser.
+test('keeps group headings in view, and one\'s place when regrouping', async ({ running: { page }, sandbox }) => {
+  const crowded = path.join(sandbox.root, 'albums')
+  await fillWithTracks(crowded, 400)
+  await configure(page, crowded)
+  await expect(page.locator('.library-status')).toContainText('400 tracks')
+
+  const groupBy = (name: string) =>
+    page.getByRole('group', { name: 'Group tracks by' }).getByText(name)
+      .click()
+
+  /** The first heading and the first row showing below the column header. */
+  const top = () =>
+    page.evaluate(() => {
+      const { bottom } = document.querySelector('.track-header')!.getBoundingClientRect()
+      const heading    = Array.from(document.querySelectorAll('.track-group-heading'), element =>
+        element.getBoundingClientRect())
+        .find(box =>
+          box.bottom > bottom)
+      const line = Math.max(bottom, heading && heading.top <= bottom + 1 ? heading.bottom : 0)
+      const row  = Array.from(document.querySelectorAll('.track-row')).find(element =>
+        element.getBoundingClientRect().bottom > line + 1)
+      return { heading: heading && Math.round(heading.top - bottom), title: row?.querySelector('.col-title')?.textContent }
+    })
+
+  await groupBy('Album')
+  await page.locator('.track-scroll').evaluate(element =>
+    element.scrollTo(0, 5000))
+  await expect.poll(async () =>
+    (await top()).heading).toBeLessThanOrEqual(0)
+
+  const { title } = await top()
+  expect(title).toBeTruthy()
+
+  await groupBy('None')
+  await expect.poll(async () =>
+    (await top()).title).toBe(title)
+  await groupBy('Artist')
+  await expect.poll(async () =>
+    (await top()).title).toBe(title)
+})
+
 test('stays responsive while thousands of files are scanned', async ({ running: { app, page }, sandbox }) => {
   test.slow()
 

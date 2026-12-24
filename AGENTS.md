@@ -90,6 +90,8 @@ stream them, and Chromium decodes images off-thread.
 - **Windowed** — `utils/trackLayout` and `utils/gridLayout` compute where every row
   and card *would* be; `useScrollWindow` says which are near the viewport, and only
   those exist. That holds for grouped lists too.
+  A list laid out anew stays where it was being read (`useScrollAnchor`). Place a
+  section with an inset, never a transform: sticky headings go by layout.
 - **Sliced** — `sortInSlices` yields between runs. `LibraryStore` publishes at most
   every 250 ms, in a transition.
 - **Elsewhere** — decoding, waveforms and analysis run in Web Workers called through

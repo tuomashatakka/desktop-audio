@@ -31,6 +31,8 @@ interface RowPlace {
   readonly index:   number
 }
 
+export type TableLayout = ReturnType<typeof useTableLayout>
+
 /** An ungrouped list, as the single section it is. */
 const flatGroup = (tracks: readonly Track[]): readonly GroupBlock[] =>
   [{ key: '', label: '', subtitle: '', tracks }]

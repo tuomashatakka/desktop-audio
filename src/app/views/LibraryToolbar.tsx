@@ -87,6 +87,7 @@ export function LibraryToolbar ({ tracks }: LibraryToolbarProps) {
         path={ selectedFolderPath }
         roots={ libraryPaths }
         trail={ trail }
+        headingLevel={ 1 }
         label='Library location'
         onNavigate={ selectFolder } />
     }

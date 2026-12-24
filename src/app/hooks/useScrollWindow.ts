@@ -6,7 +6,7 @@
  * used some of it up — and a scroll that re-renders every tenth frame is one
  * that leaves the other nine for painting.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 
@@ -19,9 +19,15 @@ const OVERSCAN_PX = 480
 /** Before layout — and in a test, always — there is no height to read. */
 const FALLBACK_HEIGHT_PX = 800
 
-export interface ScrollWindow {
+interface Range {
   readonly from: number
   readonly to:   number
+}
+
+export interface ScrollWindow extends Range {
+
+  /** Exactly how far into the content the scroller is; changing it renders nothing. */
+  readonly offset: RefObject<number>
 }
 
 /**
@@ -33,7 +39,9 @@ export function useScrollWindow (
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>
 ): ScrollWindow {
-  const [ visible, setVisible ] = useState<ScrollWindow>({ from: 0, to: FALLBACK_HEIGHT_PX + OVERSCAN_PX })
+  const [ visible, setVisible ] = useState<Range>({ from: 0, to: FALLBACK_HEIGHT_PX + OVERSCAN_PX })
+
+  const offset                  = useRef(0)
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Follows the scroll position and size of an element, neither of which React knows about.
   useEffect(() => {
@@ -44,8 +52,11 @@ export function useScrollWindow (
     const measure = () => {
       const top    = element.scrollTop - (content.current?.offsetTop ?? 0)
       const height = element.clientHeight || FALLBACK_HEIGHT_PX
-      const from   = Math.floor(top / STEP_PX) * STEP_PX - OVERSCAN_PX
-      const to     = Math.ceil((top + height) / STEP_PX) * STEP_PX + OVERSCAN_PX
+
+      offset.current = top
+
+      const from = Math.floor(top / STEP_PX) * STEP_PX - OVERSCAN_PX
+      const to   = Math.ceil((top + height) / STEP_PX) * STEP_PX + OVERSCAN_PX
 
       setVisible(current =>
         current.from === from && current.to === to ? current : { from, to })
@@ -63,5 +74,5 @@ export function useScrollWindow (
     }
   }, [ scroller, content ])
 
-  return visible
+  return { ...visible, offset }
 }

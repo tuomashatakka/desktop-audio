@@ -226,6 +226,44 @@ describe('groups', () => {
   })
 })
 
+describe('keeping one\'s place', () => {
+  const ROW_HEIGHT = 40
+  const LONG_LIST  = makeAlbum(100)
+
+  /** Scrolled `rows` down a long list, and then handed different props. */
+  function scrolledBy (rows: number) {
+    const table = (props: Props) =>
+      <TrackTable tracks={ LONG_LIST } naturalOrder='queue' currentTrack={ null } isLoading={ false } isPlaying={ false } { ...props } onPlay={ vi.fn() } />
+    const { container, rerender } = renderWithProviders(table({}))
+    const scroller                = container.querySelector('.track-scroll') as HTMLElement
+
+    scroller.scrollTop = rows * ROW_HEIGHT
+    fireEvent.scroll(scroller)
+    return { scroller,
+      update: (props: Props) =>
+        rerender(table(props)) }
+  }
+
+  it('stays with the same rows when others turn up above them', () => {
+    const { scroller, update } = scrolledBy(50)
+    update({ tracks: [ ALPHA, BRAVO, ...LONG_LIST ]})
+    expect(scroller.scrollTop).toBe(52 * ROW_HEIGHT)
+    expect(row('Track 51')).toBeInTheDocument()
+  })
+
+  it('stays at the top when that is where it is', () => {
+    const { scroller, update } = scrolledBy(0)
+    update({ tracks: [ ALPHA, BRAVO, ...LONG_LIST ]})
+    expect(scroller.scrollTop).toBe(0)
+  })
+
+  it('reads a new search from the top', () => {
+    const { scroller, update } = scrolledBy(50)
+    update({ query: 'track' })
+    expect(scroller.scrollTop).toBe(0)
+  })
+})
+
 describe('reordering by drag', () => {
   // jsdom drops nothing on its own; this carries a payload the way a drag does.
   const transfer = (trackIds: readonly string[]) =>

@@ -220,7 +220,7 @@ export function HeaderCell ({ column, order, onSort, onResize, onReorder, onCont
         onReorder(from, key)
     } }
     onKeyDown={ handleKeyDown }>
-    <span className='label'>{column.label}</span>
+    <span className={ column.label ? 'label' : 'sr-only' }>{column.label || column.name}</span>
     {sorted && <Icon className='sort-direction' name='chevron-right' />}
 
     <span

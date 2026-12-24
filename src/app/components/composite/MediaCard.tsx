@@ -34,7 +34,7 @@ interface MediaCardProps {
  * One tile in the library grid — an album, artist, folder or track.
  *
  * The heading holds the button rather than the button holding the heading:
- * `<button>` accepts only *phrasing* content, so `<button><h3>…</h3></button>`
+ * `<button>` accepts only *phrasing* content, so `<button><h2>…</h2></button>`
  * is invalid and quietly flattens the accessibility tree. `.card-open::after`
  * then stretches that button's hit area over the whole card, which is what
  * makes the tile clickable without wrapping it in a second control.
@@ -55,9 +55,9 @@ export function MediaCard ({
     onContextMenu={ onContextMenu }>
     <AlbumArt className='card-cover' artId={ artId } color={ color } />
 
-    <h3 className='card-title' id={ titleId }>
+    <h2 className='card-title' id={ titleId }>
       <button className='card-open' type='button' onClick={ onOpen }>{title}</button>
-    </h3>
+    </h2>
 
     {subtitle && <p className='card-sub'>{subtitle}</p>}
 

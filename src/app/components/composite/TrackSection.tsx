@@ -42,7 +42,12 @@ interface TrackSectionProps {
   readonly onPlay:     (tracks: readonly Track[]) => void
 }
 
-/** One group of the table at its full height, with only its visible rows in it. */
+/**
+ * One group of the table at its full height, with only its visible rows in it.
+ *
+ * Placed by an inset, where rows and cards are placed by a transform: its heading
+ * is sticky, and that goes by where things are laid out, not where they are drawn.
+ */
 export function TrackSection ({
   group, grouping, collapsed, roots, top, height, rows, context, onToggle, onNavigate, onPlay,
 }: TrackSectionProps) {
@@ -50,7 +55,7 @@ export function TrackSection ({
 
   return <section
     className='track-group'
-    style={{ transform: `translateY(${top}px)`, height }}
+    style={{ insetBlockStart: top, height }}
     data-grouping={ grouping }
     data-collapsed={ collapsed || undefined }
     data-group-key={ group.key }
@@ -62,6 +67,7 @@ export function TrackSection ({
         grouping={ grouping }
         collapsed={ collapsed }
         roots={ roots }
+        columnCount={ columns.length }
         onToggle={ onToggle }
         onNavigate={ onNavigate }
         onPlay={ onPlay } />
