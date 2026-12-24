@@ -4,6 +4,9 @@
  * One connection for the page's lifetime, values stored under explicit keys.
  */
 
+import { notify } from '../services/notices'
+
+
 const DB_NAME = 'desktop-audio'
 
 /** 3 added `texts`. */
@@ -41,7 +44,18 @@ function openDB (): Promise<IDBDatabase> {
         db.createObjectStore(name)
   }
 
-  return settled(request)
+  // Another tab has an older version of the app open, and goes on once that is closed.
+  request.onblocked = () =>
+    notify({ tone: 'error', message: 'Close the other tabs this app is open in, for it to go on in this one' })
+
+  return settled(request).then(db => {
+    // The other way around: make way for a newer one, and open that when it is needed.
+    db.onversionchange = () => {
+      db.close()
+      connection = null
+    }
+    return db
+  })
 }
 
 async function storeOf (name: StoreName, mode: IDBTransactionMode): Promise<IDBObjectStore> {

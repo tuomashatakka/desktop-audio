@@ -16,7 +16,7 @@
 /** Longest a write may wait for an idle moment. */
 const IDLE_TIMEOUT_MS = 1000
 
-const pending = new Map<string, () => string>()
+const pending = new Map<string, () => string | undefined>()
 
 let scheduled = false
 
@@ -48,7 +48,9 @@ export function flushStorage (): void {
 
   for (const [ key, produce ] of writes)
     try {
-      localStorage.setItem(key, produce())
+      const text = produce()
+      if (text !== undefined)
+        localStorage.setItem(key, text)
     }
     catch {
       // See the module docstring.
@@ -66,8 +68,11 @@ function schedule (): void {
     setTimeout(flushStorage, 0)
 }
 
-/** Store the string `produce` returns, serialising it only when it is written. */
-export function store (key: string, produce: () => string): void {
+/**
+ * Store the string `produce` returns, serialising it only when it is written.
+ * `undefined` leaves what there is.
+ */
+export function store (key: string, produce: () => string | undefined): void {
   pending.set(key, produce)
   schedule()
 }
