@@ -34,7 +34,7 @@ export function PlayerPractice () {
 
     <Button
       className='loop-toggle'
-      aria-label={ action }
+      aria-label={ `${shown}: ${action}` }
       aria-pressed={ loop !== null }
       title={ action }
       variant='ghost'
