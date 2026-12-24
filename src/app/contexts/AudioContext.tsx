@@ -12,10 +12,12 @@ import { useData } from '../data'
 import { useMediaSession } from '../hooks/useMediaSession'
 import { useOutputDevices } from '../hooks/useOutputDevices'
 import { notify } from '../services/notices'
+import { Bookmarks } from '../services/playback/bookmarks'
 import { PlaybackEngine } from '../services/playback/engine'
-import type { PlaybackState } from '../services/playback/engine'
+import type { PlaybackState } from '../services/playback/state'
 import { DEFAULT_SETTINGS } from '../services/settings'
 import { noop } from '../utils/noop'
+import { formatTime } from '../utils/time'
 import { useOptionalSettings } from './SettingsContext'
 
 
@@ -38,16 +40,33 @@ interface AudioProviderProps {
 }
 
 function useEngine (): PlaybackEngine {
-  const data       = useData()
+  const data        = useData()
+  const { carryOn } = useOptionalSettings() ?? DEFAULT_SETTINGS
+
+  const [ bookmarks ] = useState(() =>
+    new Bookmarks())
   const [ engine ] = useState(() =>
     new PlaybackEngine({
+      bookmarks,
       openMedia: trackId =>
         data.openMedia(trackId),
       onFailure: (track, reason) =>
         notify({ tone: 'error', message: `Could not play “${track.title}” — ${reason}` }),
       onGiveUp: failures =>
         notify({ tone: 'error', message: `Stopped after ${failures} tracks in a row that would not play` }),
+      onCarryOn: ({ title }, position) =>
+        notify({
+          message: `“${title}” goes on at ${formatTime(position)}, where you left it`,
+          action:  { label:    'Start over',
+            onSelect: () =>
+              engine.seek(0) },
+        }),
     }))
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Hands a preference to something the engine asks, outside of any render.
+  useEffect(() => {
+    bookmarks.isOn = carryOn
+  }, [ bookmarks, carryOn ])
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Unmount teardown for media elements and an audio graph, neither of which React owns.
   useEffect(() =>
@@ -83,9 +102,9 @@ function usePlaybackSettings (engine: PlaybackEngine): void {
  * system's own otherwise — but not on its own accord: whoever pulls out their headphones
  * does not want the rest of the room to hear.
  */
-function useOutput (engine: PlaybackEngine): void {
+function useOutput (engine: PlaybackEngine, isPlaying: boolean): void {
   const { output } = useOptionalSettings() ?? DEFAULT_SETTINGS
-  const devices    = useOutputDevices(output !== null)
+  const devices    = useOutputDevices({ active: output !== null, watching: isPlaying })
   const isGone     = output !== null && devices !== null && !devices.some(({ id }) =>
     id === output.id)
   const deviceId = output && !isGone ? output.id : ''
@@ -109,7 +128,7 @@ export function AudioProvider ({ children }: AudioProviderProps) {
   const state  = useSyncExternalStore(engine.subscribe, engine.getState)
 
   usePlaybackSettings(engine)
-  useOutput(engine)
+  useOutput(engine, state.isPlaying)
   useMediaSession(engine, state)
 
   const value = useMemo<AudioContextValue>(() =>

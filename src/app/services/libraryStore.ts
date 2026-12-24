@@ -11,6 +11,7 @@ import type { DataEvent, DataSource, Subscription } from '../data/DataSource'
 import { isWithinAny, removedRoots } from '../utils/paths'
 import { createLatest, createThrottle, runInSlices, runNow, SMALL, STEP } from '../utils/schedule'
 import type { Latest, Steps } from '../utils/schedule'
+import { createSignal } from '../utils/signal'
 import { folderTreeSteps, openFolders, revealFolder, toggleFolder } from './folderTree'
 import type { FolderNode, Track, TrackPatch } from './types'
 
@@ -69,7 +70,7 @@ export class LibraryStore {
   /** Folders just removed, and the timers that will forget what was in them. */
   private readonly doomed = new Map<string, ReturnType<typeof setTimeout>>()
 
-  private readonly listeners = new Set<() => void>()
+  private readonly changed = createSignal()
   private readonly publisher = createThrottle(() =>
     this.publishTracks(), PUBLISH_INTERVAL_MS)
 
@@ -79,11 +80,7 @@ export class LibraryStore {
 
   private readonly subscription: Subscription
 
-  readonly subscribe = (listener: () => void): () => void => {
-    this.listeners.add(listener)
-    return () =>
-      this.listeners.delete(listener)
-  }
+  readonly subscribe = this.changed.subscribe
 
   readonly getSnapshot = (): LibrarySnapshot =>
     this.snapshot
@@ -126,8 +123,7 @@ export class LibraryStore {
 
   private publish (change: Partial<LibrarySnapshot>): void {
     this.snapshot = { ...this.snapshot, ...change }
-    for (const listener of this.listeners)
-      listener()
+    this.changed.emit()
   }
 
   private* changeSteps (trackIds: readonly string[], patch: TrackPatch): Steps<void> {
@@ -317,6 +313,6 @@ export class LibraryStore {
     this.publisher.cancel()
     this.planter.cancel()
     this.subscription.dispose()
-    this.listeners.clear()
+    this.changed.clear()
   }
 }

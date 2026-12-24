@@ -26,6 +26,9 @@ const PRUNE_AFTER_MS = 5000
 
 let pruning: NodeJS.Timeout | undefined
 
+/** The last of the requests that write files, done or not. */
+let lastInLine: Promise<unknown> = Promise.resolve()
+
 /** Columns a renderer write may never touch. */
 const IMMUTABLE_COLUMNS: readonly string[] = [ 'path', 'added_at' ]
 
@@ -70,6 +73,18 @@ function pruneSoon (): void {
 }
 
 /**
+ * Files are written one request at a time, in the order they were made: two at once would
+ * take turns, and an earlier edit could be the one that is left in a file.
+ */
+async function inLine<T> (work: () => Promise<T>): Promise<T> {
+  const turn = lastInLine.then(work)
+  lastInLine = turn.catch(() => {
+    // Whoever asked for it is told.
+  })
+  return await turn
+}
+
+/**
  * Carry an edit that is already in the library over to the files.
  *
  * Each file's new modification time is recorded with it, or the next scan would
@@ -86,17 +101,19 @@ async function writeFiles (
   const recordTime         = library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
   const failures: string[] = []
 
-  for (const trackId of trackIds) {
-    try {
-      await write(trackId)
-      recordTime.run(Math.round((await stat(trackId)).mtimeMs), trackId)
+  await inLine(async () => {
+    for (const trackId of trackIds) {
+      try {
+        await write(trackId)
+        recordTime.run(Math.round((await stat(trackId)).mtimeMs), trackId)
+      }
+      catch (error) {
+        failures.push(messageOf(error))
+      }
+      // A sign of life: quitting waits for as long as there are any.
+      emit('written')
     }
-    catch (error) {
-      failures.push(messageOf(error))
-    }
-    // A sign of life: quitting waits for as long as there are any.
-    emit('written')
-  }
+  })
 
   const which = trackIds.length === 1 ? 'the file itself' : `${failures.length} of ${trackIds.length} files`
   return failures.length === 0 ? null : `saved to the library, but ${which} could not be written: ${failures[0]}`

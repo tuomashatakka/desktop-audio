@@ -23,7 +23,9 @@ import { DEFAULT_DSP } from '../dspChain'
 import type { DspSettings, DynamicsModule } from '../dspChain'
 import { isNamed } from '../../utils/errors'
 import { noop } from '../../utils/noop'
+import { createSignal } from '../../utils/signal'
 import type { Track } from '../types'
+import type { Bookmarks } from './bookmarks'
 import { Deck } from './deck'
 import { reasonFor } from './failure'
 import { createGraph } from './graph'
@@ -34,9 +36,11 @@ import {
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
 import { Listening } from './listening'
-import { isPast, SleepTimer } from './sleep'
-import type { Sleep, SleepAfter } from './sleep'
+import { FADE_S, isPast, secondsLeft, SleepTimer } from './sleep'
+import type { SleepAfter } from './sleep'
 import { wakeSoundDevice } from './sound-device'
+import { INITIAL_STATE } from './state'
+import type { Loop, PlaybackSession, PlaybackState } from './state'
 
 
 /** How many played tracks {@link PlaybackState.history} keeps. */
@@ -78,62 +82,6 @@ const MAX_FADE_SHARE = 1 / 3
 /** Ramp for a volume change: too quick to hear, too slow to click. */
 const VOLUME_RAMP_S = 0.015
 
-const INITIAL_STATE: PlaybackState = {
-  currentTrack: null,
-  isPlaying:    false,
-  isLoading:    false,
-  duration:     0,
-  queue:        [],
-  queueIndex:   -1,
-  history:      [],
-  analyzer:     null,
-  rate:         1,
-  loop:         null,
-  sleep:        null,
-}
-
-/** Everything about playback except where in the track it is. */
-export interface PlaybackState {
-  readonly currentTrack: Track | null
-  readonly isPlaying:    boolean
-  readonly isLoading:    boolean
-  readonly duration:     number
-
-  /** The list playback is walking, and where in it we are (`-1` = nowhere). */
-  readonly queue:      readonly Track[]
-  readonly queueIndex: number
-
-  /**
-   * Tracks that have started playing, most recent first. A replay moves the
-   * track back to the front instead of duplicating it, which makes the list
-   * read as "what I have been playing" rather than as a log.
-   */
-  readonly history:  readonly Track[]
-  readonly analyzer: AnalyserNode | null
-
-  /** How fast it plays, at the same pitch. 1 is as recorded. */
-  readonly rate: number
-
-  /** The part of the current track that is being gone over. */
-  readonly loop: Loop | null
-
-  /** When it is to stop by itself, if it is. */
-  readonly sleep: Sleep | null
-}
-
-/** A stretch to play over and over; `end` is still to come while it is `null`. */
-export interface Loop {
-  readonly start: number
-  readonly end:   number | null
-}
-
-/** Enough of a session to pick it up where it was left. */
-export interface PlaybackSession {
-  readonly tracks:   readonly Track[]
-  readonly index:    number
-  readonly position: number
-}
-
 interface EngineOptions {
   readonly openMedia: (trackId: string) => Promise<MediaHandle>
 
@@ -142,11 +90,13 @@ interface EngineOptions {
 
   /** Told when it stops trying, after several of those in a row. */
   readonly onGiveUp?: (failures: number) => void
+
+  /** Where long tracks were left, and who to tell when one goes on from there. */
+  readonly bookmarks?: Bookmarks
+  readonly onCarryOn?: (track: Track, position: number) => void
 }
 
 type Listener = () => void
-
-type TrackListener = (track: Track) => void
 
 export class PlaybackEngine {
   private state: PlaybackState = INITIAL_STATE
@@ -179,6 +129,9 @@ export class PlaybackEngine {
 
   private readonly listening = new Listening()
 
+  /** What the time is of. The current track may be the next one already, for a moment. */
+  private underway: Track | null = null
+
   private readonly sleepTimer = new SleepTimer({
     onFade: seconds => {
       if (this.state.isPlaying)
@@ -191,37 +144,20 @@ export class PlaybackEngine {
   /** Tracks in a row that would not play; stops a dead queue from spinning. */
   private failures = 0
 
-  private readonly stateListeners = new Set<Listener>()
-  private readonly timeListeners = new Set<Listener>()
-  private readonly seekListeners = new Set<Listener>()
-  private readonly heardListeners = new Set<TrackListener>()
+  private readonly changed = createSignal()
+  private readonly passed = createSignal()
+  private readonly jumped = createSignal()
+  private readonly heard = createSignal<[ track: Track ]>()
   private readonly teardown: Listener[]
 
-  readonly subscribe = (listener: Listener): Listener => {
-    this.stateListeners.add(listener)
-    return () =>
-      this.stateListeners.delete(listener)
-  }
-
-  readonly subscribeTime = (listener: Listener): Listener => {
-    this.timeListeners.add(listener)
-    return () =>
-      this.timeListeners.delete(listener)
-  }
+  readonly subscribe = this.changed.subscribe
+  readonly subscribeTime = this.passed.subscribe
 
   /** Only jumps, not the ordinary passage of time. */
-  readonly subscribeSeek = (listener: Listener): Listener => {
-    this.seekListeners.add(listener)
-    return () =>
-      this.seekListeners.delete(listener)
-  }
+  readonly subscribeSeek = this.jumped.subscribe
 
   /** Told of a track once enough of it was heard to say that it was listened to. */
-  readonly subscribeHeard = (listener: TrackListener): Listener => {
-    this.heardListeners.add(listener)
-    return () =>
-      this.heardListeners.delete(listener)
-  }
+  readonly subscribeHeard = this.heard.subscribe
 
   readonly getState = (): PlaybackState =>
     this.state
@@ -276,8 +212,8 @@ export class PlaybackEngine {
       return
     }
 
-    this.wakeUp()
     this.openGraph()
+    this.mindSleep()
     this.publish({ isPlaying: true })
     void this.start()
   }
@@ -287,6 +223,7 @@ export class PlaybackEngine {
 
   readonly stop = (): void => {
     this.endWithTrack()
+    this.leaveTrack()
     clearTimeout(this.handoverTimer)
     this.active.release()
     this.standby.release()
@@ -308,8 +245,7 @@ export class PlaybackEngine {
     this.active.seek(target)
     this.listening.jumpTo(target)
     this.publishTime(target)
-    for (const listener of this.seekListeners)
-      listener()
+    this.jumped.emit()
   }
 
   readonly seekBy = (seconds: number): void => {
@@ -466,6 +402,7 @@ export class PlaybackEngine {
     if (!track)
       return
 
+    this.underway = track
     this.listening.resume(position, track.duration)
     this.publishTime(position)
     this.publish({
@@ -542,14 +479,12 @@ export class PlaybackEngine {
 
   private publish (change: Partial<PlaybackState>): void {
     this.state = { ...this.state, ...change }
-    for (const listener of this.stateListeners)
-      listener()
+    this.changed.emit()
   }
 
   private publishTime (time: number): void {
     this.time = time
-    for (const listener of this.timeListeners)
-      listener()
+    this.passed.emit()
   }
 
   /** Replace the queue and everything in the state that mirrors it. */
@@ -617,18 +552,33 @@ export class PlaybackEngine {
     return true
   }
 
-  /** Whoever asks for something to play after it was to stop is up. */
-  private wakeUp (): void {
-    if (!this.state.isPlaying && isPast(this.state.sleep))
+  /**
+   * Playing begins, or goes on. Whoever asks for that after it was to stop is up; shortly
+   * before, there is less left to fade away in than there would have been.
+   */
+  private mindSleep (): void {
+    const { isPlaying, sleep } = this.state
+    if (isPlaying)
+      return
+
+    if (isPast(sleep))
       this.setSleep(null)
+    else if (secondsLeft(sleep) < FADE_S)
+      this.graph?.dimmer.fade(secondsLeft(sleep))
   }
 
   private fallAsleep (): void {
-    if (this.state.isPlaying)
+    const { isPlaying } = this.state
+    if (isPlaying)
       this.pause()
     this.sleepTimer.cancel()
     this.publish({ sleep: null })
-    this.graph?.dimmer.hush()
+
+    // The clock a hush goes by may be standing still, for it to be heard once it does not.
+    if (isPlaying)
+      this.graph?.dimmer.hush()
+    else
+      this.graph?.dimmer.raise()
   }
 
   private listenTo (deck: Deck): Listener {
@@ -662,7 +612,10 @@ export class PlaybackEngine {
           this.publish({ isPlaying: false })
       },
       ended: () => {
-        const { loop } = this.state
+        const { isPlaying, loop } = this.state
+        if (!isPlaying)
+          return
+
         if (loop && loop.end !== null) {
           this.seek(loop.start)
           void this.start()
@@ -692,6 +645,10 @@ export class PlaybackEngine {
     const { audio, position }   = this.active
     const { loop, rate, sleep } = this.state
     this.publishTime(position)
+
+    // Looking for a place with nothing playing is no reason to go on to the next track.
+    if (!this.state.isPlaying)
+      return
 
     // The clock timers go by stands still while the computer is asleep.
     if (isPast(sleep)) {
@@ -727,8 +684,7 @@ export class PlaybackEngine {
     const { audio, position } = this.active
 
     if (currentTrack && this.listening.reach(position, audio.duration))
-      for (const listener of this.heardListeners)
-        listener(currentTrack)
+      this.heard.emit(currentTrack)
   }
 
   /** Ticks come too far apart to land on a moment; the last stretch is timed. */
@@ -747,8 +703,15 @@ export class PlaybackEngine {
     const next = this.nextTrack()
 
     // A queue of one on repeat is already on the active deck.
-    if (!next || next.id === this.standby.trackId || next.id === this.active.trackId)
+    if (!next || next.id === this.active.trackId)
       return
+
+    // One of two, still there from its last turn: at the end of it, or half faded away.
+    if (next.id === this.standby.trackId) {
+      if (this.standby.audio.paused)
+        this.standby.rewindTo(this.options.bookmarks?.placeIn(next) ?? 0)
+      return
+    }
 
     this.standby.load(next.id, this.options.openMedia).catch(() => {
       // Left for the real load to report, if playback ever gets there.
@@ -776,21 +739,32 @@ export class PlaybackEngine {
     else
       this.active.setLevel(1)
 
-    this.enter(this.queue.tracks.indexOf(next))
+    const place = this.enter(this.queue.tracks.indexOf(next), next)
+    this.active.rewindTo(place)
     this.publish({ duration: Number.isFinite(this.active.audio.duration) ? this.active.audio.duration : next.duration })
     void this.start()
     return true
   }
 
-  /** Record `index` as the current track, for the queue and the history. */
-  private enter (index: number): void {
-    const track = this.queue.tracks[index]
-    if (!track)
-      return
+  private leaveTrack (): void {
+    if (this.underway)
+      this.options.bookmarks?.leave(this.underway, this.time)
+    this.underway = null
+  }
 
-    this.queue = { ...this.queue, index }
-    this.listening.begin()
-    this.publishTime(0)
+  /**
+   * Record a track of the queue as the current one, for the queue and the history.
+   *
+   * @returns Where in it to start: at the beginning, unless it is long and was left.
+   */
+  private enter (index: number, track: Track): number {
+    this.leaveTrack()
+
+    const place   = this.options.bookmarks?.placeIn(track) ?? 0
+    this.queue    = { ...this.queue, index }
+    this.underway = track
+    this.listening.resume(place, track.duration)
+    this.publishTime(place)
     this.publish({
       currentTrack: track,
       queueIndex:   index,
@@ -800,6 +774,9 @@ export class PlaybackEngine {
       history:      [ track, ...this.state.history.filter(played =>
         played.id !== track.id) ].slice(0, MAX_HISTORY),
     })
+    if (place > 0)
+      this.options.onCarryOn?.(track, place)
+    return place
   }
 
   /** Load and start one track of the queue from cold. */
@@ -809,10 +786,11 @@ export class PlaybackEngine {
       return
 
     clearTimeout(this.handoverTimer)
-    this.wakeUp()
-    this.enter(index)
-    this.publish({ isPlaying: true, isLoading: true })
     this.openGraph()
+    this.mindSleep()
+
+    const place = this.enter(index, track)
+    this.publish({ isPlaying: true, isLoading: true })
 
     // Already waiting on the other deck — "next" near the end of a track.
     if (this.standby.trackId === track.id && this.standby.ready) {
@@ -822,8 +800,7 @@ export class PlaybackEngine {
       outgoing.release()
       this.active.setLevel(1)
       // It may be the one that was fading out, and all but over.
-      if (this.active.position > 0)
-        this.active.seek(0)
+      this.active.rewindTo(place)
       await this.start()
       return
     }
@@ -832,8 +809,11 @@ export class PlaybackEngine {
     this.active.setLevel(1)
 
     try {
+      if (!await this.active.load(track.id, this.options.openMedia))
+        return
+      this.active.rewindTo(place)
       // Pausing while a file is still opening has to stick.
-      if (await this.active.load(track.id, this.options.openMedia) && this.state.isPlaying)
+      if (this.state.isPlaying)
         await this.start()
     }
     catch (error) {
@@ -881,6 +861,10 @@ export class PlaybackEngine {
     this.failures++
     if (this.endWithTrack())
       return
+    if (isPast(this.state.sleep)) {
+      this.fallAsleep()
+      return
+    }
     if (this.failures >= GIVE_UP_AFTER)
       this.options.onGiveUp?.(this.failures)
     // Once round the queue without a sound means there is nothing to find.
@@ -923,9 +907,7 @@ export class PlaybackEngine {
     this.standby.release()
     this.graph?.chain.dispose()
     void this.graph?.context.close()
-    this.stateListeners.clear()
-    this.timeListeners.clear()
-    this.seekListeners.clear()
-    this.heardListeners.clear()
+    for (const signal of [ this.changed, this.passed, this.jumped, this.heard ])
+      signal.clear()
   }
 }

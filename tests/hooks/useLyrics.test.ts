@@ -38,6 +38,18 @@ describe('useLyrics', () => {
     expect(result.current).toBe(read)
   })
 
+  it('keeps them when they cannot be read again', async () => {
+    const { data, rerender, result, text } = setUp()
+    await waitFor(() =>
+      expect(text()).toBe('one'))
+
+    vi.mocked(data.readTrack).mockRejectedValueOnce(new Error('busy'))
+    rerender({ playing: { ...track, playCount: 1 }})
+    await waitFor(() =>
+      expect(data.readTrack).toHaveBeenCalledTimes(2))
+    expect(result.current?.lines[0]?.text).toBe('one')
+  })
+
   it('shows what they were changed to, and never those of another track', async () => {
     const { rerender, result, stored, text } = setUp()
     await waitFor(() =>

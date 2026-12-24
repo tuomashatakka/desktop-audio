@@ -53,6 +53,7 @@ interface ElectronAPI {
   readonly closeWindow:    () => void
   readonly isMaximized:    () => Promise<boolean>
   readonly setWindowSize:  (width: number, height: number) => void
+  readonly setOnTop:       (onTop: boolean) => void
   readonly getVersion:     () => Promise<string>
 }
 

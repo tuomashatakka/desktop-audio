@@ -10,7 +10,8 @@
 import { useEffect } from 'react'
 import { useData } from '../data'
 import type { DataSource } from '../data'
-import type { PlaybackEngine, PlaybackState } from '../services/playback/engine'
+import type { PlaybackEngine } from '../services/playback/engine'
+import type { PlaybackState } from '../services/playback/state'
 import { releaseLater } from '../utils/files'
 import { noop } from '../utils/noop'
 

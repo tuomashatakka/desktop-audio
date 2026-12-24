@@ -375,8 +375,9 @@ function AppearanceSettings () {
   const {
     theme, setTheme, uiFont, setUiFont, fontScale, setFontScale, monoFont, setMonoFont,
     accentSource, setAccentSource, ambientStrength, setAmbientStrength, uiDensity, setUiDensity,
-    cornerStyle, setCornerStyle, accentDark, accentLight, setAccent,
+    cornerStyle, setCornerStyle, accentDark, accentLight, setAccent, miniOnTop, setMiniOnTop,
   }                    = useSettings()
+  const { setOnTop }   = useHost()
   const followsArtwork = accentSource === 'artwork'
 
   return <Section id='settings-appearance'>
@@ -438,6 +439,14 @@ function AppearanceSettings () {
 
     <RadioField label='Interface Spacing' value={ uiDensity } choices={ UI_DENSITY_LABELS } onChange={ setUiDensity } />
     <RadioField label='Corner Style' value={ cornerStyle } choices={ CORNER_STYLE_LABELS } onChange={ setCornerStyle } />
+
+    {setOnTop &&
+      <CheckboxField
+        label='Keep the small player above other windows'
+        hint='Only while the window is shrunk to the player.'
+        checked={ miniOnTop }
+        onChange={ setMiniOnTop } />
+    }
   </Section>
 }
 
@@ -470,7 +479,7 @@ function OutputField () {
 function PlaybackSettings () {
   const {
     volume, setVolume, repeatMode, setRepeatMode, shuffle, setShuffle, crossfade, setCrossfade,
-    openPlayerOnPlay, setOpenPlayerOnPlay, evenVolume, setEvenVolume,
+    openPlayerOnPlay, setOpenPlayerOnPlay, evenVolume, setEvenVolume, carryOn, setCarryOn,
   } = useSettings()
 
   return <Section id='settings-playback'>
@@ -509,6 +518,12 @@ function PlaybackSettings () {
     <SelectField<RepeatMode> label='Repeat Mode' value={ repeatMode } choices={ REPEAT_LABELS } onChange={ setRepeatMode } />
     <CheckboxField label='Shuffle' checked={ shuffle } onChange={ setShuffle } />
     <CheckboxField label='Open Now Playing when I play something new' checked={ openPlayerOnPlay } onChange={ setOpenPlayerOnPlay } />
+
+    <CheckboxField
+      label='Carry on with long tracks where I left them'
+      hint='Audiobooks, mixes, concerts: anything of twenty minutes or more.'
+      checked={ carryOn }
+      onChange={ setCarryOn } />
   </Section>
 }
 

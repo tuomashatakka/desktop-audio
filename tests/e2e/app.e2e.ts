@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
 import { configure, expect, menuItem, openSidebar, openWith, play, position, row, test } from './app'
-import { fillWithExtremes, fillWithTracks } from './music'
+import { fillWithExtremes, fillWithTracks, putBook } from './music'
 
 
 /** The longest either thread may go without getting round to anything else. */
@@ -282,6 +282,26 @@ test('stops after the track that is playing, when told to', async ({ running: { 
   await expect(page.locator('.player-overlay .play-pause-btn')).toHaveAccessibleName('Play', { timeout: 15_000 })
   await expect(page.locator('.player-overlay .track-title')).toHaveText(title)
   await expect(sleep).toHaveAccessibleName('Sleep timer')
+})
+
+test('goes on with a long track where it was left', async ({ running: { page }, sandbox }) => {
+  await putBook(sandbox.music)
+  await expect(row(page, 'The Book')).toBeVisible({ timeout: 20_000 })
+  await play(page, 'The Book')
+  await page.locator('.app-player .waveform-input').fill('700')
+  await expect.poll(() =>
+    position(page)).toBeGreaterThan(700)
+
+  await row(page, 'First').dblclick()
+  await expect.poll(() =>
+    position(page)).toBeLessThan(30)
+  await row(page, 'The Book').dblclick()
+  await expect.poll(() =>
+    position(page)).toBeGreaterThan(700)
+
+  await page.getByRole('button', { name: 'Start over' }).click()
+  await expect.poll(() =>
+    position(page)).toBeLessThan(30)
 })
 
 test('remembers what was listened to', async ({ running }) => {

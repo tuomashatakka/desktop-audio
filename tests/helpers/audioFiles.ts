@@ -48,8 +48,8 @@ export function makeAiff (samples: readonly number[]): Buffer {
 }
 
 /** A tone as 16-bit mono WAV: something every build of Chromium can decode. */
-export function toneWav (seconds: number, hz = 440, amplitude = TONE_AMPLITUDE): Buffer {
-  const count = Math.round(seconds * WAV_RATE)
+export function toneWav (seconds: number, hz = 440, amplitude = TONE_AMPLITUDE, rate = WAV_RATE): Buffer {
+  const count = Math.round(seconds * rate)
   const wav   = Buffer.alloc(WAV_HEADER_SIZE + count * 2)
 
   wav.write('RIFF', 0)
@@ -58,15 +58,15 @@ export function toneWav (seconds: number, hz = 440, amplitude = TONE_AMPLITUDE):
   wav.writeUInt32LE(16, 16)
   wav.writeUInt16LE(1, 20)
   wav.writeUInt16LE(1, 22)
-  wav.writeUInt32LE(WAV_RATE, 24)
-  wav.writeUInt32LE(WAV_RATE * 2, 28)
+  wav.writeUInt32LE(rate, 24)
+  wav.writeUInt32LE(rate * 2, 28)
   wav.writeUInt16LE(2, 32)
   wav.writeUInt16LE(16, 34)
   wav.write('data', 36)
   wav.writeUInt32LE(count * 2, 40)
 
   for (let i = 0; i < count; i++)
-    wav.writeInt16LE(Math.round(Math.sin(2 * Math.PI * hz * i / WAV_RATE) * amplitude), WAV_HEADER_SIZE + i * 2)
+    wav.writeInt16LE(Math.round(Math.sin(2 * Math.PI * hz * i / rate) * amplitude), WAV_HEADER_SIZE + i * 2)
 
   return wav
 }

@@ -13,7 +13,7 @@ let dsp: DspSettings = DEFAULT_DSP
 /** Only the two hooks are replaced; the DSP combinators stay real. */
 vi.mock('../../../src/app/contexts', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/app/contexts')>(),
-  useSettings: () => ({ dsp, updateDsp }),
+  useSettings: () => ({ dsp, updateDsp, eqPresets: [], setEqPresets: vi.fn() }),
   useAudio:    () => ({ reductionOf }),
 }))
 
@@ -89,23 +89,6 @@ describe('DspPanel', () => {
 
     fireEvent.change(screen.getByRole('slider', { name: 'Ratio' }), { target: { value: '12' }})
     expect(lastResult().compressor.ratio).toBe(12)
-  })
-
-  it('flattens every band without switching the EQ off', () => {
-    dsp = {
-      ...DEFAULT_DSP,
-      eq: { on: true, gains: EQ_BANDS.map(() => 5) },
-    }
-    render(
-      <DspPanel />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Flat' }))
-
-    const flat = lastResult()
-    expect(flat.eq.on).toBe(true)
-    expect(flat.eq.gains.every(gain =>
-      gain === 0)).toBe(true)
   })
 
   it('locks a bypassed module’s controls but still shows its curve', () => {

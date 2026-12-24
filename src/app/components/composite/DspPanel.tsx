@@ -1,12 +1,13 @@
 import { useRef } from 'react'
 import {
   useSettings, useAudio, DSP_RANGES,
-  withEqGain, withFlatEq, withEqEnabled, withCompressor, withLimiter,
+  withEqGain, withEqEnabled, withCompressor, withLimiter,
 } from '../../contexts'
 import type { DspSettings, DynamicsModule } from '../../contexts'
 import { useFrameLoop } from '../../hooks/useFrameLoop'
-import { Button, Knob } from '../atomic'
+import { Knob } from '../atomic'
 import { EqCurve } from './EqCurve'
+import { EqPresets } from './EqPresets'
 
 
 /** Gain reduction at or beyond this many dB reads as a full meter. */
@@ -160,14 +161,7 @@ export function DspPanel () {
         onToggle={ on =>
           updateDsp(d =>
             withEqEnabled(d, on)) }>
-        <Button
-          variant='ghost'
-          size='sm'
-          type='button'
-          onClick={ () =>
-            updateDsp(withFlatEq) }>
-          Flat
-        </Button>
+        <EqPresets />
       </ModuleHeader>
 
       {/* Above the control it describes, not under it. A note that explains how

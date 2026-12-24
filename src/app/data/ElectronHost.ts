@@ -11,6 +11,9 @@ export class ElectronHost implements HostBridge {
   readonly revealFile = (path: string): void =>
     this.ipc.revealFile(path)
 
+  readonly setOnTop = (onTop: boolean): void =>
+    this.ipc.setOnTop(onTop)
+
   readonly pathOf = (file: File): string =>
     this.ipc.pathOf(file)
 

@@ -9,8 +9,9 @@
  */
 import { normalizeCustomTheme } from '../utils/theme'
 import type { CustomTheme } from '../utils/theme'
-import { DEFAULT_DSP, normalizeDsp } from './dspChain'
+import { DEFAULT_DSP, normalizeDsp, normalizeEqGains } from './dspChain'
 import type { DspSettings } from './dspChain'
+import type { EqPreset } from './eqPresets'
 import type { OutputDevice } from './playback/outputs'
 import type { RepeatMode } from './playback/queue'
 
@@ -112,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
   writeTagsToFiles:  false,
   evenVolume:        false,
   output:            null,
+  carryOn:           true,
   compactSize:       { width: 560, height: 240 },
   expandedSize:      { width: 1200, height: 800 },
   uiFont:            'montserrat',
@@ -124,6 +126,8 @@ export const DEFAULT_SETTINGS: Settings = {
   accentDark:        '#00e5d1',
   accentLight:       '#00a595',
   dsp:               DEFAULT_DSP,
+  eqPresets:         [],
+  miniOnTop:         false,
   showSubfolders:    true,
   showBeatMarkers:   false,
   showChordAnalysis: true,
@@ -153,6 +157,11 @@ const BOUNDS = {
 const ACCEPT: Partial<Record<keyof Settings, (value: unknown) => unknown>> = {
   dsp: value =>
     normalizeDsp(value as DspSettings | undefined),
+  eqPresets: value =>
+    Array.isArray(value)
+      ? value.flatMap(({ name, gains }: Partial<EqPreset> = {}) =>
+        typeof name === 'string' && name !== '' && Array.isArray(gains) ? [{ name, gains: normalizeEqGains(gains) }] : [])
+      : undefined,
   customTheme: value =>
     value ? normalizeCustomTheme(value as CustomTheme) : null,
   compactSize:  acceptWindowSize,
@@ -241,6 +250,9 @@ export interface Settings {
   /** Play every track about equally loud, whatever it was mastered at. */
   readonly evenVolume: boolean
 
+  /** Start what is very long where it was left. */
+  readonly carryOn: boolean
+
   /** What to play through; `null` for whatever the system does. */
   readonly output: OutputDevice | null
 
@@ -276,6 +288,12 @@ export interface Settings {
 
   /** The processing chain's parameters, global rather than per track. */
   readonly dsp: DspSettings
+
+  /** Equaliser curves that were drawn here and given a name. */
+  readonly eqPresets: readonly EqPreset[]
+
+  /** Keep the small player above every other window. */
+  readonly miniOnTop: boolean
 
   /**
    * List the current folder's immediate subfolders above the tracks in the

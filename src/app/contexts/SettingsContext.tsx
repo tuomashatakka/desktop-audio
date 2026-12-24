@@ -11,6 +11,7 @@ import { useStoredState } from '../hooks/useStoredState'
 import type { Change } from '../hooks/useStoredState'
 import { normalizeDsp } from '../services/dspChain'
 import type { DspSettings } from '../services/dspChain'
+import type { EqPreset } from '../services/eqPresets'
 import type { OutputDevice } from '../services/playback/outputs'
 import type { RepeatMode } from '../services/playback/queue'
 import {
@@ -52,6 +53,9 @@ interface SettingsActions {
   readonly setWriteTagsToFiles: (write: boolean) => void
   readonly setEvenVolume:       (even: boolean) => void
   readonly setOutput:           (output: OutputDevice | null) => void
+  readonly setCarryOn:          (carryOn: boolean) => void
+  readonly setEqPresets:        (presets: readonly EqPreset[]) => void
+  readonly setMiniOnTop:        (onTop: boolean) => void
   readonly setCompactSize:      (size: WindowSize) => void
   readonly setExpandedSize:     (size: WindowSize) => void
   readonly setUiFont:           (font: UiFont) => void
@@ -158,6 +162,9 @@ function createActions (update: Update): SettingsActions {
     setWriteTagsToFiles: setter('writeTagsToFiles'),
     setEvenVolume:       setter('evenVolume'),
     setOutput:           setter('output'),
+    setCarryOn:          setter('carryOn'),
+    setEqPresets:        setter('eqPresets'),
+    setMiniOnTop:        setter('miniOnTop'),
     setCompactSize:      setter('compactSize'),
     setExpandedSize:     setter('expandedSize'),
     setUiFont:           setter('uiFont'),

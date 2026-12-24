@@ -82,6 +82,8 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('window:is-maximized'),
   setWindowSize: (width, height) =>
     ipcRenderer.send('window:set-size', width, height),
+  setOnTop: onTop =>
+    ipcRenderer.send('window:set-on-top', onTop),
 
   getVersion: () =>
     ipcRenderer.invoke('app:version'),

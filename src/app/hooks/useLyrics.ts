@@ -37,8 +37,10 @@ export function useLyrics (track: Track | null): Lyrics | null | undefined {
           setLoaded(loadedOf(track.id, (row ?? track).lyrics))
       })
       .catch(() => {
+        // Not to be had just now, which takes nothing away from what is being read.
         if (live)
-          setLoaded(loadedOf(track.id, undefined))
+          setLoaded(current =>
+            current?.trackId === track.id ? current : loadedOf(track.id, undefined)(current))
       })
 
     return () => {

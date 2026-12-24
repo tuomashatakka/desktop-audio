@@ -20,6 +20,9 @@ export interface HostBridge {
   /** Resize the window's content area (matches `window.innerWidth/innerHeight`). */
   setWindowSize (width: number, height: number): void
 
+  /** Keep the window above every other, or no longer; absent where there is none to keep. */
+  readonly setOnTop?: (onTop: boolean) => void
+
   /** Show a file in the system's file manager; absent where there is none. */
   readonly revealFile?: (path: string) => void
 

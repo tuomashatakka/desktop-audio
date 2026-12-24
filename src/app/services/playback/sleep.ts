@@ -2,7 +2,7 @@
 
 
 /** How long the end takes, so that it wakes nobody. */
-const FADE_S = 20
+export const FADE_S = 20
 
 /** What there is to choose from, in the order one button goes through it. */
 export const SLEEP_CHOICES: readonly SleepAfter[] = [ 15, 30, 60, 'track' ]
@@ -56,7 +56,11 @@ export function nextSleep (sleep: Sleep | null): SleepAfter | null {
   return SLEEP_CHOICES[sleep ? SLEEP_CHOICES.indexOf(sleep.after) + 1 : 0] ?? null
 }
 
-/** Whether it should have been over by now, whatever the timers say. */
+/** Until it is time, whatever the timers say; for ever, where there is no saying when. */
+export function secondsLeft (sleep: Sleep | null): number {
+  return sleep?.at ? (sleep.at - Date.now()) / 1000 : Infinity
+}
+
 export function isPast (sleep: Sleep | null): boolean {
-  return sleep !== null && sleep.at !== null && Date.now() > sleep.at
+  return secondsLeft(sleep) < 0
 }

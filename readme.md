@@ -39,6 +39,9 @@ master about equally loud. Tracks are judged by how loud they sound (ITU-R BS.17
 streaming services do), not by their peaks, and a quiet one is only raised as far as it
 goes without distorting. It is measured from the audio, so no tags are needed.
 
+**Audiobooks, mixes and concerts** — anything of twenty minutes or more — go on where you
+left them, however much else you played in between.
+
 **Play through** any device from the same page: speakers for everything else, the good
 headphones for this. Unplug them and it pauses, instead of telling the whole room.
 
@@ -66,6 +69,9 @@ wired **downstream of the chain**. So the spectrum shows what is coming out
 rather than what went in, and a band you lift lifts the ground under the bump
 you just drew. Both share a logarithmic frequency axis, because on a linear one
 thirteen of the sixteen bands would land in the leftmost tenth.
+
+Start from a preset — more bass, less bass, voices, small speakers, listening quietly at
+night — or draw a curve and keep it under a name of its own.
 
 Bypassing a module sets neutral parameters instead of unplugging it: splicing a
 node in or out of a running graph shifts the sample stream in time and clicks,
@@ -171,7 +177,8 @@ Drag the window smaller and the player rebuilds itself around whatever room is
 left. The buttons go before the artwork does — a cover is the fastest way to
 tell what is playing, so it shrinks and stays pinned to the left rather than
 being dropped. The title and the progress line are the last things standing. At
-its smallest it's a strip of chrome that still plays your music.
+its smallest it's a strip of chrome that still plays your music. *Settings → Appearance*
+has a switch to keep it above your other windows.
 
 | | | |
 |:--:|:--:|:--:|

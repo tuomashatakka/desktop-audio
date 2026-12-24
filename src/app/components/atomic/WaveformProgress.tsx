@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef } from 'react'
-import type { Loop } from '../../services/playback/engine'
+import type { Loop } from '../../services/playback/state'
 import type { BeatMarker } from '../../services/types'
 
 

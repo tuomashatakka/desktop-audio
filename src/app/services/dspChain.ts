@@ -386,8 +386,9 @@ export function withEqGain (dsp: DspSettings, index: number, gain: number): DspS
   }
 }
 
-export function withFlatEq (dsp: DspSettings): DspSettings {
-  return { ...dsp, eq: { ...dsp.eq, gains: DEFAULT_DSP.eq.gains }}
+/** A whole curve at once, and to be heard: nobody picks one for the equaliser to stay off. */
+export function withEqCurve (dsp: DspSettings, gains: readonly number[]): DspSettings {
+  return { ...dsp, eq: { on: true, gains }}
 }
 
 export function withEqEnabled (dsp: DspSettings, on: boolean): DspSettings {
@@ -418,6 +419,14 @@ function record (value: unknown): Record<string, unknown> {
     : {}
 }
 
+/** Whatever was stored, as one gain per band: how many there are is not for it to say. */
+export function normalizeEqGains (stored: unknown): readonly number[] {
+  const gains        = Array.isArray(stored) ? stored as unknown[] : []
+  const { min, max } = DSP_RANGES.eqGain
+  return EQ_BANDS.map((_, i) =>
+    num(gains[i], 0, min, max))
+}
+
 /**
  * Coerce anything at all into usable settings.
  *
@@ -436,16 +445,12 @@ export function normalizeDsp (value: unknown): DspSettings {
   const comp = record(raw.compressor)
   const lim  = record(raw.limiter)
 
-  const stored = Array.isArray(eq.gains) ? eq.gains as unknown[] : []
-  const r      = DSP_RANGES
+  const r    = DSP_RANGES
 
   return {
     eq: {
-      on: bool(eq.on, DEFAULT_DSP.eq.on),
-
-      // Length comes from EQ_BANDS, never from the stored value.
-      gains: EQ_BANDS.map((_, index) =>
-        num(stored[index], 0, r.eqGain.min, r.eqGain.max)),
+      on:    bool(eq.on, DEFAULT_DSP.eq.on),
+      gains: normalizeEqGains(eq.gains),
     },
 
     compressor: {

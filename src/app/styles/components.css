@@ -2411,6 +2411,18 @@
     float: none;
   }
 
+  .eq-presets {
+    display:     flex;
+    gap:         var(--sp-1);
+    align-items: center;
+
+    > select {
+      inline-size:   auto;
+      padding-block: var(--sp-1);
+      font-size:     var(--text-sm);
+    }
+  }
+
   /*
    * The module's name and its bypass in one control. Set in the panel's label
    * voice — the same size, weight and tracking as the `dt`s in the harmony

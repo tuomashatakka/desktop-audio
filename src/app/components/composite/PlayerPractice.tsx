@@ -1,6 +1,6 @@
 import { useAudio } from '../../contexts'
 import { RATE_BOUNDS, RATE_STEP } from '../../services/playback/engine'
-import type { Loop } from '../../services/playback/engine'
+import type { Loop } from '../../services/playback/state'
 import { formatTime } from '../../utils/time'
 import { Button } from '../atomic/Button'
 

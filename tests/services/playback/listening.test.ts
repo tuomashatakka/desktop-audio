@@ -48,6 +48,10 @@ describe('a track that was listened to', () => {
 
     listening.resume(70, 100)
     expect(listen(70, 100, 100)).toEqual([])
+
+    // One the library does not know the length of may turn out to have one.
+    listening.resume(10, 0)
+    expect(listen(10, 100, 100)).toEqual([ 50 ])
   })
 
   it('does not count for as long as nobody knows how long it is', () => {

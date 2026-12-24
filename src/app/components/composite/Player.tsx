@@ -3,7 +3,7 @@ import { useAudio, useNowPlaying, usePlaybackTime, useSettings, useUI } from '..
 import type { PlayerMode, RepeatMode, Track } from '../../contexts'
 import { useHeightTier, useLyricsScroll, useWindowScale } from '../../hooks'
 import { useArtwork } from '../../hooks/useArtwork'
-import type { Loop } from '../../services/playback/engine'
+import type { Loop } from '../../services/playback/state'
 import { nextSleep } from '../../services/playback/sleep'
 import type { Sleep } from '../../services/playback/sleep'
 import { REPEAT_LABELS } from '../../services/settings'

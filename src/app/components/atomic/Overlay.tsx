@@ -72,8 +72,9 @@ export function Overlay ({
       aria-labelledby={ labelledBy }
       data-variant={ variant }
       closedby='any'
-      onClose={ () => {
-        if (open)
+      onClose={ event => {
+        // React has it bubble, out of the portal of any dialog that was opened from here.
+        if (open && event.target === event.currentTarget)
           onClose()
       } }>
       {closeButton &&

@@ -213,6 +213,9 @@ export function handleWindowControls (): void {
   ipcMain.handle('window:is-maximized', event =>
     windowOf(event)?.isMaximized() ?? false)
 
+  ipcMain.on('window:set-on-top', (event, onTop: boolean) =>
+    windowOf(event)?.setAlwaysOnTop(onTop))
+
   // *Content* size, so the values round-trip with the renderer's own
   // `innerWidth`/`innerHeight`. A maximized window ignores it, hence the first
   // step.

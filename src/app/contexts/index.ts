@@ -10,7 +10,7 @@ export { SettingsProvider, useSettings } from './SettingsContext'
 
 export {
   DSP_RANGES, EQ_BANDS,
-  withEqGain, withFlatEq, withEqEnabled, withCompressor, withLimiter,
+  withEqGain, withEqCurve, withEqEnabled, withCompressor, withLimiter,
   type DspSettings, type DynamicsModule,
 } from '../services/dspChain'
 

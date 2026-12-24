@@ -14,6 +14,9 @@ const SHORT_S = 3
 
 const AIFF_RATE = 44_100
 
+/** Few enough that a book of them is quickly made. */
+const BOOK_RATE = 4000
+
 const TRACKS = [
   { file: 'Loud/01 First.wav', title: 'First', artist: 'Xylo', album: 'Loud', trackNumber: 1, seconds: LONG_S },
   { file: 'Loud/02 Second.wav', title: 'Second', artist: 'Xylo', album: 'Loud', trackNumber: 2, seconds: LONG_S },
@@ -61,6 +64,11 @@ export async function createSandbox (): Promise<Sandbox> {
 export async function fillWithExtremes (music: string): Promise<void> {
   for (const [ title, amplitude ] of [[ 'Shouted', 28_000 ], [ 'Whispered', 1767 ]] as const)
     await writeTags(await put(path.join(music, `${title}.wav`), toneWav(LONG_S, 440, amplitude)), { title })
+}
+
+/** Something one does not hear in one go: twenty-five minutes, in as few bytes as that takes. */
+export async function putBook (music: string): Promise<void> {
+  await put(path.join(music, 'Someone - The Book.wav'), toneWav(25 * 60, 220, 8000, BOOK_RATE))
 }
 
 /** Many small files, for finding out what a library of them does to the app. */

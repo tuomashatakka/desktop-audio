@@ -129,6 +129,12 @@ export class Deck {
     this.pendingSeek = time
   }
 
+  /** Be at `time`, without the pause a jump takes where it is there already. */
+  rewindTo (time: number): void {
+    if (this.position !== time)
+      this.seek(time)
+  }
+
   /** `load` puts the rate back to the default one, so both are set. */
   setRate (rate: number): void {
     this.audio.defaultPlaybackRate = rate

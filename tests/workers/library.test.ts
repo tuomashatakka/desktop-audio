@@ -355,6 +355,26 @@ describe('the writer', () => {
     expect(writer.events).toHaveLength(6)
   })
 
+  it('leaves in a file what was asked for last, however busy it was then', async () => {
+    const tracks = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+      put(`${i}.mp3`, { title: `${i}` })))
+    await (await openScanner()).scan()
+
+    const last   = tracks.at(-1)!
+    const writer = await loadWorker('db-writer', { dbPath })
+    const edit   = (trackIds: readonly string[], patch: Readonly<Record<string, unknown>>) =>
+      writer.call('update-tracks', { trackIds, patch, toFile: true })
+
+    // A whole album, and then second thoughts about one of it before that is done.
+    await Promise.all([ edit(tracks, { rating: 3, mood: 'calm' }), edit([ last ], { rating: 5 }), edit([ last ], { genre: 'Jazz' }) ])
+    expect((await readLibrary()).find(({ id }) =>
+      id === last)).toMatchObject({ rating: 5, genre: 'Jazz' })
+
+    const { common } = await parseFile(last)
+    expect(common).toMatchObject({ genres: [ 'Jazz' ], mood: 'calm' })
+    expect(common.rating?.[0]?.rating).toBe(1)
+  })
+
   it('replaces and clears a cover, and does not keep the old one', async () => {
     const track = await put('one.mp3')
     await (await openScanner()).scan()

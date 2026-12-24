@@ -6,6 +6,7 @@
  * the playback engine, the library store — is not a component.
  */
 import { generateId } from '../utils/generateId'
+import { createSignal } from '../utils/signal'
 
 
 /** Long enough to read a sentence twice. */
@@ -19,16 +20,12 @@ const MAX_NOTICES = 3
 
 let notices: readonly Notice[] = []
 
-const listeners = new Set<() => void>()
+const changed = createSignal()
 
 export const noticeStore = {
   getSnapshot: (): readonly Notice[] =>
     notices,
-  subscribe: (listener: () => void): () => void => {
-    listeners.add(listener)
-    return () =>
-      listeners.delete(listener)
-  },
+  subscribe: changed.subscribe,
 }
 
 export type NoticeTone = 'info' | 'error'
@@ -54,8 +51,7 @@ interface NewNotice extends Pick<Notice, 'message' | 'action'>, Partial<Pick<Not
 
 function publish (next: readonly Notice[]): void {
   notices = next
-  for (const listener of listeners)
-    listener()
+  changed.emit()
 }
 
 export function dismiss (id: string): void {

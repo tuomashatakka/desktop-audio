@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createDspChain, dspNodeValues, normalizeDsp,
-  withCompressor, withEqEnabled, withEqGain, withFlatEq, withLimiter,
+  withCompressor, withEqCurve, withEqEnabled, withEqGain, withLimiter,
   BAND_Q, DEFAULT_DSP, DSP_RANGES, EQ_BANDS,
 } from '../../src/app/services/dspChain'
 import type { DspSettings } from '../../src/app/services/dspChain'
@@ -284,12 +284,10 @@ describe('combinators', () => {
     expect(withEqGain(stunted, 0, 5).eq.gains).toHaveLength(EQ_BANDS.length)
   })
 
-  it('flatten every band without touching the enabled flag', () => {
-    const flat = withFlatEq(withEqGain(withEqEnabled(DEFAULT_DSP, true), 9, -8))
-
-    expect(flat.eq.on).toBe(true)
-    expect(flat.eq.gains.every(gain =>
-      gain === 0)).toBe(true)
+  it('take a whole curve, and have it be heard', () => {
+    const curve = EQ_BANDS.map((_, i) =>
+      i % 3)
+    expect(withEqCurve(withEqEnabled(DEFAULT_DSP, false), curve).eq).toEqual({ on: true, gains: curve })
   })
 
   it('patch one dynamics field at a time', () => {

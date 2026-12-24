@@ -130,6 +130,12 @@ describe('normalizeSettings', () => {
     expect(dsp.compressor.threshold).toBe(-60)
   })
 
+  it('keeps the curves that can still be made sense of', () => {
+    const { eqPresets } = normalizeSettings({ eqPresets: [{ name: 'Mine', gains: [ 3, 900 ]}, { name: '' }, 'junk', { gains: []}]})
+    expect(eqPresets).toHaveLength(1)
+    expect(eqPresets[0]?.gains.slice(0, 3)).toEqual([ 3, 12, 0 ])
+  })
+
   it('drops what this build does not know', () => {
     expect(normalizeSettings({ defaultDensity: 'compact' })).not.toHaveProperty('defaultDensity')
   })

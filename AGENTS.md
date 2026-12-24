@@ -345,7 +345,11 @@ The device to play through is a setting, and `useOutput` only hands it to the en
 it is there. When it goes, playback pauses rather than carrying on through the speakers.
 
 Chromium says nothing on Linux when a Bluetooth headset or a sound server's device goes, so
-there `onOutputsChange` looks every two seconds, for as long as anyone wants to know.
+there `useOutputDevices` looks every two seconds, but only while something is playing.
+
+What is twenty minutes or longer goes on where it was left (`playback/bookmarks`), whatever
+was played in between. The engine asks for the place as it enters a track and notes it as it
+leaves one: `underway` is what the time is of, which for a moment is not the current track.
 
 The sleep timer (`playback/sleep`) belongs to the engine as well: it is the one that knows
 when a track ends. It fades with a gain of its own (`Dimmer`), after the volume's. Taking a
@@ -489,6 +493,8 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
 - **Missing is not the same as unreadable.** A file is only forgotten when the folder
   it was in was actually read: an unplugged drive looks just like an empty one.
 - **An absent key in a patch means "leave alone"; `undefined` means "clear".**
+- **Files are written one request after another** (`inLine`). An edit reads the file's tags
+  and writes them back, so of two at once the first would undo the second.
 - **Removing a folder is undoable** for a few seconds, and only then forgotten —
   edits that live nowhere else go with it.
 
@@ -561,6 +567,9 @@ custom properties or `data-*` attributes on `document.documentElement`:
 | `showSpectrumNotes` | `boolean` | default `false` | `showNotes` on `FrequencyMatrix`; off skips the `findPeaks` pass entirely |
 | `crossfade` | `number` | `0`–`12` seconds | `PlaybackEngine.setCrossfade` |
 | `evenVolume` | `boolean` | default `false` | `PlaybackEngine.setEvenVolume` |
+| `carryOn` | `boolean` | default `true` | `Bookmarks.isOn` |
+| `miniOnTop` | `boolean` | default `false` | `HostBridge.setOnTop`, while the window is small |
+| `eqPresets` | `EqPreset[]` | curves saved on the audio page | — |
 | `output` | `OutputDevice \| null` | default `null`, the system's own | `PlaybackEngine.setOutput`, while it is connected |
 | `writeTagsToFiles` | `boolean` | default `false` | `toFile` on `updateTracks` / `setArtwork` |
 

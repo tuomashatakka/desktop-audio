@@ -40,7 +40,7 @@ export class Listening {
 
     this.heard   += position - this.position
     this.position = position
-    if (this.isCounted || !(this.heard >= enoughOf(duration)))
+    if (this.isCounted || this.heard < enoughOf(duration))
       return false
 
     this.isCounted = true
@@ -48,7 +48,7 @@ export class Listening {
   }
 }
 
-/** `NaN` for as long as nobody knows how long the track is, which nothing is enough of. */
+/** Nothing is enough of a track for as long as nobody knows how long it is. */
 function enoughOf (duration: number): number {
-  return Math.min(duration * ENOUGH_SHARE, ENOUGH_S)
+  return duration > 0 ? Math.min(duration * ENOUGH_SHARE, ENOUGH_S) : Infinity
 }

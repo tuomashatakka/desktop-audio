@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { PromptDialog } from '../../../src/app/components/atomic'
+import { Overlay, PromptDialog } from '../../../src/app/components/atomic'
 
 
 const prompt = (open: boolean, onConfirm = vi.fn()) =>
@@ -28,5 +28,19 @@ describe('PromptDialog', () => {
     fireEvent.change(field(), { target: { value: ' Mix ' }})
     fireEvent.click(screen.getByRole('button', { name: 'OK' }))
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith('Mix')
+  })
+
+  it('closes without taking the overlay it was opened from along', () => {
+    const onClose = vi.fn()
+    const onOuter = vi.fn()
+    render(
+      <Overlay open label='Outer' onClose={ onOuter }>
+        <PromptDialog open title='Inner' placeholder='Name' onConfirm={ vi.fn() } onClose={ onClose } />
+      </Overlay>
+    )
+
+    fireEvent(screen.getByRole('dialog', { name: 'Inner' }), new Event('close'))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onOuter).not.toHaveBeenCalled()
   })
 })
