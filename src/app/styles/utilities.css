@@ -37,6 +37,15 @@
 
 
 /*
+ * What one might want to copy. Everything else is interface, and dragging across
+ * that is not a way of selecting it — see `body` in base.css.
+ */
+:where(.player-info, .player-lyrics pre, .file-info dd, .notice, [id='settings-about']) {
+  user-select: text;
+}
+
+
+/*
  * The elevated-surface recipe, which several components had each re-written.
  *
  * `:where()` keeps its specificity at zero, but note that specificity is not

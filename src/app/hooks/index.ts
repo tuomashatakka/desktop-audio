@@ -16,6 +16,8 @@ export * from './useLyricsScroll'
 
 export * from './useFileDrop'
 
+export * from './useInterfaceManners'
+
 export * from './useAutoNowPlaying'
 
 export * from './usePlaybackSession'

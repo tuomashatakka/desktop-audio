@@ -59,6 +59,17 @@ test.describe('the library', () => {
   })
 })
 
+test('the cover hides the icon that stands in for one', async ({ running: { page }}) => {
+  await row(page, 'First').dblclick()
+
+  const card = page.locator('.player-overlay .album-art-card')
+  await expect(card.locator('img')).toBeVisible()
+  expect(await card.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.tagName
+  })).toBe('IMG')
+})
+
 test.describe('playback', () => {
   test('plays, pauses and seeks', async ({ running: { page }}) => {
     await play(page, 'First')
@@ -408,6 +419,72 @@ test('slows down, and goes round a loop', async ({ running: { page }}) => {
   expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1.2)
   expect(positions.some((time, i) =>
     time < (positions[i - 1] ?? 0))).toBe(true)
+})
+
+test('lets one copy what is worth copying, and nothing else', async ({ running: { page }}) => {
+  // What a drag from one corner of `selector` to the other selects.
+  const dragOver = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!
+    await page.mouse.move(box.x + 2, box.y + 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 2, box.y + box.height - 2, { steps: 4 })
+    await page.mouse.up()
+    return await page.evaluate(() =>
+      getSelection()?.toString()
+        .trim())
+  }
+
+  await row(page, 'First').dblclick()
+  expect(await dragOver('.player-overlay .player-info')).toMatch(/first/i)
+
+  await page.keyboard.press('Escape')
+  await page.evaluate(() =>
+    getSelection()?.removeAllRanges())
+  expect(await dragOver('.library-toolbar')).toBe('')
+
+  await page.keyboard.press('Control+,')
+  await page.keyboard.press('Control+a')
+  expect(await page.evaluate(() =>
+    getSelection()?.toString())).toBe('')
+  await page.keyboard.press('Escape')
+
+  // Fields keep to themselves, and work as ever.
+  const search = page.locator('.titlebar-search input')
+  await search.fill('something')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('x')
+  await expect(search).toHaveValue('x')
+})
+
+test('starts a drag only on what is meant to be dragged', async ({ running: { page }}) => {
+  await page.evaluate(() => {
+    const started: string[] = []
+    Object.assign(globalThis, { started })
+    addEventListener('dragstart', event => {
+      if (!event.defaultPrevented)
+        started.push((event.target as Element).className)
+    })
+  })
+
+  const drag = async (selector: string) => {
+    const box = (await page.locator(selector).first()
+      .boundingBox())!
+    await page.mouse.move(box.x + 10, box.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 60, box.y + 40, { steps: 4 })
+    await page.mouse.up()
+    return await page.evaluate(() =>
+      (globalThis as unknown as { started: string[] }).started.splice(0))
+  }
+
+  expect(await drag('.track-row')).toEqual([ expect.stringContaining('track-row') ])
+  expect(await drag('.track-row .album-art')).toEqual([ expect.stringContaining('track-row') ])
+
+  await row(page, 'First').dblclick()
+  await page.evaluate(() =>
+    getSelection()?.selectAllChildren(document.querySelector('.player-overlay .player-info')!))
+  expect(await drag('.player-overlay .player-info .track-title span')).toEqual([])
+  expect(await drag('.player-overlay .album-art-card')).toEqual([])
 })
 
 // The window has no frame of its own: with the page gone there is nothing to see.

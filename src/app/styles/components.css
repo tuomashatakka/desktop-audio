@@ -28,7 +28,6 @@
     color:          inherit;
     font-size:      var(--text-base);
     font-weight:    var(--font-medium);
-    user-select:    none;
     transition:
       color var(--duration-fast) var(--ease),
       background-color var(--duration-fast) var(--ease),
@@ -1379,11 +1378,19 @@
     background:    var(--bg-raised);
     box-shadow:    var(--shadow-card);
     place-items:   center;
+
     transition:
       width var(--duration) var(--ease-emphasis),
       box-shadow var(--duration-fast) var(--ease);
 
+    > * {
+      grid-area: 1 / 1;
+    }
+
+    /* Positioned, or the icon it covers would be painted over it: anything less
+       than opaque is, being a layer of its own. */
     img {
+      position:        relative;
       inline-size:     100%;
       block-size:      100%;
       object-fit:      cover;

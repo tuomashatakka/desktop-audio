@@ -21,6 +21,12 @@
     max-inline-size: 100%;
   }
 
+  /* Browsers let one drag any picture out as a file, which means decoding all of
+     it there and then. Rows and cards are dragged as what they are instead. */
+  img {
+    -webkit-user-drag: none;
+  }
+
   :where(input, button, textarea, select) {
     font: inherit;
   }
@@ -80,10 +86,13 @@
   }
 
   body {
-    color:              var(--text);
-    background:         transparent;
-    font-family:        var(--font);
-    font-size:          var(--text-base);
+    color:       var(--text);
+    background:  transparent;
+    font-family: var(--font);
+    font-size:   var(--text-base);
+
+    /* An interface, not a document. What can be selected is in utilities.css. */
+    user-select:        none;
     -webkit-app-region: no-drag;
   }
 

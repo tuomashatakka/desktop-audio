@@ -414,7 +414,6 @@
   color:                 var(--text-muted);
   font-size:             var(--text-sm);
   white-space:           nowrap;
-  user-select:           none;
   transition:            color var(--duration-fast) var(--ease);
 
   &:hover {
@@ -452,12 +451,11 @@
  * scroll tick, so an enter animation would fire on each wheel movement.
  */
 .track-row {
-  position:    absolute;
-  inset:       var(--rows-top, 0) 0 auto;
-  block-size:  var(--row-h);
-  contain:     strict;
-  cursor:      default;
-  user-select: none;
+  position:   absolute;
+  inset:      var(--rows-top, 0) 0 auto;
+  block-size: var(--row-h);
+  contain:    strict;
+  cursor:     default;
 
   &:hover {
     background: var(--bg-hover);
@@ -1239,7 +1237,6 @@
     text-transform:        uppercase;
     letter-spacing:        0.04em;
     cursor:                pointer;
-    user-select:           none;
     list-style:            none;
     transition:            color var(--duration-fast) var(--ease);
 

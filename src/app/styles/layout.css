@@ -107,7 +107,6 @@
   min-block-size:     var(--titlebar-h);
   border-block-end:   1px solid var(--border);
   background:         var(--bg-raised);
-  user-select:        none;
   -webkit-app-region: drag;
 
   > .menu-toggle {
@@ -322,7 +321,6 @@
     font-weight:           var(--font-medium);
     text-transform:        uppercase;
     cursor:                pointer;
-    user-select:           none;
     list-style:            none;
     transition:            color var(--duration-fast) var(--ease);
 

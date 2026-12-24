@@ -96,14 +96,15 @@ type PlayerProps = {
 /**
  * The cover. A picture, and only a picture — the window-size toggle that used
  * to live on it is its own labelled control in `.player-actions`.
+ *
+ * The icon is always there, under the picture: a cover can turn out to be missing
+ * after all, when the track is from a folder that has since been removed.
  */
 function PlayerArtwork ({ art }: PlayerArtworkProps) {
   return <figure className='player-art'>
     <span className='album-art-card'>
-      {art
-        ? <img src={ art } alt='' decoding='async' />
-        : <Icon className='art-fallback' name='music' />
-      }
+      <Icon className='art-fallback' name='music' />
+      {art && <img src={ art } alt='' decoding='async' />}
     </span>
   </figure>
 }
