@@ -68,4 +68,43 @@ describe('useArranged', () => {
     expect(render({ ...wanted, order: null }).result.current).toBeNull()
     expect(render({ ...wanted, tracks: [ ...wanted.tracks ]}).result.current).toBeNull()
   })
+
+  describe('one that was known already', () => {
+    // Looked at before, by somebody else.
+    async function comeBack (tracks: readonly Track[]) {
+      const wanted = { tracks, order: TITLE, grouping: 'none' } as const
+      const before = render(wanted)
+      await waitFor(() =>
+        expect(before.result.current).not.toBeNull())
+      before.unmount()
+      return { wanted, ...render(wanted) }
+    }
+
+    it('stays until what replaces it is ready', async () => {
+      const tracks                       = library(5000)
+      const { wanted, result, rerender } = await comeBack(tracks)
+      const known                        = result.current
+
+      const edited = tracks.map(track =>
+        ({ ...track, genre: 'New' }))
+      rerender({ ...wanted, tracks: edited })
+      expect(result.current).toBe(known)
+      await waitFor(() =>
+        expect(result.current?.groups[0]?.tracks[0]?.genre).toBe('New'))
+    })
+
+    it('is not followed by an older one', async () => {
+      const tracks                       = library(5000)
+      const { wanted, result, rerender } = await comeBack(tracks)
+
+      rerender({ ...wanted, order: { key: 'title', dir: 'desc' }})
+      await waitFor(() =>
+        expect(firstTitles(result.current)?.[0]).toBe('5000'))
+      rerender(wanted)
+      expect(firstTitles(result.current)?.[0]).toBe('1')
+
+      rerender({ ...wanted, tracks: [ ...tracks ]})
+      expect(firstTitles(result.current)?.[0]).toBe('1')
+    })
+  })
 })

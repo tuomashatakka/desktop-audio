@@ -31,14 +31,14 @@ interface StepsOptions<Input> {
  * @returns `null` while a large input is being worked on for the first time.
  */
 export function useSteps<Input, Output> (steps: (input: Input) => Steps<Output>, { input, size, kind }: StepsOptions<Input>): Output | null {
-  const isSmall             = size <= SMALL
-  const [ later, setLater ] = useState<{ readonly output: Output } | null>(null)
+  const isSmall           = size <= SMALL
+  const [ last, setLast ] = useState<{ readonly output: Output } | null>(null)
 
   const [ worker ] = useState(() =>
     createLatest(async (wanted: Input, signal) =>
       await runInSlices(steps(wanted), signal), output =>
       startTransition(() =>
-        setLater({ output }))))
+        setLast({ output }))))
 
   const now = useMemo(() =>
     isSmall ? { output: runNow(steps(input)) } : null, [ steps, isSmall, input ])
@@ -53,5 +53,10 @@ export function useSteps<Input, Output> (steps: (input: Input) => Steps<Output>,
       worker.request(input)
   }, [ worker, isSmall, input ])
 
-  return (now ?? later)?.output ?? null
+  // What there was at once is the last result as much as any other: without it the next
+  // one that takes a while would have nothing to stand in for it, or something older.
+  if (now && last !== now)
+    setLast(now)
+
+  return (now ?? last)?.output ?? null
 }

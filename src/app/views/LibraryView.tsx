@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { useUI, useLibrary, useAudio, useSettings, isGridDensity } from '../contexts'
-import type { Playlist, PlaybackList, Track } from '../contexts'
+import type { GroupScope, Playlist, PlaybackList, Track } from '../contexts'
 import { useSearched } from '../hooks/useSearched'
 import { useTrackMenu } from '../hooks/useTrackMenu'
 import { Button, PromptDialog } from '../components/atomic'
@@ -16,6 +16,23 @@ import { LibraryToolbar } from './LibraryToolbar'
 
 
 const NONE: readonly Track[] = []
+
+/** The last place looked at in each list, which is the one to be gone back to. */
+const lastPlace = new WeakMap<readonly Track[], { readonly name: string; readonly tracks: readonly Track[] }>()
+
+/** What of a list is in a folder and a group — the very same one, if that is asked for again. */
+function placeIn (tracks: readonly Track[], folder: string | null, group: GroupScope | null): readonly Track[] {
+  const name  = JSON.stringify([ folder, group?.grouping, group?.key ])
+  const known = lastPlace.get(tracks)
+  if (known?.name === name)
+    return known.tracks
+
+  const inside = tracks.filter(track =>
+    (!folder || isWithin(track.path, folder)) &&
+    (!group || bucketKey(track, group.grouping) === group.key))
+  lastPlace.set(tracks, { name, tracks: inside })
+  return inside
+}
 
 /** Why the list in front of the user is empty, in its own words. */
 function emptyHint (searching: boolean, list: PlaybackList | null, playlist: Playlist | undefined): string {
@@ -57,9 +74,7 @@ function useShownList () {
     if (!selectedFolderPath && !selectedGroup)
       return filteredTracks
 
-    return filteredTracks.filter(track =>
-      (!selectedFolderPath || isWithin(track.path, selectedFolderPath)) &&
-      (!selectedGroup || bucketKey(track, selectedGroup.grouping) === selectedGroup.key))
+    return placeIn(filteredTracks, selectedFolderPath, selectedGroup)
   }, [ own, ownFound, selectedGroup, selectedFolderPath, filteredTracks ])
 
   /** Moving rows about in a filtered list would move them somewhere unseen. */

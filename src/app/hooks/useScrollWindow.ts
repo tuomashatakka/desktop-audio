@@ -26,9 +26,6 @@ const HURRIED_OVERSCAN_PX = STEP_PX
 /** Without another jump for this long, there is. */
 const SETTLED_MS = 100
 
-/** Before layout — and in a test, always — there is no height to read. */
-const FALLBACK_HEIGHT_PX = 800
-
 /** What can be seen, in whole steps, and how much is there around it. */
 interface Visible {
   readonly top:     number
@@ -76,13 +73,15 @@ export function useScrollWindow (
   subject?: unknown
 ): ScrollWindow {
   const offset                  = useRef(0)
-  const seen                    = useRef({ scrollTop: 0, height: FALLBACK_HEIGHT_PX })
-  const [ visible, setVisible ] = useState<Visible>({
-    subject,
-    top:    0,
-    bottom: FALLBACK_HEIGHT_PX,
-    margin: HURRIED_OVERSCAN_PX,
-  })
+  // Before layout there is no height to read, but nothing is taller than the window.
+  const [ visible, setVisible ] = useState<Visible>(() =>
+    ({
+      subject,
+      top:    0,
+      bottom: Math.ceil(window.innerHeight / STEP_PX) * STEP_PX,
+      margin: HURRIED_OVERSCAN_PX,
+    }))
+  const seen = useRef({ scrollTop: 0, height: visible.bottom })
 
   // During the render, so that the margin is never made for a list that has just gone.
   if (visible.subject !== subject)
@@ -94,7 +93,7 @@ export function useScrollWindow (
       return
 
     const { scrollTop, clientHeight } = element
-    const height                      = clientHeight || FALLBACK_HEIGHT_PX
+    const height                      = clientHeight || window.innerHeight
     const start                       = scrollTop - (content.current?.offsetTop ?? 0)
     const end                         = start + height
     offset.current                    = start

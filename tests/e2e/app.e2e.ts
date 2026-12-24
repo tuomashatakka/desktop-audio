@@ -652,6 +652,40 @@ for (const [ count, shown ] of [[ 1200, '1,200' ], [ 2400, '2,400' ]] as const)
     await expectNoGaps()
   })
 
+test('stays where it was in a long list that was left and come back to, when something in it changes', async ({ running: { page }, sandbox }) => {
+  const long = path.join(sandbox.root, 'long')
+  await fillWithTracks(long, 2400)
+  await configure(page, long)
+  await expect(page.locator('.library-status')).toContainText('2,400 tracks', { timeout: 30_000 })
+  await openSidebar(page)
+  await page.getByRole('treeitem', { name: 'long' }).click()
+  await page.locator('.breadcrumbs').getByRole('button', { name: 'Library' })
+    .click()
+
+  const list = page.locator('.track-scroll')
+  await expect(page.locator('.track-row').first()).toBeVisible()
+  await list.evaluate(element => {
+    element.scrollTop = 30_000
+    // Every offset it is ever at from here on.
+    Object.assign(globalThis, { seen: [] as number[] })
+    element.addEventListener('scroll', () =>
+      (globalThis as unknown as { seen: number[] }).seen.push(element.scrollTop))
+  })
+  await page.waitForTimeout(400)
+
+  const track = page.locator('.track-row').nth(12)
+  await track.click({ button: 'right' })
+  await menuItem(page, 'Edit tags').click()
+  await page.getByRole('textbox', { name: 'Genre' }).fill('Edited')
+  await page.getByRole('button', { name: 'Save Changes' }).click()
+  await expect(page.locator('.notice')).toContainText('Saved')
+  await page.waitForTimeout(400)
+
+  expect(await page.evaluate(() =>
+    Math.min(...(globalThis as unknown as { seen: number[] }).seen))).toBeGreaterThan(29_000)
+  await expect(page.locator('.track-row').nth(12)).toBeVisible()
+})
+
 test('goes to the song that is playing, past however many folders', async ({ running: { page }, sandbox }) => {
   const nested = path.join(sandbox.root, 'nested')
   await fillWithTracks(nested, 900, 400)
