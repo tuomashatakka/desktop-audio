@@ -179,6 +179,7 @@
     --player-bar-h:   72px;
     --track-head-h:   34px;
     --settings-nav-w: 200px;
+    --sheet-max-h:    min(calc(100dvb - var(--sp-8)), 760px);
     --titlebar-btn-w: 46px;
 
     /* DSP controls — the fader travel and the knob dial are structural, not decorative */

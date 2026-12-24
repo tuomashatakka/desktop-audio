@@ -118,3 +118,15 @@ export const row = (page: Page, title: string) =>
 export const position = async (page: Page): Promise<number> =>
   await page.locator('.app-player .waveform-input').evaluate(input =>
     (input as HTMLInputElement).valueAsNumber)
+
+/** Something to choose in the menu that is open. */
+export const menuItem = (page: Page, name: string | RegExp) =>
+  page.locator('.popover-panel:popover-open').getByRole('button', { name })
+
+/** Start `title` and get the player out of the way again. */
+export async function play (page: Page, title: string): Promise<void> {
+  await row(page, title).dblclick()
+  await expect(page.locator('.player-overlay')).toHaveAttribute('open', '')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.player-overlay')).not.toHaveAttribute('open', '')
+}

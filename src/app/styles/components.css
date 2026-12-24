@@ -393,7 +393,7 @@
 
     &[data-variant='sheet'] {
       inline-size:    min(calc(100vi - var(--sp-8)), 880px);
-      max-block-size: min(calc(100dvb - var(--sp-8)), 760px);
+      max-block-size: var(--sheet-max-h);
       overflow:       auto;
       translate:      0 calc(-1 * var(--shift-md));
       scale:          0.97;

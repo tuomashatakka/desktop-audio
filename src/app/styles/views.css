@@ -761,6 +761,10 @@
   margin-inline:         auto;
   padding:               var(--sp-6) var(--sp-8);
 
+  /* As tall whatever is in it: a sheet that shrinks around a short section takes the
+     menu away from under the pointer. Less its two borders, or it would scroll. */
+  min-block-size: calc(var(--sheet-max-h) - 2px);
+
   /* The section the address names, or the first when it names none. */
   &:not(:has(.settings-pane > section:target)) a[href='#settings-library'],
   &:has([id='settings-library']:target) a[href='#settings-library'],
@@ -811,6 +815,9 @@
     padding:       var(--sp-6);
     border-radius: var(--radius-lg);
     background:    var(--bg-raised);
+
+    /* Going to one shows it, menu and all, from the top. */
+    scroll-margin-block-start: 100vb;
   }
 
   > section:target,

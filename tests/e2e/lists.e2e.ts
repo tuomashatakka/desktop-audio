@@ -1,0 +1,181 @@
+/**
+ * Lists too long to all be on the page: that there are rows wherever one looks, and that
+ * one stays where one was, which only a browser that lays them out can tell.
+ */
+import path from 'node:path'
+import { configure, expect, menuItem, openSidebar, play, test } from './app'
+import { fillWithTracks } from './music'
+
+
+test('keeps group headings in view, and one\'s place when regrouping', async ({ running: { page }, sandbox }) => {
+  const crowded = path.join(sandbox.root, 'albums')
+  await fillWithTracks(crowded, 400)
+  await configure(page, crowded)
+  await expect(page.locator('.library-status')).toContainText('400 tracks')
+
+  const groupBy = (name: string) =>
+    page.getByRole('group', { name: 'Group tracks by' }).getByText(name)
+      .click()
+
+  /** The first heading and the first row showing below the column header. */
+  const top = () =>
+    page.evaluate(() => {
+      const { bottom } = document.querySelector('.track-header')!.getBoundingClientRect()
+      const heading    = Array.from(document.querySelectorAll('.track-group-heading'), element =>
+        element.getBoundingClientRect())
+        .find(box =>
+          box.bottom > bottom)
+      const line = Math.max(bottom, heading && heading.top <= bottom + 1 ? heading.bottom : 0)
+      const row  = Array.from(document.querySelectorAll('.track-row')).find(element =>
+        element.getBoundingClientRect().bottom > line + 1)
+      return { heading: heading && Math.round(heading.top - bottom), title: row?.querySelector('.col-title')?.textContent }
+    })
+
+  await groupBy('Album')
+  await page.locator('.track-scroll').evaluate(element =>
+    element.scrollTo(0, 5000))
+  await expect.poll(async () =>
+    (await top()).heading).toBeLessThanOrEqual(0)
+
+  const { title } = await top()
+  expect(title).toBeTruthy()
+
+  await groupBy('None')
+  await expect.poll(async () =>
+    (await top()).title).toBe(title)
+  await groupBy('Artist')
+  await expect.poll(async () =>
+    (await top()).title).toBe(title)
+})
+
+// A long list is arranged a moment after the folders above it come or go, and a short
+// one in the same go. Each has once been left without rows where the other was not.
+for (const [ count, shown ] of [[ 1200, '1,200' ], [ 2400, '2,400' ]] as const)
+  test(`has rows wherever a list of ${shown} is, whatever comes and goes above it`, async ({ running: { page }, sandbox }) => {
+    const nested = path.join(sandbox.root, 'nested')
+    await fillWithTracks(nested, count, 400)
+    await configure(page, nested)
+    await expect(page.locator('.library-status')).toContainText(`${shown} tracks`, { timeout: 30_000 })
+    await openSidebar(page)
+    await page.getByRole('treeitem', { name: 'nested' }).click()
+
+    const list    = page.locator('.track-scroll')
+    const folders = page.locator('.folder-entry')
+    const group   = async (by: string) =>
+      await page.locator('.toolbar-controls label', { hasText: by }).click()
+
+    const scrollTo = async (offset: number) =>
+      await list.evaluate((element, top) =>
+        new Promise(resolve => {
+          element.addEventListener('scroll', () =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(resolve)), { once: true })
+          element.scrollTop = top
+        }), offset)
+
+    /** As far down as can be seen there is a row, a heading, or the gap between two groups. */
+    const expectNoGaps = async () =>
+      await expect.poll(async () =>
+        await list.evaluate(element => {
+          const { left, bottom } = element.getBoundingClientRect()
+          return [ 30, 60, 90, 120, 150, 180, 300, 400 ].filter(distance =>
+            !document.elementFromPoint(left + 200, bottom - distance)
+              ?.closest('.track-row, .track-group-heading, .folder-entry')).length
+        })).toBeLessThan(2)
+
+    await expect(folders.first()).toBeVisible()
+    await page.getByRole('columnheader', { name: 'Artist' }).click()
+    await scrollTo(1000)
+    await group('Album')
+    await expect(folders).toHaveCount(0)
+    await expectNoGaps()
+
+    // Opened like this, the list has never seen how tall one of its folders is.
+    await page.locator('.playlist-list button', { hasText: 'Last played' }).click()
+    await page.getByRole('treeitem', { name: 'nested' }).click()
+    await expect(page.locator('.track-group-heading').first()).toBeVisible()
+    await scrollTo(9000)
+    await group('None')
+    await expect(page.locator('.track-group-heading')).toHaveCount(0)
+    await expectNoGaps()
+  })
+
+test('stays where it was in a long list that was left and come back to, when something in it changes', async ({ running: { page }, sandbox }) => {
+  const long = path.join(sandbox.root, 'long')
+  await fillWithTracks(long, 2400)
+  await configure(page, long)
+  await expect(page.locator('.library-status')).toContainText('2,400 tracks', { timeout: 30_000 })
+  await openSidebar(page)
+  await page.getByRole('treeitem', { name: 'long' }).click()
+  await page.locator('.breadcrumbs').getByRole('button', { name: 'Library' })
+    .click()
+
+  const list = page.locator('.track-scroll')
+  await expect(page.locator('.track-row').first()).toBeVisible()
+  await list.evaluate(element => {
+    element.scrollTop = 30_000
+    // Every offset it is ever at from here on.
+    Object.assign(globalThis, { seen: [] as number[] })
+    element.addEventListener('scroll', () =>
+      (globalThis as unknown as { seen: number[] }).seen.push(element.scrollTop))
+  })
+  await page.waitForTimeout(400)
+
+  const track = page.locator('.track-row').nth(12)
+  await track.click({ button: 'right' })
+  await menuItem(page, 'Edit tags').click()
+  await page.getByRole('textbox', { name: 'Genre' }).fill('Edited')
+  await page.getByRole('button', { name: 'Save Changes' }).click()
+  await expect(page.locator('.notice')).toContainText('Saved')
+  await page.waitForTimeout(400)
+
+  expect(await page.evaluate(() =>
+    Math.min(...(globalThis as unknown as { seen: number[] }).seen))).toBeGreaterThan(29_000)
+  await expect(page.locator('.track-row').nth(12)).toBeVisible()
+})
+
+test('goes to the song that is playing, past however many folders', async ({ running: { page }, sandbox }) => {
+  const nested = path.join(sandbox.root, 'nested')
+  await fillWithTracks(nested, 900, 400)
+  await configure(page, nested)
+  await expect(page.locator('.library-status')).toContainText('900 tracks', { timeout: 30_000 })
+  await openSidebar(page)
+
+  await page.locator('.titlebar-search input').fill('song 450')
+  await play(page, 'Song 450')
+  await page.locator('.app-player').getByRole('button', { name: 'Pause' })
+    .click()
+  await page.locator('.titlebar-search input').fill('')
+
+  // Each of these is a list of its own, that starts at its top.
+  await page.locator('.playlist-list button', { hasText: 'Last played' }).click()
+  await page.getByRole('treeitem', { name: 'nested' }).click()
+  await expect(page.locator('.track-row[aria-current="true"]')).toBeInViewport({ ratio: 1 })
+})
+
+// What is far away is not in the page until it has been scrolled to.
+test('goes to the ends of long lists from the keyboard', async ({ running: { page }, sandbox }) => {
+  const crowded = path.join(sandbox.root, 'folders')
+  await fillWithTracks(crowded, 900, 300)
+  await configure(page, crowded)
+  await expect(page.locator('.library-status')).toContainText('900 tracks')
+
+  const focused = page.locator(':focus')
+  await page.locator('.track-row').first()
+    .click()
+  await page.keyboard.press('End')
+  await expect(focused).toHaveAttribute('data-track-id', /Song 899/)
+  await expect(focused).toBeInViewport()
+  await page.keyboard.press('Home')
+  await expect(focused).toHaveAttribute('data-track-id', /Song 0/)
+  await expect(focused).toBeInViewport()
+
+  await openSidebar(page)
+  await page.getByRole('treeitem', { name: 'folders' }).focus()
+  await page.keyboard.press('End')
+  await expect(focused).toHaveAttribute('data-tree-path', /Artist 299/)
+  await expect(focused).toBeInViewport()
+  expect(await page.getByRole('treeitem').count()).toBeLessThan(100)
+  await page.keyboard.press('Home')
+  await expect(focused).toHaveAttribute('data-tree-path', /folders$/)
+})
