@@ -57,7 +57,7 @@ function describe (track: Track, artwork: string | null): MediaMetadata {
   })
 }
 
-export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlaying, duration }: PlaybackState): void {
+export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlaying, duration, rate }: PlaybackState): void {
   const data = useData()
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Registers handlers on `navigator.mediaSession`, an object the browser owns.
@@ -114,10 +114,10 @@ export function useMediaSession (engine: PlaybackEngine, { currentTrack, isPlayi
     // other than the passage of time has moved the position.
     const report = () => {
       if (duration > 0)
-        target.setPositionState({ duration, position: Math.min(engine.getTime(), duration), playbackRate: 1 })
+        target.setPositionState({ duration, position: Math.min(engine.getTime(), duration), playbackRate: rate })
     }
 
     report()
     return engine.subscribeSeek(report)
-  }, [ engine, currentTrack, isPlaying, duration ])
+  }, [ engine, currentTrack, isPlaying, duration, rate ])
 }

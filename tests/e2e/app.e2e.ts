@@ -295,6 +295,49 @@ test('the window can be shrunk to a mini player and brought back', async ({ runn
       innerHeight)).toBeGreaterThan(500)
 })
 
+// Three things are never to be behind a mode, a layer or the edge of the window.
+test('the full player keeps its title, seek bar and transport on screen at any size', async ({ running: { app, page }}) => {
+  await row(page, 'First').dblclick()
+
+  const player = page.locator('.player-overlay')
+
+  for (const view of [ 'default', 'analysis' ]) {
+    await expect(player.locator('.player-view')).toHaveAttribute('data-mode', view)
+    for (const [ width, height ] of [[ 1200, 800 ], [ 720, 800 ], [ 640, 560 ], [ 480, 700 ], [ 360, 500 ]] as const) {
+      await resizeTo(app, width, height)
+      for (const part of [ '.track-title', '.progress-section', '.playback-controls' ])
+        await expect(player.locator(part), `${part} in ${view}, ${width}×${height}`).toBeInViewport({ ratio: 1 })
+    }
+    await resizeTo(app, 1200, 800)
+    if (view === 'default')
+      await player.locator('.analysis-toggle').click()
+  }
+})
+
+test('slows down, and goes round a loop', async ({ running: { page }}) => {
+  await row(page, 'First').dblclick()
+
+  const player = page.locator('.player-overlay')
+  await player.locator('.analysis-toggle').click()
+  await page.keyboard.press(',')
+  await page.keyboard.press(',')
+  await expect(player.locator('.rate-reset')).toHaveText('90%')
+
+  await page.keyboard.press('b')
+  await page.waitForTimeout(700)
+  await page.keyboard.press('b')
+  await expect(player.getByRole('button', { name: 'Stop looping' })).toBeVisible()
+
+  const positions: number[] = []
+  for (let i = 0; i < 12; i++) {
+    positions.push(await position(page))
+    await page.waitForTimeout(150)
+  }
+  expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1.2)
+  expect(positions.some((time, i) =>
+    time < (positions[i - 1] ?? 0))).toBe(true)
+})
+
 // The window has no frame of its own: with the page gone there is nothing to see.
 test('comes back when its page crashes', async ({ running: { app }}) => {
   const rows = async () =>

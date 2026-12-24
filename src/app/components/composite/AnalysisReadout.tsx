@@ -23,7 +23,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { TrackAnalysis, ChordSegment, BeatMarker } from '../../services/types'
-import { usePlaybackTime } from '../../contexts'
+import { useAudio, usePlaybackTime } from '../../contexts'
 import { useSlidingLane } from '../../hooks/useSlidingLane'
 import type { TrackAnalysisState } from '../../hooks/useTrackAnalysis'
 
@@ -162,12 +162,13 @@ export function meterOf (beats: readonly BeatMarker[]): number | null {
  * needs a timer to clean up after it.
  */
 function ChordRibbon ({ chords, isPlaying, animate }: ChordRibbonProps) {
+  const { rate }    = useAudio()
   const currentTime = usePlaybackTime(animate)
 
   // Queued chords are placed from here rather than from the start of the track:
   // an hour in, that would be a quarter of a million pixels away.
   const origin  = Math.floor(currentTime / ORIGIN_STEP_S) * ORIGIN_STEP_S
-  const laneRef = useSlidingLane<HTMLOListElement>(currentTime - origin, animate && isPlaying)
+  const laneRef = useSlidingLane<HTMLOListElement>(currentTime - origin, animate && isPlaying, rate)
 
   const index    = chordAt(chords, currentTime)
   const current  = index >= 0 ? chords[index] : undefined
@@ -224,12 +225,15 @@ function ChordRibbon ({ chords, isPlaying, animate }: ChordRibbonProps) {
  * so all three line up down one gutter without any of the blocks knowing about
  * the others.
  *
+ * The tempo is the one being heard: slow the music down and it goes with it.
+ *
  * The meter comes off the beat grid the resolver already produced. A clip too
  * short to have a beat has neither a tempo nor a meter, and a row nothing can be
  * said in is simply absent — see {@link meterOf}.
  */
 function KeyTempo ({ analysis }: KeyTempoProps) {
-  const meter = meterOf(analysis.beats)
+  const { rate } = useAudio()
+  const meter    = meterOf(analysis.beats)
 
   return <dl className='track-meta'>
     <div>
@@ -242,7 +246,7 @@ function KeyTempo ({ analysis }: KeyTempoProps) {
         <dt className='readout-label'>Tempo</dt>
 
         <dd>
-          {analysis.tempo.bpm.toFixed(1)}
+          {(analysis.tempo.bpm * rate).toFixed(1)}
           {' '}
           <abbr title='beats per minute'>bpm</abbr>
         </dd>

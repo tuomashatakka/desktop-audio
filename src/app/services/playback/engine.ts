@@ -45,6 +45,15 @@ const PRELOAD_AHEAD_S = 20
  */
 const HANDOVER_WINDOW_S = 0.6
 
+/** Slower and faster than this stops sounding like the same music. */
+export const RATE_BOUNDS = { min: 0.5, max: 1.5 } as const
+
+/** One notch of speed, whatever asks for it. */
+export const RATE_STEP = 0.05
+
+/** Two marks closer together than this are a change of mind, not a loop. */
+const MIN_LOOP_S = 0.25
+
 /** How long a pause lasts before the audio device is given back. */
 const SUSPEND_AFTER_MS = 10_000
 
@@ -69,6 +78,8 @@ const INITIAL_STATE: PlaybackState = {
   queueIndex:   -1,
   history:      [],
   analyzer:     null,
+  rate:         1,
+  loop:         null,
 }
 
 /** Everything about playback except where in the track it is. */
@@ -89,6 +100,18 @@ export interface PlaybackState {
    */
   readonly history:  readonly Track[]
   readonly analyzer: AnalyserNode | null
+
+  /** How fast it plays, at the same pitch. 1 is as recorded. */
+  readonly rate: number
+
+  /** The part of the current track that is being gone over. */
+  readonly loop: Loop | null
+}
+
+/** A stretch to play over and over; `end` is still to come while it is `null`. */
+export interface Loop {
+  readonly start: number
+  readonly end:   number | null
 }
 
 /** Enough of a session to pick it up where it was left. */
@@ -222,14 +245,19 @@ export class PlaybackEngine {
     this.standby.release()
     this.queue = { ...this.queue, index: -1 }
     this.publishTime(0)
-    this.publish({ isPlaying: false, isLoading: false, currentTrack: null, queueIndex: -1, duration: 0 })
+    this.publish({ isPlaying: false, isLoading: false, currentTrack: null, queueIndex: -1, duration: 0, loop: null })
     this.suspendWhenIdle()
   }
 
   readonly seek = (time: number): void => {
     clearTimeout(this.handoverTimer)
 
-    const target = Math.max(0, Math.min(time, this.state.duration || time))
+    const target   = Math.max(0, Math.min(time, this.state.duration || time))
+    const { loop } = this.state
+
+    // Going somewhere else is how one is done with a loop.
+    if (loop && loop.end !== null && (target < loop.start || target > loop.end))
+      this.publish({ loop: null })
     this.active.seek(target)
     this.publishTime(target)
     for (const listener of this.seekListeners)
@@ -239,6 +267,42 @@ export class PlaybackEngine {
   readonly seekBy = (seconds: number): void => {
     if (this.state.currentTrack)
       this.seek(this.time + seconds)
+  }
+
+  readonly setRate = (rate: number): void => {
+    // Whole notches, or a few steps down and up again end beside normal speed.
+    const notched = Math.round(rate / RATE_STEP) / Math.round(1 / RATE_STEP)
+    const next    = Math.max(RATE_BOUNDS.min, Math.min(RATE_BOUNDS.max, notched))
+    this.active.setRate(next)
+    this.standby.setRate(next)
+    this.publish({ rate: next })
+    // Whatever is on a timer was timed at the old one.
+    if (this.state.isPlaying)
+      this.tick()
+  }
+
+  /**
+   * One button's worth of looping: here is where it starts, here is where it
+   * ends — and round it goes — and enough of that.
+   */
+  readonly markLoop = (): void => {
+    const { loop, currentTrack } = this.state
+    const here                   = this.active.position
+    if (!currentTrack)
+      return
+
+    if (!loop) {
+      this.publish({ loop: { start: here, end: null }})
+      return
+    }
+
+    const start  = Math.min(loop.start, here)
+    const end    = Math.max(loop.start, here)
+    const isDone = loop.end !== null || end - start < MIN_LOOP_S
+
+    this.publish({ loop: isDone ? null : { start, end }})
+    if (!isDone)
+      this.seek(start)
   }
 
   readonly next = (): void => {
@@ -476,7 +540,12 @@ export class PlaybackEngine {
           this.publish({ isPlaying: false })
       },
       ended: () => {
-        if (!this.handOver(0) && !this.advance(1))
+        const { loop } = this.state
+        if (loop && loop.end !== null) {
+          this.seek(loop.start)
+          void this.start()
+        }
+        else if (!this.handOver(0) && !this.advance(1))
           this.finish()
       },
       error: () => {
@@ -498,23 +567,36 @@ export class PlaybackEngine {
   }
 
   private tick (): void {
-    const { audio } = this.active
-    this.publishTime(this.active.position)
+    const { audio, position } = this.active
+    const { loop, rate }      = this.state
+    this.publishTime(position)
+    clearTimeout(this.handoverTimer)
 
-    const remaining = audio.duration - this.active.position
+    if (loop && loop.end !== null) {
+      this.whenDue((loop.end - position) / rate, () =>
+        this.seek(loop.start))
+      return
+    }
+
+    const remaining = (audio.duration - position) / rate
     if (!Number.isFinite(remaining) || audio.loop)
       return
 
-    const fade = Math.min(this.crossfade, audio.duration * MAX_FADE_SHARE)
+    const fade = Math.min(this.crossfade, audio.duration * MAX_FADE_SHARE / rate)
     if (remaining < Math.max(PRELOAD_AHEAD_S, fade * 2))
       this.prepareNext()
 
-    clearTimeout(this.handoverTimer)
     if (fade > 0 && remaining <= fade)
       this.handOver(remaining)
-    else if (remaining < HANDOVER_WINDOW_S && this.state.isPlaying)
-      this.handoverTimer = setTimeout(() =>
-        this.handOver(0), remaining * 1000)
+    else
+      this.whenDue(remaining, () =>
+        this.handOver(0))
+  }
+
+  /** Ticks come too far apart to land on a moment; the last stretch is timed. */
+  private whenDue (seconds: number, action: Listener): void {
+    if (seconds < HANDOVER_WINDOW_S && this.state.isPlaying)
+      this.handoverTimer = setTimeout(action, Math.max(0, seconds) * 1000)
   }
 
   private nextTrack (): Track | null {
@@ -575,6 +657,7 @@ export class PlaybackEngine {
       queueIndex:   index,
       queue:        this.queue.tracks,
       duration:     track.duration,
+      loop:         null,
       history:      [ track, ...this.state.history.filter(played =>
         played.id !== track.id) ].slice(0, MAX_HISTORY),
     })

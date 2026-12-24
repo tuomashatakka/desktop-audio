@@ -1,5 +1,7 @@
 export type KeybindingAction =
   | 'edit-tags' |
+  'faster' |
+  'mark-loop' |
   'mute' |
   'next-track' |
   'open-library' |
@@ -11,6 +13,7 @@ export type KeybindingAction =
   'seek-backward' |
   'seek-forward' |
   'shuffle' |
+  'slower' |
   'toggle-lyrics' |
   'toggle-sidebar' |
   'volume-down' |

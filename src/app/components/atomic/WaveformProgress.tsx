@@ -1,4 +1,5 @@
 import { useId, useMemo } from 'react'
+import type { Loop } from '../../services/playback/engine'
 import type { BeatMarker } from '../../services/types'
 
 
@@ -10,8 +11,11 @@ interface WaveformProgressProps {
   readonly onSeek:      (time: number) => void
   readonly bars?:       Float32Array | null
   readonly markers?:    readonly BeatMarker[]
-  readonly barCount?:   number
-  readonly compact?:    boolean
+
+  /** The part being repeated. While it has no end yet, it ends where playback is. */
+  readonly loop?:     Loop | null
+  readonly barCount?: number
+  readonly compact?:  boolean
 }
 
 /**
@@ -46,12 +50,20 @@ function markerPath (
     .join('')
 }
 
+/** What to shade, in seconds. A loop without an end yet goes up to `position`. */
+function loopSpan (loop: Loop | null, position: number) {
+  return loop
+    ? { start: loop.start, length: Math.max(0, (loop.end ?? position) - loop.start) }
+    : { start: 0, length: 0 }
+}
+
 export function WaveformProgress ({
   currentTime,
   duration,
   onSeek,
   bars: externalBars = null,
   markers = [],
+  loop = null,
   barCount: barCountProp,
   compact = false,
 }: WaveformProgressProps) {
@@ -67,6 +79,7 @@ export function WaveformProgress ({
   const position     = Math.max(0, Math.min(safeDuration, currentTime))
   const progress     = safeDuration > 0 ? position / safeDuration : 0
   const playedWidth  = progress * barCount
+  const looped       = loopSpan(loop, position)
   const beatMarkers  = useMemo(() =>
     markerPath(markers, safeDuration, barCount, false), [ markers, safeDuration, barCount ])
   const downbeats = useMemo(() =>
@@ -88,6 +101,12 @@ export function WaveformProgress ({
           <rect width={ playedWidth } height='1' />
         </clipPath>
       </defs>
+
+      <rect
+        className='waveform-loop'
+        x={ looped.start / (safeDuration || 1) * barCount }
+        width={ looped.length / (safeDuration || 1) * barCount }
+        height='1' />
 
       <use className='waveform-shape waveform-unplayed' href={ `#${waveformId}` } />
 

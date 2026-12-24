@@ -24,6 +24,8 @@ export class FakeAudio extends EventTarget {
   duration = NaN
   readyState = 0
   loop = false
+  playbackRate = 1
+  defaultPlaybackRate = 1
   paused = true
   ended = false
 

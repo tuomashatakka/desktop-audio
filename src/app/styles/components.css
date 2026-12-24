@@ -1535,6 +1535,50 @@
     }
   }
 
+  /*
+   * Speed and the loop, in the corner across from the volume. They belong to
+   * the view one plays along with, and fade in and out with it.
+   */
+  .player-practice {
+    position:           absolute;
+    z-index:            var(--z-sticky);
+    inset-inline-start: var(--sp-6);
+    inset-block-end:    var(--sp-6);
+    display:            none;
+    align-items:        center;
+    gap:                var(--sp-1);
+    border:             0;
+    color:              var(--text-muted);
+    opacity:            0;
+    transition:
+      opacity var(--duration) var(--ease),
+      display var(--duration) allow-discrete;
+
+    .player-overlay [data-mode='analysis'] & {
+      display: flex;
+      opacity: 1;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+
+    .slider {
+      inline-size: 96px;
+    }
+
+    .button {
+      padding-inline:       var(--sp-2);
+      color:                inherit;
+      font-family:          var(--font-mono);
+      font-variant-numeric: tabular-nums;
+
+      &[aria-pressed='true'] {
+        color: var(--accent);
+      }
+    }
+  }
+
   .mode-badge {
     position:         absolute;
     inset-inline-end: var(--sp-0-5);
@@ -2524,6 +2568,11 @@
     stroke:           none;
     transform-box:    fill-box;
     transform-origin: center;
+  }
+
+  /* The part being repeated, behind the bars. */
+  .waveform-loop {
+    fill: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   /* Hairline fallbacks have no fill; their stroke stays pinned to device pixels. */

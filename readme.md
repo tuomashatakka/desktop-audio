@@ -124,6 +124,14 @@ analysed, it says so** rather than spinning — some formats simply cannot be de
 Beat markers are **off by default** and switch on under **Settings →
 Preferences**, alongside the chord and key readouts.
 
+### Playing along
+
+In the corner of the analysis view are the two things practising takes. **Speed**
+goes from half to one and a half times, at the same pitch, and the tempo shown
+follows it. **A–B** repeats a part: press where it starts, press where it ends, press
+again when you have it. <kbd>,</kbd> <kbd>.</kbd> and <kbd>B</kbd> do the same, from
+anywhere, with one hand.
+
 ## Lyrics
 
 Lyrics come from the file's own tags, or from an `.lrc` file beside it, and lay over
@@ -180,6 +188,10 @@ Select as you would in a file manager — <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or
 file it in a playlist, drag it to the sidebar, or edit the tags of a whole album
 together. Edits are kept in the library, and written into the files too if you switch
 that on. Deleting a playlist or removing a folder can be undone.
+
+Playlists come and go as `.m3u8` files: export one from its menu, import one from the
+sidebar or by dropping it on the window. Tracks are recognised by the end of their
+path, so a list still works when the music is kept somewhere else.
 
 Alt-clicking one group applies its next state to every group. Right-clicking the table header
 opens the column picker exactly at the pointer; every field, including year and

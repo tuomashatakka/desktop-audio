@@ -3,6 +3,7 @@ import { useAudio, useNowPlaying, usePlaybackTime, useSettings, useUI } from '..
 import type { PlayerMode, RepeatMode, Track } from '../../contexts'
 import { useHeightTier, useLyricsScroll, useWindowScale } from '../../hooks'
 import { useArtwork } from '../../hooks/useArtwork'
+import type { Loop } from '../../services/playback/engine'
 import { REPEAT_LABELS } from '../../services/settings'
 import type { BeatMarker } from '../../services/types'
 import { lineAt } from '../../utils/lyrics'
@@ -12,6 +13,7 @@ import { Button, Icon, IconButton } from '../atomic'
 import { WaveformProgress } from '../atomic/WaveformProgress'
 import { AnalysisReadout } from './AnalysisReadout'
 import { FrequencyMatrix } from './FrequencyMatrix'
+import { PlayerPractice } from './PlayerPractice'
 
 
 /** Cycle order for the repeat button: off → whole queue → single track. */
@@ -61,6 +63,7 @@ type PlayerProgressProps = {
   readonly duration: number
   readonly waveform: Float32Array | null
   readonly markers:  readonly BeatMarker[] | undefined
+  readonly loop:     Loop | null
   readonly onSeek:   (time: number) => void
 }
 
@@ -223,7 +226,7 @@ function PlayerLyrics ({ lyrics, trackId, open, duration, onSeek }: PlayerLyrics
  * The seek bar and its clock: the only part of the player that has to change
  * while nothing but time is passing, and so the only part that does.
  */
-function PlayerProgress ({ duration, waveform, markers, onSeek }: PlayerProgressProps) {
+function PlayerProgress ({ duration, waveform, markers, loop, onSeek }: PlayerProgressProps) {
   const time = usePlaybackTime()
 
   return <section className='progress-section' aria-label='Playback position'>
@@ -232,6 +235,7 @@ function PlayerProgress ({ duration, waveform, markers, onSeek }: PlayerProgress
       duration={ duration }
       bars={ waveform }
       markers={ markers }
+      loop={ loop }
       onSeek={ onSeek } />
 
     <div className='time-row'>
@@ -410,9 +414,9 @@ function emptyFlag (track: Track | null): '' | undefined {
 export function Player ({ expanded = false }: PlayerProps) {
   const {
     overlay, openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
-  }                                                                                   = useUI()
-  const { currentTrack, isPlaying, duration, analyzer, toggle, seek, next, previous } = useAudio()
-  const { scene, waveform, analysis, lyrics }                                         = useNowPlaying()
+  }                                                                                         = useUI()
+  const { currentTrack, isPlaying, duration, loop, analyzer, toggle, seek, next, previous } = useAudio()
+  const { scene, waveform, analysis, lyrics }                                               = useNowPlaying()
   const {
     shuffle, setShuffle, repeatMode, setRepeatMode,
     showBeatMarkers, showChordAnalysis, showKeyAnalysis, showSpectrumNotes,
@@ -504,7 +508,7 @@ export function Player ({ expanded = false }: PlayerProps) {
         onResize={ toggleWindowScale }
         onClose={ closeOverlay } />
 
-      <PlayerProgress duration={ duration } waveform={ waveform } markers={ markers } onSeek={ seek } />
+      <PlayerProgress duration={ duration } waveform={ waveform } markers={ markers } loop={ loop } onSeek={ seek } />
 
       <PlayerTransport
         hasTrack={ Boolean(currentTrack) }
@@ -519,6 +523,7 @@ export function Player ({ expanded = false }: PlayerProps) {
         onRepeat={ () =>
           setRepeatMode(REPEAT_CYCLE[repeatMode]) } />
 
+      <PlayerPractice />
       <PlayerVolume />
     </div>
 

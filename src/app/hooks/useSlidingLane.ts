@@ -21,19 +21,23 @@ const TOLERANCE_S = 0.08
 
 interface Slide {
   readonly from:      number
+  readonly rate:      number
   readonly startedAt: number
   readonly animation: Animation
 }
 
-const positionOf = ({ from, startedAt }: Slide, now: number) =>
-  from + (now - startedAt) / 1000
+const positionOf = ({ from, rate, startedAt }: Slide, now: number) =>
+  from + (now - startedAt) / 1000 * rate
 
 /** Where the lane is, `seconds` in. The scale is the stylesheet's to decide. */
 const offset = (seconds: number) =>
   `calc(${(-seconds).toFixed(3)} * var(--chord-pps)) 0`
 
-/** @param seconds How far along the lane should be right now. */
-export function useSlidingLane<T extends HTMLElement> (seconds: number, moving: boolean): RefObject<T | null> {
+/**
+ * @param seconds How far along the lane should be right now.
+ * @param rate Seconds of lane per second of clock.
+ */
+export function useSlidingLane<T extends HTMLElement> (seconds: number, moving: boolean, rate: number): RefObject<T | null> {
   const ref   = useRef<T | null>(null)
   const slide = useRef<Slide | null>(null)
 
@@ -45,7 +49,7 @@ export function useSlidingLane<T extends HTMLElement> (seconds: number, moving: 
 
     const now     = performance.now()
     const running = slide.current
-    const inStep  = running !== null && now - running.startedAt < RUN_S * 500 &&
+    const inStep  = running?.rate === rate && now - running.startedAt < RUN_S * 500 &&
       Math.abs(positionOf(running, now) - seconds) < TOLERANCE_S
 
     if (moving && inStep)
@@ -57,14 +61,15 @@ export function useSlidingLane<T extends HTMLElement> (seconds: number, moving: 
 
     if (moving && !prefersReducedMotion())
       slide.current = {
+        rate,
         from:      seconds,
         startedAt: now,
         animation: lane.animate(
-          { translate: [ offset(seconds), offset(seconds + RUN_S) ]},
+          { translate: [ offset(seconds), offset(seconds + RUN_S * rate) ]},
           { duration: RUN_S * 1000, fill: 'forwards' }
         ),
       }
-  }, [ seconds, moving ])
+  }, [ seconds, moving, rate ])
 
   return ref
 }

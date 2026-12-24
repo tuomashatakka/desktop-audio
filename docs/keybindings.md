@@ -13,6 +13,8 @@ adapter; `useKeyboardShortcuts` maps resolved actions onto app services.
 | `N` / `Cmd/Ctrl + Right` | Next track |
 | `P` / `Cmd/Ctrl + Left` | Previous track |
 | `Shift + Right/Left` | Skip ten seconds forward or back |
+| `,` / `.` | Slower or faster, at the same pitch |
+| `B` | Start a loop, end it, stop looping |
 | `S` | Toggle shuffle |
 | `M` | Mute |
 | `Cmd/Ctrl + Up/Down` | Change volume |

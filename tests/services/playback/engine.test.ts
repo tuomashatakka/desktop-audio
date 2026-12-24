@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PlaybackEngine } from '../../../src/app/services/playback/engine'
+import { PlaybackEngine, RATE_BOUNDS, RATE_STEP } from '../../../src/app/services/playback/engine'
 import type { MediaHandle } from '../../../src/app/data/DataSource'
 import { audioContexts, audioElements } from '../../helpers/fakeAudio'
 import type { FakeAudio } from '../../helpers/fakeAudio'
@@ -337,6 +337,101 @@ describe('the transport', () => {
     engine.seekBy(-300)
     expect(engine.getTime()).toBe(0)
     expect(onSeek).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('practising', () => {
+  // Playing `a`, 100 s long and `at` seconds in.
+  async function practising (at = 0) {
+    const setup = setUp()
+    setup.engine.playQueue(album)
+    await settle()
+    setup.deckOf('a').become(100)
+    setup.deckOf('a').reach(at)
+    return { ...setup, audio: setup.deckOf('a') }
+  }
+
+  it('changes speed in whole notches, for this track and the ones after it', async () => {
+    const { engine, audio } = await practising()
+    engine.setRate(0.8)
+    expect(engine.getState().rate).toBe(0.8)
+    expect(audio).toMatchObject({ playbackRate: 0.8, defaultPlaybackRate: 0.8 })
+
+    for (let step = 0; step < 4; step++)
+      engine.setRate(engine.getState().rate + RATE_STEP)
+    expect(engine.getState().rate).toBe(1)
+
+    engine.setRate(9)
+    expect(engine.getState().rate).toBe(RATE_BOUNDS.max)
+    expect(audioElements.map(element =>
+      element.playbackRate)).toEqual([ RATE_BOUNDS.max, RATE_BOUNDS.max ])
+  })
+
+  it('reckons the end of the track at the speed it is playing at', async () => {
+    const { engine, audio, deckOf } = await practising(90)
+    deckOf('b').become(100)
+    engine.setRate(0.5)
+    audio.reach(99.8)
+    vi.advanceTimersByTime(300)
+    expect(engine.getState().currentTrack?.id).toBe('a')
+    vi.advanceTimersByTime(200)
+    expect(engine.getState().currentTrack?.id).toBe('b')
+  })
+
+  it('goes round between two marks until the third', async () => {
+    const { engine, audio } = await practising(10)
+    engine.markLoop()
+    expect(engine.getState().loop).toEqual({ start: 10, end: null })
+
+    audio.reach(20)
+    engine.markLoop()
+    expect(engine.getState().loop).toEqual({ start: 10, end: 20 })
+    expect(audio.currentTime).toBe(10)
+
+    audio.reach(19.9)
+    vi.advanceTimersByTime(150)
+    expect(audio.currentTime).toBe(10)
+
+    engine.markLoop()
+    expect(engine.getState().loop).toBeNull()
+  })
+
+  it('takes the marks in either order, and two in one place as none', async () => {
+    const { engine, audio } = await practising(20)
+    engine.markLoop()
+    audio.reach(10)
+    engine.markLoop()
+    expect(engine.getState().loop).toEqual({ start: 10, end: 20 })
+
+    engine.markLoop()
+    engine.markLoop()
+    engine.markLoop()
+    expect(engine.getState().loop).toBeNull()
+  })
+
+  it('loops right up to the end of the file', async () => {
+    const { engine, audio } = await practising(90)
+    engine.markLoop()
+    audio.reach(100)
+    engine.markLoop()
+    audio.finish()
+    expect(engine.getState()).toMatchObject({ currentTrack: { id: 'a' }, isPlaying: true })
+    expect(audio.currentTime).toBe(90)
+  })
+
+  it('is over when one goes elsewhere', async () => {
+    const { engine, audio } = await practising(10)
+    engine.markLoop()
+    audio.reach(20)
+    engine.markLoop()
+    engine.seek(15)
+    expect(engine.getState().loop).not.toBeNull()
+    engine.seek(50)
+    expect(engine.getState().loop).toBeNull()
+
+    engine.markLoop()
+    engine.next()
+    expect(engine.getState().loop).toBeNull()
   })
 })
 

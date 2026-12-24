@@ -25,7 +25,8 @@ const AudioContext  = createContext<AudioContextValue | null>(null)
 type Transport = Pick<
   PlaybackEngine,
   'play' | 'playQueue' | 'jumpTo' | 'pause' | 'resume' | 'toggle' | 'stop' | 'seek' | 'seekBy' | 'next' | 'previous' |
-  'enqueue' | 'enqueueNext' | 'removeFromQueue' | 'moveInQueue' | 'clearQueue' | 'reductionOf'
+  'enqueue' | 'enqueueNext' | 'removeFromQueue' | 'moveInQueue' | 'clearQueue' | 'reductionOf' |
+  'setRate' | 'markLoop'
 >
 
 /** Playback state plus the transport actions exposed to the UI. */
@@ -100,6 +101,8 @@ export function AudioProvider ({ children }: AudioProviderProps) {
       moveInQueue:     engine.moveInQueue,
       clearQueue:      engine.clearQueue,
       reductionOf:     engine.reductionOf,
+      setRate:         engine.setRate,
+      markLoop:        engine.markLoop,
     }), [ state, engine ])
 
   return <EngineContext.Provider value={ engine }>

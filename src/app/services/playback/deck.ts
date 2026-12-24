@@ -95,6 +95,12 @@ export class Deck {
     this.pendingSeek = time
   }
 
+  /** `load` puts the rate back to the default one, so both are set. */
+  setRate (rate: number): void {
+    this.audio.defaultPlaybackRate = rate
+    this.audio.playbackRate        = rate
+  }
+
   /** Set the fader outright. */
   setLevel (level: number): void {
     this.ramp(level, level, 0)

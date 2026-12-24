@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { actionForEvent } from '../../keybindings'
 import type { KeybindingAction } from '../../keybindings'
 import { useAudio, useSettings, useUI } from '../contexts'
+import { RATE_STEP } from '../services/playback/engine'
 import { listen } from '../utils/events'
 import { useKeybindings } from './useKeybindings'
 import { useLatestHandlers } from './useLatestHandlers'
@@ -25,7 +26,7 @@ const GLOBAL_EDITABLE_ACTIONS = new Set<KeybindingAction>([
 
 /** Holding one of these down is a way of asking for more of it. */
 const REPEATABLE_ACTIONS = new Set<KeybindingAction>([
-  'volume-up', 'volume-down', 'seek-forward', 'seek-backward',
+  'volume-up', 'volume-down', 'seek-forward', 'seek-backward', 'slower', 'faster',
 ])
 
 const VOLUME_STEP = 0.05
@@ -71,10 +72,10 @@ function focusSearch (): void {
  * through `navigator.mediaSession` — see `useMediaSession`.
  */
 export function useKeyboardShortcuts (): void {
-  const { currentTrack, toggle, seekBy, next, previous }                       = useAudio()
-  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }            = useSettings()
-  const { openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks } = useUI()
-  const { bindings }                                                           = useKeybindings()
+  const { currentTrack, toggle, seekBy, next, previous, rate, setRate, markLoop } = useAudio()
+  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }               = useSettings()
+  const { openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks }    = useUI()
+  const { bindings }                                                              = useKeybindings()
 
   const actions = useLatestHandlers<Record<KeybindingAction, () => void>>({
     'next-track':     next,
@@ -84,6 +85,11 @@ export function useKeyboardShortcuts (): void {
       seekBy(SEEK_STEP_S),
     'seek-backward': () =>
       seekBy(-SEEK_STEP_S),
+    'slower': () =>
+      setRate(rate - RATE_STEP),
+    'faster': () =>
+      setRate(rate + RATE_STEP),
+    'mark-loop': markLoop,
     'volume-up': () =>
       setVolume(volume + VOLUME_STEP),
     'volume-down': () =>

@@ -216,7 +216,7 @@ Where the two copies look different, **the place is what selects it**: the
 overlay's copy is outside `.app-shell`, so height-tier rules cannot reach it,
 and the analysis layout is scoped `.player-overlay &[data-mode='analysis']`.
 
-#### Two traps this invariant sets
+#### Three traps this invariant sets
 
 **Collapsed is not hidden.** `.player-content` is a `display: grid` with named
 areas in every height tier. Anything always-mounted that has *no* grid area
@@ -225,6 +225,11 @@ still a grid item, auto-places into an implicit row and adds the grid's `gap`,
 which is what once pushed the transport out of a 72px bar. See
 `.app-shell :is(.frequency-matrix, .analysis-readout, .player-lyrics)` in
 `layout.css`.
+
+**A container never matches a query about itself.** `.player-view` *is* the `player`
+container, so inside `@container player` it can only be named as an ancestor of what is
+being styled. A custom property set on it there silently does nothing — which once left
+the analysis view reserving half the window for a cover that was not showing.
 
 **Hiding a control can strand a whole layout.** `useWindowScale` is the only
 thing that resizes the window, and `.player-promote` exists only at the `normal`
@@ -297,6 +302,9 @@ repeats and "previous" goes back to what was heard.
 What the media elements report is the truth. `isPlaying` flips optimistically and
 their own events correct it; a load that resolves after a newer one was asked for
 discards itself.
+
+Speed and the A–B loop (`setRate`, `markLoop`) are the engine's too, because both change
+when a track ends. Everything it times is in seconds of clock: divide by `rate`.
 
 There is **no media-key or MPRIS code**. `useMediaSession` drives
 `navigator.mediaSession`, and Chromium publishes that to Now Playing, SMTC and
