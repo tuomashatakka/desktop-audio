@@ -60,6 +60,7 @@ type PlayerLyricsProps = {
 }
 
 type PlayerProgressProps = {
+  readonly trackId:  string | undefined
   readonly duration: number
   readonly waveform: Float32Array | null
   readonly markers:  readonly BeatMarker[] | undefined
@@ -226,11 +227,12 @@ function PlayerLyrics ({ lyrics, trackId, open, duration, onSeek }: PlayerLyrics
  * The seek bar and its clock: the only part of the player that has to change
  * while nothing but time is passing, and so the only part that does.
  */
-function PlayerProgress ({ duration, waveform, markers, loop, onSeek }: PlayerProgressProps) {
+function PlayerProgress ({ trackId, duration, waveform, markers, loop, onSeek }: PlayerProgressProps) {
   const time = usePlaybackTime()
 
   return <section className='progress-section' aria-label='Playback position'>
     <WaveformProgress
+      trackId={ trackId }
       currentTime={ time }
       duration={ duration }
       bars={ waveform }
@@ -508,7 +510,7 @@ export function Player ({ expanded = false }: PlayerProps) {
         onResize={ toggleWindowScale }
         onClose={ closeOverlay } />
 
-      <PlayerProgress duration={ duration } waveform={ waveform } markers={ markers } loop={ loop } onSeek={ seek } />
+      <PlayerProgress trackId={ currentTrack?.id } duration={ duration } waveform={ waveform } markers={ markers } loop={ loop } onSeek={ seek } />
 
       <PlayerTransport
         hasTrack={ Boolean(currentTrack) }

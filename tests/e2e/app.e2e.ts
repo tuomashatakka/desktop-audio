@@ -89,6 +89,35 @@ test.describe('playback', () => {
     await expect(player.getByRole('button', { name: 'Show audio analysis' })).toBeVisible()
   })
 
+  test('drags to the end of one track, not of every track after it', async ({ running: { page }}) => {
+    await play(page, 'First')
+
+    const title = page.locator('.app-player .track-title')
+    const box   = (await page.locator('.app-player .waveform-input').boundingBox())!
+    const y     = box.y + box.height / 2
+    await page.mouse.move(box.x + 5, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width + 5, y, { steps: 5 })
+    await expect(title).not.toHaveText('First')
+
+    const next = await title.textContent()
+    for (let i = 0; i < 20; i++) {
+      await page.mouse.move(box.x + box.width + 5 + i % 2 * 5, y)
+      await page.waitForTimeout(50)
+    }
+    await page.mouse.move(box.x + box.width / 2, y)
+    await page.mouse.move(box.x + box.width + 5, y)
+    await page.waitForTimeout(500)
+    await expect(title).toHaveText(next!)
+
+    // Letting go gives the seek bar back.
+    await page.mouse.up()
+    await page.mouse.click(box.x + box.width / 2, y)
+    await expect.poll(async () =>
+      await position(page)).toBeGreaterThan(20)
+    await expect(title).toHaveText(next!)
+  })
+
   test('runs on into the next track', async ({ running: { page }}) => {
     await page.getByRole('group', { name: 'Group tracks by' }).getByText('Album')
       .click()

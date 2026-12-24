@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, useRef } from 'react'
 import type { Loop } from '../../services/playback/engine'
 import type { BeatMarker } from '../../services/types'
 
@@ -9,8 +9,15 @@ interface WaveformProgressProps {
   readonly currentTime: number
   readonly duration:    number
   readonly onSeek:      (time: number) => void
-  readonly bars?:       Float32Array | null
-  readonly markers?:    readonly BeatMarker[]
+
+  /**
+   * Names what is playing. A drag belongs to the track it began on: taken to the
+   * end, the next one starts under a pointer that is still held there, and would
+   * be skipped as well.
+   */
+  readonly trackId?: string
+  readonly bars?:    Float32Array | null
+  readonly markers?: readonly BeatMarker[]
 
   /** The part being repeated. While it has no end yet, it ends where playback is. */
   readonly loop?:     Loop | null
@@ -61,16 +68,18 @@ export function WaveformProgress ({
   currentTime,
   duration,
   onSeek,
+  trackId,
   bars: externalBars = null,
   markers = [],
   loop = null,
   barCount: barCountProp,
   compact = false,
 }: WaveformProgressProps) {
-  const waveformId = useId()
-  const clipId     = `${waveformId}-played`
-  const loaded     = Boolean(externalBars?.length)
-  const barCount   = loaded
+  const waveformId  = useId()
+  const draggedFrom = useRef<string | null>(null)
+  const clipId      = `${waveformId}-played`
+  const loaded      = Boolean(externalBars?.length)
+  const barCount    = loaded
     ? externalBars!.length
     : Math.max(1, Math.round(barCountProp ?? DEFAULT_BAR_COUNT))
   const path = useMemo(() =>
@@ -84,6 +93,10 @@ export function WaveformProgress ({
     markerPath(markers, safeDuration, barCount, false), [ markers, safeDuration, barCount ])
   const downbeats = useMemo(() =>
     markerPath(markers, safeDuration, barCount, true), [ markers, safeDuration, barCount ])
+
+  const endDrag = () => {
+    draggedFrom.current = null
+  }
 
   return <div
     className={ `waveform-progress ${compact ? 'compact' : ''}` }
@@ -130,7 +143,15 @@ export function WaveformProgress ({
       step='any'
       value={ position }
       disabled={ safeDuration === 0 }
-      onChange={ event =>
-        onSeek(event.currentTarget.valueAsNumber) } />
+      onPointerDown={ () => {
+        draggedFrom.current = trackId ?? null
+      } }
+      onLostPointerCapture={ endDrag }
+      onPointerUp={ endDrag }
+      onPointerCancel={ endDrag }
+      onChange={ event => {
+        if (draggedFrom.current === null || draggedFrom.current === trackId)
+          onSeek(event.currentTarget.valueAsNumber)
+      } } />
   </div>
 }

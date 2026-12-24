@@ -85,6 +85,28 @@ describe('WaveformProgress', () => {
 
     expect(screen.getByRole('slider', { name: 'Seek' })).toBeDisabled()
   })
+
+  it('ends a drag with the track it began on', () => {
+    const onSeek       = vi.fn()
+    const { rerender } = render(
+      <WaveformProgress trackId='a' currentTime={ 0 } duration={ 100 } onSeek={ onSeek } />
+    )
+    const input  = screen.getByRole('slider', { name: 'Seek' })
+    const dragTo = (value: string) =>
+      fireEvent.change(input, { target: { value }})
+
+    fireEvent.pointerDown(input)
+    dragTo('100')
+    rerender(
+      <WaveformProgress trackId='b' currentTime={ 0 } duration={ 100 } onSeek={ onSeek } />
+    )
+    dragTo('99')
+    expect(onSeek).toHaveBeenCalledExactlyOnceWith(100)
+
+    fireEvent.pointerUp(input)
+    dragTo('50')
+    expect(onSeek).toHaveBeenLastCalledWith(50)
+  })
 })
 
 function noop () {}
