@@ -14,8 +14,8 @@ import type { RefObject } from 'react'
 import { useScrollWindow } from './useScrollWindow'
 
 
-/** Until there is a row to measure. */
-const FALLBACK_ROW_PX = 32
+/** `--tree-row-h`. A guess all the same: only the stylesheet knows. */
+const FALLBACK_ROW_PX = 28
 
 /** Fractions of a pixel worth telling apart. */
 const PRECISION = 64
@@ -34,9 +34,10 @@ export function useWindowedRows (
 ) {
   const { from, to, top }     = useScrollWindow(scroller, list)
   const [ height, setHeight ] = useState(FALLBACK_ROW_PX)
-  const start                 = clamp(Math.floor(from / height), count)
-  const end                   = clamp(Math.ceil(to / height), count)
-  const hasRows               = count > 0
+  // At least one, however far away: Tab has to have something to stop at.
+  const start   = clamp(Math.floor(from / height), count - 1)
+  const end     = clamp(Math.max(start + 1, Math.ceil(to / height)), count)
+  const hasRows = count > 0
 
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Follows the size of what is there, which only the stylesheet decides on.

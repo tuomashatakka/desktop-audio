@@ -602,39 +602,58 @@ test('keeps group headings in view, and one\'s place when regrouping', async ({ 
     (await top()).title).toBe(title)
 })
 
-test('has rows wherever the list is, also when what was above it has just gone', async ({ running: { page }, sandbox }) => {
-  // Enough of them that they are not arranged in the same go as the folders disappear.
-  const nested = path.join(sandbox.root, 'nested')
-  await fillWithTracks(nested, 2400)
-  await configure(page, nested)
-  await expect(page.locator('.library-status')).toContainText('2,400 tracks', { timeout: 30_000 })
-  if (!await page.locator('.app-shell[data-sidebar-open]').count())
-    await page.locator('.menu-toggle').click()
-  await page.getByRole('treeitem', { name: 'nested' }).click()
+// A long list is arranged a moment after the folders above it come or go, and a short
+// one in the same go. Each has once been left without rows where the other was not.
+for (const [ count, shown ] of [[ 1200, '1,200' ], [ 2400, '2,400' ]] as const)
+  test(`has rows wherever a list of ${shown} is, whatever comes and goes above it`, async ({ running: { page }, sandbox }) => {
+    const nested = path.join(sandbox.root, 'nested')
+    await fillWithTracks(nested, count, 400)
+    await configure(page, nested)
+    await expect(page.locator('.library-status')).toContainText(`${shown} tracks`, { timeout: 30_000 })
+    if (!await page.locator('.app-shell[data-sidebar-open]').count())
+      await page.locator('.menu-toggle').click()
+    await page.getByRole('treeitem', { name: 'nested' }).click()
 
-  const list = page.locator('.track-scroll')
-  await expect(page.locator('.folder-entry').first()).toBeVisible()
-  await page.getByRole('columnheader', { name: 'Artist' }).click()
-  // To where the last of the subfolders is at the top, and only then on.
-  await list.evaluate(element =>
-    new Promise(resolve => {
-      element.addEventListener('scroll', () =>
-        requestAnimationFrame(() =>
-          requestAnimationFrame(resolve)), { once: true })
-      element.scrollTop = 1000
-    }))
-  await page.locator('.toolbar-controls label', { hasText: 'Album' }).click()
-  await expect(page.locator('.folder-entry')).toHaveCount(0)
+    const list    = page.locator('.track-scroll')
+    const folders = page.locator('.folder-entry')
+    const group   = async (by: string) =>
+      await page.locator('.toolbar-controls label', { hasText: by }).click()
 
-  // As far down as can be seen there is a row, a heading, or the gap between two groups.
-  await expect.poll(async () =>
-    await list.evaluate(element => {
-      const { left, bottom } = element.getBoundingClientRect()
-      return [ 30, 60, 90, 120, 150, 180 ].filter(distance =>
-        !document.elementFromPoint(left + 200, bottom - distance)
-          ?.closest('.track-row, .track-group-heading')).length
-    })).toBeLessThan(2)
-})
+    const scrollTo = async (offset: number) =>
+      await list.evaluate((element, top) =>
+        new Promise(resolve => {
+          element.addEventListener('scroll', () =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(resolve)), { once: true })
+          element.scrollTop = top
+        }), offset)
+
+    /** As far down as can be seen there is a row, a heading, or the gap between two groups. */
+    const expectNoGaps = async () =>
+      await expect.poll(async () =>
+        await list.evaluate(element => {
+          const { left, bottom } = element.getBoundingClientRect()
+          return [ 30, 60, 90, 120, 150, 180, 300, 400 ].filter(distance =>
+            !document.elementFromPoint(left + 200, bottom - distance)
+              ?.closest('.track-row, .track-group-heading, .folder-entry')).length
+        })).toBeLessThan(2)
+
+    await expect(folders.first()).toBeVisible()
+    await page.getByRole('columnheader', { name: 'Artist' }).click()
+    await scrollTo(1000)
+    await group('Album')
+    await expect(folders).toHaveCount(0)
+    await expectNoGaps()
+
+    // Opened like this, the list has never seen how tall one of its folders is.
+    await page.locator('.playlist-list button', { hasText: 'Last played' }).click()
+    await page.getByRole('treeitem', { name: 'nested' }).click()
+    await expect(page.locator('.track-group-heading').first()).toBeVisible()
+    await scrollTo(9000)
+    await group('None')
+    await expect(page.locator('.track-group-heading')).toHaveCount(0)
+    await expectNoGaps()
+  })
 
 // What is far away is not in the page until it has been scrolled to.
 test('goes to the ends of long lists from the keyboard', async ({ running: { page }, sandbox }) => {

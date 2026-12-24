@@ -82,13 +82,20 @@ export function useScrollWindow (
     if (!observer)
       measure()
 
-    // Its children as well: a section above that folds away moves the content.
-    for (const box of [ element, ...element.children ])
-      observer?.observe(box)
+    // Its children as well, those yet to come included: a section above that folds away,
+    // or only turns out to be of another height than was thought, moves the content.
+    const observeAll = () => {
+      for (const box of [ element, ...element.children ])
+        observer?.observe(box)
+    }
+    const arrivals = typeof MutationObserver === 'function' ? new MutationObserver(observeAll) : null
+    observeAll()
+    arrivals?.observe(element, { childList: true })
 
     return () => {
       element.removeEventListener('scroll', measure)
       observer?.disconnect()
+      arrivals?.disconnect()
     }
   }, [ scroller, measure ])
 
