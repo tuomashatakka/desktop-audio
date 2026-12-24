@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { useScrollAnchor } from '../../src/app/hooks/useScrollAnchor'
 import type { Anchored } from '../../src/app/hooks/useScrollAnchor'
@@ -64,5 +64,18 @@ describe('useScrollWindow', () => {
     place.above = 0
     rerender()
     expect(result.current.from).toBeGreaterThan(3000 - MARGIN)
+  })
+
+  it('has what can be seen first after a jump, and room around it a moment later', async () => {
+    const { result, scrollTo } = setUp(0)
+    scrollTo(50_000)
+
+    const { from, to } = result.current
+    expect(from).toBeGreaterThan(50_000 - 350)
+    expect(from).toBeLessThanOrEqual(50_000)
+
+    await waitFor(() =>
+      expect(result.current.from).toBeLessThan(from))
+    expect(result.current.to).toBeGreaterThan(to)
   })
 })
