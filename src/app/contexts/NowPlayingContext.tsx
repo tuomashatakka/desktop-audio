@@ -14,7 +14,7 @@ import { useTrackAnalysis } from '../hooks/useTrackAnalysis'
 import type { TrackAnalysisState } from '../hooks/useTrackAnalysis'
 import { useWaveform } from '../hooks/useWaveform'
 import type { Lyrics } from '../utils/lyrics'
-import { useAudio } from './AudioContext'
+import { useAudio, usePlaybackEngine } from './AudioContext'
 import { useSettings } from './SettingsContext'
 import { useUI } from './UIContext'
 
@@ -37,12 +37,13 @@ interface NowPlayingProviderProps {
 }
 
 export function NowPlayingProvider ({ children }: NowPlayingProviderProps) {
-  const { currentTrack }    = useAudio()
-  const { showBeatMarkers } = useSettings()
-  const { playerMode }      = useUI()
+  const { currentTrack, queue, queueIndex } = useAudio()
+  const { learnGain }                       = usePlaybackEngine()
+  const { showBeatMarkers }                 = useSettings()
+  const { playerMode }                      = useUI()
 
   const scene    = useCoverScene(currentTrack)
-  const waveform = useWaveform(currentTrack)
+  const waveform = useWaveform(currentTrack, queue[queueIndex + 1], learnGain)
   const lyrics   = useLyrics(currentTrack)
   const analysis = useTrackAnalysis(currentTrack, showBeatMarkers || playerMode === 'analysis')
 

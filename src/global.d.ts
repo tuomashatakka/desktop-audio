@@ -1,5 +1,6 @@
 import type { DataEvent } from './app/data/DataSource'
 import type { TrackAnalysis, TrackDTO, TrackPatch } from './app/services/types'
+import type { WaveformRecord } from './workers/track-schema'
 
 
 /** An image as it crosses the bridge: raw bytes and what they are. */
@@ -24,8 +25,8 @@ interface ElectronAPI {
   readonly setArtwork:   (trackId: string, picture: PictureBytes | null, toFile: boolean) => Promise<string | null>
   readonly forgetRoots:  (roots: readonly string[], remaining: readonly string[]) => Promise<void>
   readonly forgetTracks: (trackIds: readonly string[]) => Promise<void>
-  readonly readWaveform: (trackId: string) => Promise<Uint8Array | null>
-  readonly saveWaveform: (trackId: string, bars: Uint8Array) => Promise<void>
+  readonly readWaveform: (trackId: string) => Promise<WaveformRecord | null>
+  readonly saveWaveform: (trackId: string, waveform: WaveformRecord) => Promise<void>
 
   /** `null` when no external analyzer is installed on this machine. */
   readonly analyzeTrack: (trackId: string) => Promise<TrackAnalysis | null>

@@ -240,11 +240,11 @@ describe('the reader', () => {
 
     const reader = await loadWorker('db-reader', { dbPath })
     const writer = await loadWorker('db-writer', { dbPath })
-    const bars   = Uint8Array.from([ 1, 2, 3 ])
+    const kept   = { bars: Uint8Array.from([ 1, 2, 3 ]), gain: -4.5 }
 
     expect(await reader.call('waveform', track)).toBeNull()
-    await writer.call('save-waveform', { trackId: track, bars })
-    expect(await reader.call('waveform', track)).toEqual(bars)
+    await writer.call('save-waveform', { trackId: track, ...kept })
+    expect(await reader.call('waveform', track)).toEqual(kept)
 
     await utimes(track, new Date(), new Date(Date.now() + 5000))
     expect(await reader.call('waveform', track)).toBeNull()

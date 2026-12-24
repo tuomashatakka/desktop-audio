@@ -56,7 +56,7 @@ function useEngine (): PlaybackEngine {
 
 /** Preferences are read from settings and pushed onto the engine, never the reverse. */
 function usePlaybackSettings (engine: PlaybackEngine): void {
-  const { volume, muted, repeatMode, shuffle, crossfade, dsp } = useOptionalSettings() ?? DEFAULT_SETTINGS
+  const { volume, muted, repeatMode, shuffle, crossfade, dsp, evenVolume } = useOptionalSettings() ?? DEFAULT_SETTINGS
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Writes to live audio nodes, which no render can reach.
   useEffect(() =>
@@ -71,7 +71,8 @@ function usePlaybackSettings (engine: PlaybackEngine): void {
     engine.setRepeat(repeatMode)
     engine.setShuffle(shuffle)
     engine.setCrossfade(crossfade)
-  }, [ engine, repeatMode, shuffle, crossfade ])
+    engine.setEvenVolume(evenVolume)
+  }, [ engine, repeatMode, shuffle, crossfade, evenVolume ])
 }
 
 export function AudioProvider ({ children }: AudioProviderProps) {

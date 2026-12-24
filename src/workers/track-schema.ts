@@ -11,7 +11,8 @@
  * - `artwork` holds cover images as raw bytes, keyed by a hash of those bytes.
  *   An album is one image however many tracks carry it, so a track stores the
  *   short `art_id` and the renderer asks for the picture by URL.
- * - `track_waveform` holds the finished bars, so a file is decoded once.
+ * - `track_waveform` holds what decoding a file found out, so it is done once:
+ *   the finished bars, and the gain that evens it out with the rest.
  * - `track_analysis` (see `analysis-schema.ts`) holds the harmony result.
  *
  * `mtime_ms` is bookkeeping for the scanner's "unchanged since last scan" check
@@ -79,7 +80,7 @@ export const LIST_COLUMN_NAMES = TRACK_COLUMN_NAMES.filter(name =>
 export const LEGACY_ARTWORK_COLUMN = 'album_art'
 
 /** Bumped whenever {@link migrate} has something new to do. */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 const CAMEL_BY_COLUMN = new Map(TRACK_COLUMN_NAMES.map(column =>
   [ column, toCamel(column) ]))
@@ -96,6 +97,12 @@ interface SqliteLike {
 }
 
 type SqlValue = string | number | null
+
+/** What crosses the bridge of one: `gain` is `null` if it was never measured. */
+export interface WaveformRecord {
+  readonly bars: Uint8Array
+  readonly gain: number | null
+}
 
 /** `cover_color` → `coverColor`. */
 function toCamel (column: string): string {
@@ -146,7 +153,8 @@ CREATE TABLE IF NOT EXISTS artwork (
 CREATE TABLE IF NOT EXISTS track_waveform (
   track_id TEXT PRIMARY KEY,
   source_mtime_ms INTEGER NOT NULL,
-  bars BLOB NOT NULL
+  bars BLOB NOT NULL,
+  gain REAL
 );
 CREATE TRIGGER IF NOT EXISTS delete_track_waveform
 AFTER DELETE ON tracks
@@ -155,9 +163,9 @@ BEGIN
 END;`
 }
 
-/** The names `tracks` actually has on disk. */
-function existingColumns (db: SqliteLike): ReadonlySet<string> {
-  return new Set((db.prepare('PRAGMA table_info(tracks)').all() as { name: string }[]).map(row =>
+/** The names a table actually has on disk. */
+function existingColumns (db: SqliteLike, table: 'tracks' | 'track_waveform' = 'tracks'): ReadonlySet<string> {
+  return new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(row =>
     row.name))
 }
 
@@ -196,6 +204,9 @@ export function migrate (db: SqliteLike): void {
       // to a table that already has rows.
       db.exec(`ALTER TABLE tracks ADD COLUMN ${name} ${type.replace(/ (PRIMARY KEY|NOT NULL)/g, '')}`)
     }
+
+    if (!existingColumns(db, 'track_waveform').has('gain'))
+      db.exec('ALTER TABLE track_waveform ADD COLUMN gain REAL')
 
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     db.exec('COMMIT')

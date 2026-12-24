@@ -57,6 +57,12 @@ export async function createSandbox (): Promise<Sandbox> {
   }
 }
 
+/** One recording as loud as they come and one that is not, 24 dB apart. */
+export async function fillWithExtremes (music: string): Promise<void> {
+  for (const [ title, amplitude ] of [[ 'Shouted', 28_000 ], [ 'Whispered', 1767 ]] as const)
+    await writeTags(await put(path.join(music, `${title}.wav`), toneWav(LONG_S, 440, amplitude)), { title })
+}
+
 /** Many small files, for finding out what a library of them does to the app. */
 export async function fillWithTracks (music: string, count: number): Promise<void> {
   const mp3 = silentMp3()

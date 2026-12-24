@@ -6,7 +6,7 @@ export { BrowserHost } from './BrowserHost'
 
 export { HostProvider, useHost } from './HostContext'
 
-export type { DataSource, DataEvent, DataListener, LibraryRoot, MediaHandle, Subscription } from './DataSource'
+export type { DataSource, DataEvent, DataListener, LibraryRoot, MediaHandle, Subscription, Waveform } from './DataSource'
 
 export { IpcDataSource } from './IpcDataSource'
 

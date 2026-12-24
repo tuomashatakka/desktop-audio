@@ -14,6 +14,7 @@ import { lazyLibrary } from './database'
 import { serve, Transfer } from './rpc'
 import type { Emit } from './rpc'
 import { LIST_COLUMN_NAMES, rowToDto, rowToListDto } from './track-schema'
+import type { WaveformRecord } from './track-schema'
 
 
 // Rows per `batch` event. Small enough to paint early, large enough that the
@@ -104,17 +105,17 @@ async function readTrack (trackId: string): Promise<Record<string, unknown> | nu
   return dto
 }
 
-/** Finished waveform bars, unless the file has changed since they were made. */
-async function readWaveform (trackId: string): Promise<Transfer<Uint8Array | null>> {
-  const row = library().prepare(`SELECT w.bars, w.source_mtime_ms, t.path
+/** What was measured of a file, unless it has changed since. */
+async function readWaveform (trackId: string): Promise<Transfer<WaveformRecord | null>> {
+  const row = library().prepare(`SELECT w.bars, w.gain, w.source_mtime_ms, t.path
     FROM track_waveform w JOIN tracks t ON t.id = w.track_id
     WHERE w.track_id = ?`)
-    .get(trackId) as { bars: Uint8Array; source_mtime_ms: number; path: string } | undefined
+    .get(trackId) as WaveformRecord & { source_mtime_ms: number; path: string } | undefined
 
   if (!row || Math.round((await stat(row.path)).mtimeMs) !== row.source_mtime_ms)
     return new Transfer(null, [])
 
-  return new Transfer(row.bars, [ row.bars.buffer as ArrayBuffer ])
+  return new Transfer({ bars: row.bars, gain: row.gain }, [ row.bars.buffer as ArrayBuffer ])
 }
 
 serve({

@@ -466,7 +466,7 @@ function AppearanceSettings () {
 function PlaybackSettings () {
   const {
     volume, setVolume, repeatMode, setRepeatMode, shuffle, setShuffle, crossfade, setCrossfade,
-    openPlayerOnPlay, setOpenPlayerOnPlay,
+    openPlayerOnPlay, setOpenPlayerOnPlay, evenVolume, setEvenVolume,
   } = useSettings()
 
   return <Section id='settings-playback'>
@@ -478,6 +478,12 @@ function PlaybackSettings () {
       format={ percent }
       { ...VOLUME_BOUNDS }
       onChange={ setVolume } />
+
+    <CheckboxField
+      label='Play everything about equally loud'
+      hint='Loud recordings are turned down and quiet ones up, by how they sound rather than how they peak. A track is measured the first time it comes up.'
+      checked={ evenVolume }
+      onChange={ setEvenVolume } />
 
     <SliderField
       id='settings-crossfade'

@@ -48,10 +48,20 @@ describe('migrate', () => {
       .toEqual({ title: 'A', album_art: 'data:', mtime_ms: 0 })
   })
 
+  it('keeps the waveforms it has, as ones whose gain is still to be measured', () => {
+    const db = library()
+    db.exec('ALTER TABLE track_waveform DROP COLUMN gain')
+    db.exec('INSERT INTO track_waveform VALUES (\'/a.mp3\', 1, x\'00\')')
+    db.exec('PRAGMA user_version = 2')
+
+    migrate(db)
+    expect(db.prepare('SELECT track_id, gain FROM track_waveform').all()).toEqual([{ track_id: '/a.mp3', gain: null }])
+  })
+
   it('takes a track\'s waveform and analysis away with it', () => {
     const db = library()
     db.prepare(upsertSql()).run(row('/a.mp3'))
-    db.exec('INSERT INTO track_waveform VALUES (\'/a.mp3\', 1, x\'00\')')
+    db.exec('INSERT INTO track_waveform VALUES (\'/a.mp3\', 1, x\'00\', -3)')
     db.exec('INSERT INTO track_analysis VALUES (\'/a.mp3\', 1, 1, \'{}\', 1)')
     db.exec('DELETE FROM tracks')
 

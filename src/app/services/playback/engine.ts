@@ -1,9 +1,9 @@
 /**
  * The playback engine: two decks, a queue, and the audio graph behind them.
  *
- *     deck A ─ fader ─┐
- *                     ├─ DSP chain ─ analyser ─ volume ─ speakers
- *     deck B ─ fader ─┘
+ *     deck A ─ trim ─ fader ─┐
+ *                            ├─ DSP chain ─ analyser ─ volume ─ speakers
+ *     deck B ─ trim ─ fader ─┘
  *
  * No React. The provider subscribes to it, and so could anything else.
  *
@@ -136,8 +136,15 @@ export class PlaybackEngine {
   private time = 0
   private queue: PlayQueue = EMPTY_QUEUE
 
-  private active = new Deck()
-  private standby = new Deck()
+  /** Decibels that even each measured track out with the rest. */
+  private readonly gains = new Map<string, number>()
+  private evenVolume = false
+
+  private active = new Deck(trackId =>
+    this.levelOf(trackId))
+
+  private standby = new Deck(trackId =>
+    this.levelOf(trackId))
 
   private context: AudioContext | null = null
   private chain:   DspChain | null = null
@@ -422,6 +429,20 @@ export class PlaybackEngine {
     this.crossfade = seconds
   }
 
+  readonly setEvenVolume = (evenVolume: boolean): void => {
+    this.evenVolume = evenVolume
+    this.active.evenOut()
+    this.standby.evenOut()
+  }
+
+  /** Take note of a track's gain, for now or for when it comes up. */
+  readonly learnGain = (trackId: string, decibels: number): void => {
+    this.gains.set(trackId, decibels)
+    for (const deck of [ this.active, this.standby ])
+      if (deck.trackId === trackId)
+        deck.evenOut()
+  }
+
   readonly setVolume = (volume: number): void => {
     this.volume = Math.max(0, Math.min(1, volume))
     this.output?.gain.setTargetAtTime(this.level, this.context?.currentTime ?? 0, VOLUME_RAMP_S)
@@ -502,6 +523,10 @@ export class PlaybackEngine {
       if (!this.state.isPlaying)
         void this.context?.suspend()
     }, SUSPEND_AFTER_MS)
+  }
+
+  private levelOf (trackId: string): number {
+    return this.evenVolume ? 10 ** ((this.gains.get(trackId) ?? 0) / 20) : 1
   }
 
   /** Loudness is roughly the square of amplitude, so the slider is squared. */

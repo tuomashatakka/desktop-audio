@@ -96,14 +96,14 @@ describe('IpcDataSource', () => {
     const { ipc } = fakeBridge()
     const source  = new IpcDataSource(ipc)
     const bars    = Float32Array.from([ 0.25, 0.5, 1 ])
-    await source.saveWaveform('a', bars)
+    await source.saveWaveform('a', { bars, gain: -6.5 })
 
-    const bytes = vi.mocked(ipc.saveWaveform).mock.calls[0]?.[1] as Uint8Array
+    const { bars: bytes, gain } = vi.mocked(ipc.saveWaveform).mock.calls[0]![1]
 
     const shifted = new Uint8Array(bytes.length + 1)
     shifted.set(bytes, 1)
-    vi.mocked(ipc.readWaveform).mockResolvedValue(shifted.subarray(1))
-    expect(await source.readWaveform('a')).toEqual(bars)
+    vi.mocked(ipc.readWaveform).mockResolvedValue({ bars: shifted.subarray(1), gain })
+    expect(await source.readWaveform('a')).toEqual({ bars, gain: -6.5 })
 
     vi.mocked(ipc.readWaveform).mockResolvedValue(null)
     expect(await source.readWaveform('a')).toBeNull()

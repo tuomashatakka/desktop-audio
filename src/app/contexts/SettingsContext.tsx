@@ -49,6 +49,7 @@ interface SettingsActions {
   readonly setCrossfade:        (seconds: number) => void
   readonly setOpenPlayerOnPlay: (open: boolean) => void
   readonly setWriteTagsToFiles: (write: boolean) => void
+  readonly setEvenVolume:       (even: boolean) => void
   readonly setCompactSize:      (size: WindowSize) => void
   readonly setExpandedSize:     (size: WindowSize) => void
   readonly setUiFont:           (font: UiFont) => void
@@ -153,6 +154,7 @@ function createActions (update: Update): SettingsActions {
       clampTo(seconds, CROSSFADE_BOUNDS)),
     setOpenPlayerOnPlay: setter('openPlayerOnPlay'),
     setWriteTagsToFiles: setter('writeTagsToFiles'),
+    setEvenVolume:       setter('evenVolume'),
     setCompactSize:      setter('compactSize'),
     setExpandedSize:     setter('expandedSize'),
     setUiFont:           setter('uiFont'),

@@ -9,7 +9,7 @@ import type { ElectronAPI } from '../../global'
 import type { TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
 import { noop } from '../utils/noop'
-import type { DataListener, DataSource, MediaHandle, Subscription, TrackDTO } from './DataSource'
+import type { DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform } from './DataSource'
 
 
 export class IpcDataSource implements DataSource {
@@ -70,16 +70,16 @@ export class IpcDataSource implements DataSource {
     }, toFile)
   }
 
-  async readWaveform (trackId: string): Promise<Float32Array | null> {
-    const bytes = await this.ipc.readWaveform(trackId)
+  async readWaveform (trackId: string): Promise<StoredWaveform | null> {
+    const stored = await this.ipc.readWaveform(trackId)
 
     // Copied out, because a view into the transferred bytes is not guaranteed
     // to start on the four-byte boundary a Float32Array needs.
-    return bytes ? new Float32Array(bytes.slice().buffer) : null
+    return stored && { bars: new Float32Array(stored.bars.slice().buffer), gain: stored.gain }
   }
 
-  async saveWaveform (trackId: string, bars: Float32Array): Promise<void> {
-    await this.ipc.saveWaveform(trackId, new Uint8Array(bars.buffer, bars.byteOffset, bars.byteLength))
+  async saveWaveform (trackId: string, { bars, gain }: Waveform): Promise<void> {
+    await this.ipc.saveWaveform(trackId, { bars: new Uint8Array(bars.buffer, bars.byteOffset, bars.byteLength), gain })
   }
 
   async analyzeTrack (trackId: string): Promise<TrackAnalysis | null> {

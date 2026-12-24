@@ -193,7 +193,10 @@ describe('WebFsDataSource', () => {
     const { source, scan, load } = setUp()
     await source.addRoot()
     await scan('Music')
-    await source.saveWaveform('Music/a.mp3', new Float32Array(1))
+
+    const waveform = { bars: new Float32Array(1), gain: -3 }
+    await source.saveWaveform('Music/a.mp3', waveform)
+    expect(await source.readWaveform('Music/a.mp3')).toEqual(waveform)
     await source.forgetRoots([ 'Music' ], [])
 
     expect(await load()).toEqual([])

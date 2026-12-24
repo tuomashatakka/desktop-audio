@@ -1,5 +1,10 @@
 /**
- * One media element and the fader it plays through.
+ * One media element, evened out and faded.
+ *
+ *     element ─ trim ─ fader ─ …
+ *
+ * The trim is the track's own and stays put for as long as it plays; the fader
+ * belongs to the handover from one track to the next.
  *
  * The engine has two and alternates between them, which is what lets the next
  * track be open and buffered before the current one has finished — the gap
@@ -12,11 +17,15 @@ import type { MediaHandle } from '../../data/DataSource'
 /** `HTMLMediaElement.HAVE_FUTURE_DATA`: enough to start without stalling. */
 const HAVE_FUTURE_DATA = 3
 
+/** Slow enough that a level found out in mid-song settles rather than drops. */
+const TRIM_RAMP_S = 0.5
+
 type OpenMedia = (trackId: string) => Promise<MediaHandle>
 
 export class Deck {
   private media: MediaHandle | null = null
   private fader: GainNode | null = null
+  private trim:  GainNode | null = null
 
   /** A jump asked for before the file had opened far enough to make it. */
   private pendingSeek: number | null = null
@@ -29,7 +38,8 @@ export class Deck {
   /** The track this deck holds or is about to; `null` when empty. */
   trackId: string | null = null
 
-  constructor () {
+  /** @param levelOf How much of a track's own level to let through, 1 being all. */
+  constructor (private readonly levelOf: (trackId: string) => number) {
     this.audio         = new Audio()
     this.audio.preload = 'auto'
     // `media://` is another origin, and Web Audio is handed silence instead of
@@ -43,8 +53,11 @@ export class Deck {
       return
 
     this.fader = context.createGain()
-    context.createMediaElementSource(this.audio).connect(this.fader)
+    this.trim  = context.createGain()
+    context.createMediaElementSource(this.audio).connect(this.trim)
+    this.trim.connect(this.fader)
     this.fader.connect(destination)
+    this.evenOut(0)
   }
 
   /**
@@ -55,6 +68,7 @@ export class Deck {
   async load (trackId: string, open: OpenMedia): Promise<boolean> {
     this.release()
     this.trackId     = trackId
+    this.evenOut(0)
 
     const generation = this.generation
 
@@ -67,6 +81,21 @@ export class Deck {
     this.media     = media
     this.audio.src = media.url
     return true
+  }
+
+  /** Take the level of the track it holds, which may have only just become known. */
+  evenOut (rampSeconds = TRIM_RAMP_S): void {
+    if (!this.trim)
+      return
+
+    const { gain, context } = this.trim
+    const level             = this.trackId === null ? 1 : this.levelOf(this.trackId)
+
+    gain.cancelScheduledValues(context.currentTime)
+    if (rampSeconds > 0)
+      gain.setTargetAtTime(level, context.currentTime, rampSeconds)
+    else
+      gain.setValueAtTime(level, context.currentTime)
   }
 
   /** Whether enough is buffered to start without a pause. */

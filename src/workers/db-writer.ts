@@ -13,6 +13,7 @@ import { lazyLibrary } from './database'
 import { messageOf, serve } from './rpc'
 import { writePicture, writeTags } from './tag-writer'
 import { dtoColumns, dtoToParams, MTIME_COLUMN, rootScopeClause, updateSql } from './track-schema'
+import type { WaveformRecord } from './track-schema'
 
 
 const library = lazyLibrary((workerData as { dbPath: string }).dbPath)
@@ -43,9 +44,8 @@ interface RootRemoval {
   readonly remaining: readonly string[]
 }
 
-interface WaveformWrite {
+interface WaveformWrite extends WaveformRecord {
   readonly trackId: string
-  readonly bars:    Uint8Array
 }
 
 /**
@@ -126,12 +126,12 @@ function forgetTracks (trackIds: readonly string[]): number {
   return Number(changes)
 }
 
-/** Keep finished bars, stamped with the version of the file they describe. */
-async function saveWaveform ({ trackId, bars }: WaveformWrite): Promise<void> {
+/** Keep what was measured, stamped with the version of the file it describes. */
+async function saveWaveform ({ trackId, bars, gain }: WaveformWrite): Promise<void> {
   const sourceMtimeMs = Math.round((await stat(trackId)).mtimeMs)
 
-  library().prepare('INSERT OR REPLACE INTO track_waveform (track_id, source_mtime_ms, bars) VALUES (?, ?, ?)')
-    .run(trackId, sourceMtimeMs, bars)
+  library().prepare('INSERT OR REPLACE INTO track_waveform (track_id, source_mtime_ms, bars, gain) VALUES (?, ?, ?, ?)')
+    .run(trackId, sourceMtimeMs, bars, gain)
 }
 
 serve({

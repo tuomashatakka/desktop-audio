@@ -12,6 +12,7 @@ export const COVER = Buffer.from(
 
 const WAV_RATE        = 22_050
 const WAV_HEADER_SIZE = 44
+const TONE_AMPLITUDE  = 12_000
 
 /** A real, if very quiet, MP3. */
 export function silentMp3 (frames = 40): Buffer {
@@ -47,7 +48,7 @@ export function makeAiff (samples: readonly number[]): Buffer {
 }
 
 /** A tone as 16-bit mono WAV: something every build of Chromium can decode. */
-export function toneWav (seconds: number, hz = 440): Buffer {
+export function toneWav (seconds: number, hz = 440, amplitude = TONE_AMPLITUDE): Buffer {
   const count = Math.round(seconds * WAV_RATE)
   const wav   = Buffer.alloc(WAV_HEADER_SIZE + count * 2)
 
@@ -65,7 +66,7 @@ export function toneWav (seconds: number, hz = 440): Buffer {
   wav.writeUInt32LE(count * 2, 40)
 
   for (let i = 0; i < count; i++)
-    wav.writeInt16LE(Math.round(Math.sin(2 * Math.PI * hz * i / WAV_RATE) * 12_000), WAV_HEADER_SIZE + i * 2)
+    wav.writeInt16LE(Math.round(Math.sin(2 * Math.PI * hz * i / WAV_RATE) * amplitude), WAV_HEADER_SIZE + i * 2)
 
   return wav
 }

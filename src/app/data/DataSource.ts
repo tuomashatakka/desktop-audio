@@ -38,6 +38,19 @@ export type DataEvent =
 /** Subscriber for {@link DataEvent}s. Subscribe via {@link DataSource.subscribe}. */
 export type DataListener = (event: DataEvent) => void
 
+/** What decoding a track from end to end finds out about it. */
+export interface Waveform {
+
+  /** Loudness over time, 0–1, for the seek bar. */
+  readonly bars: Float32Array
+
+  /** Decibels that bring it to the level every track is evened out to. */
+  readonly gain: number
+}
+
+/** One measured before gains were, has everything but that. */
+export type StoredWaveform = Pick<Waveform, 'bars'> & { readonly gain: number | null }
+
 /** A URL a media element can load, and the release of whatever backs it. */
 export interface MediaHandle extends Subscription {
   readonly url: string
@@ -97,9 +110,9 @@ export interface DataSource {
   /** Replace or clear a cover; resolves to the `artId` it is now named by. */
   readonly setArtwork: (trackId: string, image: Blob | null, toFile?: boolean) => Promise<string | null>
 
-  /** Finished waveform bars for a file, if they have ever been computed. */
-  readonly readWaveform: (trackId: string) => Promise<Float32Array | null>
-  readonly saveWaveform: (trackId: string, bars: Float32Array) => Promise<void>
+  /** What was measured of a file, if it has ever been. */
+  readonly readWaveform: (trackId: string) => Promise<StoredWaveform | null>
+  readonly saveWaveform: (trackId: string, waveform: Waveform) => Promise<void>
 
   /** The stored harmony analysis, or a fresh one from the host's own analyzer. */
   readonly analyzeTrack: (trackId: string) => Promise<TrackAnalysis | null>

@@ -10,12 +10,15 @@ import { ALL_FORMATS, AudioSampleSink, Input, UrlSource } from 'mediabunny'
 import type { AudioSample } from 'mediabunny'
 
 
-/** One decoded block: every channel mixed down to one, and where it belongs. */
-export interface MonoBlock {
+/** One decoded block, and where it belongs. Its arrays are reused between blocks. */
+export interface AudioBlock {
   readonly time:       number
   readonly sampleRate: number
 
-  /** Reused between blocks — copy anything that has to outlive the iteration. */
+  /** Every channel by itself. */
+  readonly planes: readonly Float32Array[]
+
+  /** All of them mixed down to one. */
   readonly samples: Float32Array
 }
 
@@ -23,18 +26,18 @@ export interface AudioReader {
   readonly duration: number
 
   /** Every block between two times, in order. */
-  readonly blocks:  (start?: number, end?: number) => AsyncIterable<MonoBlock>
+  readonly blocks:  (start?: number, end?: number) => AsyncIterable<AudioBlock>
   readonly dispose: () => void
 }
 
-/** Averages the channels of `sample` into `mix`, by way of `plane`. */
-function mixDown (sample: AudioSample, mix: Float32Array, plane: Float32Array): void {
+/** Copies the channels of `sample` into `planes`, and their average into `mix`. */
+function unpack (sample: AudioSample, mix: Float32Array, planes: readonly Float32Array[]): void {
   mix.fill(0)
 
-  for (let channel = 0; channel < sample.numberOfChannels; channel++) {
-    sample.copyTo(plane, { planeIndex: channel, format: 'f32-planar' })
+  for (const [ planeIndex, plane ] of planes.entries()) {
+    sample.copyTo(plane, { planeIndex, format: 'f32-planar' })
     for (let i = 0; i < mix.length; i++)
-      mix[i]! += plane[i]! / sample.numberOfChannels
+      mix[i]! += plane[i]! / planes.length
   }
 }
 
@@ -49,22 +52,24 @@ export async function openAudio (url: string): Promise<AudioReader> {
   }
 
   const sink = new AudioSampleSink(track)
-  let mix   = new Float32Array()
-  let plane = new Float32Array()
+  let mix                    = new Float32Array()
+  let planes: Float32Array[] = []
 
   return {
     duration: await track.computeDuration(),
 
     blocks: async function* (start, end) {
       for await (const sample of sink.samples(start, end)) {
-        if (mix.length !== sample.numberOfFrames) {
-          mix   = new Float32Array(sample.numberOfFrames)
-          plane = new Float32Array(sample.numberOfFrames)
+        const { numberOfFrames, numberOfChannels, timestamp, sampleRate } = sample
+        if (mix.length !== numberOfFrames || planes.length !== numberOfChannels) {
+          mix    = new Float32Array(numberOfFrames)
+          planes = Array.from({ length: numberOfChannels }, () =>
+            new Float32Array(numberOfFrames))
         }
 
-        mixDown(sample, mix, plane)
+        unpack(sample, mix, planes)
 
-        const block = { time: sample.timestamp, sampleRate: sample.sampleRate, samples: mix }
+        const block = { time: timestamp, sampleRate, planes, samples: mix }
         sample.close()
         yield block
       }

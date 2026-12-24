@@ -34,6 +34,11 @@ everything once before it plays anything twice, and *previous* goes back to what
 actually heard. Quit in the middle of a song and it is waiting there, paused, when
 you come back.
 
+**Even volume**, under *Settings → Playback*, plays a sixties folk record and a modern
+master about equally loud. Tracks are judged by how loud they sound (ITU-R BS.1770, as
+streaming services do), not by their peaks, and a quiet one is only raised as far as it
+goes without distorting. It is measured from the audio, so no tags are needed.
+
 Media keys and your desktop's own playback controls work on all three platforms.
 
 ## Audio processing

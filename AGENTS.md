@@ -306,6 +306,11 @@ discards itself.
 Speed and the A–B loop (`setRate`, `markLoop`) are the engine's too, because both change
 when a track ends. Everything it times is in seconds of clock: divide by `rate`.
 
+Each deck has a **trim** ahead of its fader, for `evenVolume`. The gain comes from
+`services/loudness` by way of the waveform worker, which decodes every file anyway, and is
+stored beside the bars. `useWaveform` looks at the next track too, so that it starts at the
+right level instead of finding it.
+
 There is **no media-key or MPRIS code**. `useMediaSession` drives
 `navigator.mediaSession`, and Chromium publishes that to Now Playing, SMTC and
 MPRIS and routes the keys back — only while this app holds the audio.
@@ -470,6 +475,7 @@ custom properties or `data-*` attributes on `document.documentElement`:
 | `fontScale` | `number` | `0.8`–`1.4` | root `font-size` (rem-based type scale follows) |
 | `showSpectrumNotes` | `boolean` | default `false` | `showNotes` on `FrequencyMatrix`; off skips the `findPeaks` pass entirely |
 | `crossfade` | `number` | `0`–`12` seconds | `PlaybackEngine.setCrossfade` |
+| `evenVolume` | `boolean` | default `false` | `PlaybackEngine.setEvenVolume` |
 | `writeTagsToFiles` | `boolean` | default `false` | `toFile` on `updateTracks` / `setArtwork` |
 
 ---

@@ -13,7 +13,9 @@ import { disposable } from '../utils/events'
 import { isWithinAny } from '../utils/paths'
 import { createTaskClient } from '../workers/task'
 import type { TagRequest, TagResult } from '../workers/tags.worker'
-import type { DataEvent, DataListener, DataSource, MediaHandle, Subscription, TrackDTO } from './DataSource'
+import type {
+  DataEvent, DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform,
+} from './DataSource'
 import { idbDelete, idbGet, idbGetAll, idbSet } from './idb'
 import { canRead, folderFromHandle, pickFolder } from './webFolders'
 import type { WebFolder } from './webFolders'
@@ -268,12 +270,14 @@ export class WebFsDataSource implements DataSource {
     return artId
   }
 
-  async readWaveform (trackId: string): Promise<Float32Array | null> {
-    return await idbGet<Float32Array>('waveforms', trackId) ?? null
+  async readWaveform (trackId: string): Promise<StoredWaveform | null> {
+    // They used to be stored as nothing but their bars.
+    const stored = await idbGet<Waveform | Float32Array>('waveforms', trackId) ?? null
+    return stored instanceof Float32Array ? { bars: stored, gain: null } : stored
   }
 
-  async saveWaveform (trackId: string, bars: Float32Array): Promise<void> {
-    await idbSet('waveforms', trackId, bars)
+  async saveWaveform (trackId: string, waveform: Waveform): Promise<void> {
+    await idbSet('waveforms', trackId, waveform)
   }
 
   async analyzeTrack (trackId: string): Promise<TrackAnalysis | null> {

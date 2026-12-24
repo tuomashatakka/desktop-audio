@@ -526,4 +526,43 @@ describe('sound', () => {
     expect(gains.some(({ gain }) =>
       gain.setTargetAtTime.mock.lastCall?.[0] === 1)).toBe(true)
   })
+
+  describe('evened out', () => {
+    // Every level the context's gain nodes were last told to be at.
+    const levels = () =>
+      (audioContexts[0]?.gains ?? []).map(({ gain }) =>
+        (gain.setTargetAtTime.mock.lastCall ?? gain.setValueAtTime.mock.lastCall)?.[0] as number)
+
+    async function playing () {
+      const setup = setUp()
+      setup.engine.playQueue(album)
+      await settle()
+      return setup.engine
+    }
+
+    it('turns a track down as soon as its gain is known, if that was asked for', async () => {
+      const engine = await playing()
+      engine.learnGain('a', -20)
+      expect(levels()).not.toContain(0.1)
+
+      engine.setEvenVolume(true)
+      expect(levels()).toContain(0.1)
+
+      engine.setEvenVolume(false)
+      expect(levels()).not.toContain(0.1)
+    })
+
+    it('starts the next one at its own level', async () => {
+      const engine = await playing()
+      engine.setEvenVolume(true)
+      engine.learnGain('b', -20)
+      expect(levels()).not.toContain(0.1)
+
+      for (const { gain } of audioContexts[0]?.gains ?? [])
+        gain.setTargetAtTime.mockClear()
+      engine.next()
+      await settle()
+      expect(levels()).toContain(0.1)
+    })
+  })
 })

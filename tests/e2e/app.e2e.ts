@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
 import { configure, expect, position, row, test } from './app'
-import { fillWithTracks } from './music'
+import { fillWithExtremes, fillWithTracks } from './music'
 
 
 /** The longest either thread may go without getting round to anything else. */
@@ -125,6 +125,49 @@ test.describe('playback', () => {
 
     await player.getByRole('button', { name: 'Two', exact: true }).click()
     await expect(player.getByRole('button', { name: 'Two', exact: true })).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('plays loud and quiet recordings equally loud, if asked to', async ({ running: { page }, sandbox }) => {
+    // Listens in where the spectrum does: after everything but the volume.
+    await page.addInitScript(() => {
+      const { createAnalyser }              = AudioContext.prototype
+      AudioContext.prototype.createAnalyser = function () {
+        const analyser = createAnalyser.call(this)
+        Object.assign(globalThis, { analyser })
+        return analyser
+      }
+    })
+
+    const music = path.join(sandbox.root, 'extremes')
+    await fillWithExtremes(music)
+    await configure(page, music)
+
+    const level = async () =>
+      await page.evaluate(() => {
+        const { analyser } = globalThis as unknown as { analyser: AnalyserNode }
+        const samples      = new Float32Array(analyser.fftSize)
+        analyser.getFloatTimeDomainData(samples)
+        return 10 * Math.log10(samples.reduce((sum, sample) =>
+          sum + sample ** 2, 0) / samples.length)
+      })
+    const levelOf = async (title: string) => {
+      await row(page, title).dblclick()
+      // It only opens for the first of them, the music never having stopped since.
+      if (await page.locator('.player-overlay[open]').count())
+        await page.keyboard.press('Escape')
+      // Long enough to have been measured, and for the level to have settled.
+      await page.waitForTimeout(3500)
+      return await level()
+    }
+
+    expect(await levelOf('Shouted') - await levelOf('Whispered')).toBeCloseTo(24, 0)
+
+    await page.keyboard.press('Control+,')
+    await page.locator('.settings-nav').getByText('Playback')
+      .click()
+    await page.getByRole('checkbox', { name: /equally loud/i }).check()
+    await page.keyboard.press('Escape')
+    expect(await levelOf('Shouted') - await levelOf('Whispered')).toBeCloseTo(0, 0)
   })
 
   test('picks the session up where it was left', async ({ running }) => {

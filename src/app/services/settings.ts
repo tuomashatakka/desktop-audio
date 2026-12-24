@@ -109,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   crossfade:         0,
   openPlayerOnPlay:  true,
   writeTagsToFiles:  false,
+  evenVolume:        false,
   compactSize:       { width: 560, height: 240 },
   expandedSize:      { width: 1200, height: 800 },
   uiFont:            'montserrat',
@@ -215,6 +216,9 @@ export interface Settings {
 
   /** Write tag edits into the audio files as well as the library. */
   readonly writeTagsToFiles: boolean
+
+  /** Play every track about equally loud, whatever it was mastered at. */
+  readonly evenVolume: boolean
 
   readonly compactSize:  WindowSize
   readonly expandedSize: WindowSize

@@ -1,5 +1,5 @@
 /**
- * Loudness bars for the seek bar's waveform.
+ * Bars for the seek bar's waveform, and how far from the common level it is.
  *
  * Bars are reported as they firm up, so the picture draws itself in rather than
  * arriving all at once. Past a certain length each bar is measured from its
@@ -8,7 +8,9 @@
  * between a two-hour mix taking a moment and taking a minute.
  */
 import { openAudio } from './audio-samples'
-import type { MonoBlock } from './audio-samples'
+import type { AudioBlock } from './audio-samples'
+import { LoudnessMeter } from '../services/loudness'
+import type { Waveform } from '../data/DataSource'
 import { serveTask } from './task'
 
 
@@ -37,7 +39,7 @@ class BarMeter {
     this.count  = new Uint32Array(barCount)
   }
 
-  add ({ time, sampleRate, samples }: MonoBlock): void {
+  add ({ time, sampleRate, samples }: AudioBlock): void {
     const barSamples = this.barSeconds * sampleRate
     const offset     = time * sampleRate
 
@@ -63,18 +65,20 @@ class BarMeter {
   }
 }
 
-serveTask<WaveformRequest, Float32Array, Float32Array>(async ({ url, barCount }, { signal, progress }) => {
+serveTask<WaveformRequest, Waveform, Float32Array>(async ({ url, barCount }, { signal, progress }) => {
   const audio = await openAudio(url)
 
   try {
     const barSeconds = audio.duration / barCount
     const meter      = new BarMeter(barCount, barSeconds)
+    const loudness   = new LoudnessMeter()
     let reported     = performance.now()
 
     const measure = async (start: number, end: number) => {
       for await (const block of audio.blocks(start, end)) {
         signal.throwIfAborted()
         meter.add(block)
+        loudness.add(block.planes, block.sampleRate)
 
         if (performance.now() - reported > PROGRESS_INTERVAL_MS) {
           reported = performance.now()
@@ -89,7 +93,7 @@ serveTask<WaveformRequest, Float32Array, Float32Array>(async ({ url, barCount },
       for (let bar = 0; bar < barCount; bar++)
         await measure(bar * barSeconds, bar * barSeconds + PROBE_S)
 
-    return meter.read()
+    return { bars: meter.read(), gain: loudness.gain() }
   }
   finally {
     audio.dispose()
