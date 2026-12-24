@@ -119,7 +119,7 @@ Semantic aliases that reference the primitives:
 
 | Token | Value | Notes |
 |-------|-------|-------|
-| `--font-display` | `"Sofia Pro", "Montserrat", system-ui, sans-serif` | Headings / display |
+| `--font-display` | `"Montserrat", system-ui, sans-serif` | Headings / display |
 | `--font` | `"Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif` | Body / UI |
 | `--font-mono` | `"SF Mono", Monaco, "Cascadia Code", monospace` | Monospace (overridden by settings) |
 
@@ -326,8 +326,7 @@ the name.
 | Token | Purpose |
 |-------|---------|
 | `--player-h` | `@property`-registered `<length-percentage>`, initial `72px` — the collapsed/expanded player height |
-| `--matrix-blend` | `color-burn` — the frequency mesh blend |
-| `--controls-blend` | `color-dodge` (dark) / `normal` (light) — transport controls blend |
+| `--matrix-blend` | `screen` (dark) / `color-burn` (light) — the frequency mesh blend |
 | `--analysis-rise` | `calc(var(--shift-md) * 2)` — how far analysis content rises, and how far the cover travels upward as it leaves |
 | `--chord-pps` | `clamp(28px, 6cqi, 64px)` — how far one second of chord lookahead is on screen. A **length**, not a bare number: `clamp()` cannot mix unitless values with `cqi`, and `seconds × length` is a length either way |
 | `--matrix-wallpaper` | `0.38` — how far back the frequency mesh sits behind the chord lane. Applied to the history and time lines only; `.matrix-current` stays at full strength |
@@ -351,7 +350,7 @@ The elevated-surface recipe, extracted from multiple components that each
 re-implemented it:
 
 ```css
-:where(.surface, .overlay-dialog, .popover-panel, .context-menu-window) {
+:where(.surface, .overlay-dialog, .popover-panel, .notice) {
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);

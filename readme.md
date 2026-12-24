@@ -1,12 +1,12 @@
 # desktop-audio
 
-Music player for linux and mac. Built with Electron, React and TypeScript.
+Music player for Linux, macOS and Windows. Built with Electron, React and TypeScript.
 
 ![Now playing in the analysis view, with the live spectrum, the current chord, key and tempo](assets/screenshots/now-playing-harmony.png)
 
-## Now playing: two views, two layers
+## Now playing: two views and a layer
 
-The now-playing screen has **two views** and **two layers**, and the difference
+The now-playing screen has **two views** and **one layer**, and the difference
 is the whole design.
 
 A **view** replaces what you were looking at, so there is only ever one: the
@@ -15,14 +15,26 @@ cover upward and the key, tempo and chords rise into the space it leaves, over a
 live spectrum mesh.
 
 A **layer** arrives *beside* what is showing and costs you nothing. **Lyrics**
-step the column aside to make room. **Audio processing** opens between the type
-and the transport, riding the title up and the controls down. Both compose —
-with either view, and with each other.
+step the column aside to make room, over either view.
 
 Through all of it the **title, artist, album, seek bar and transport stay on
 screen**. They used to be furniture that a mode could take away; four things you
 could only have one of meant every button press changed which screen you were
 on.
+
+## Playback
+
+Tracks run into each other **without a gap**, the way a live album was cut, or
+overlap by up to twelve seconds if you would rather they did. The next track is
+opened and buffered on a second deck before the current one ends.
+
+*Play next* and *Add to queue* are on every track, album and playlist. The queue is
+a list like any other: drag to reorder it, delete from it, clear it. Shuffle plays
+everything once before it plays anything twice, and *previous* goes back to what you
+actually heard. Quit in the middle of a song and it is waiting there, paused, when
+you come back.
+
+Media keys and your desktop's own playback controls work on all three platforms.
 
 ## Audio processing
 
@@ -69,7 +81,10 @@ called out with the pointer away.
 ## Chords, key and tempo
 
 Tracks are analysed **in the background, once**, on a worker thread — chord
-regions, main key, tempo and a steady beat grid. Results are cached in SQLite
+regions, main key, tempo and a steady beat grid. The analyzer ships with the app
+and needs nothing installed; if the more thorough
+[external one](docs/music-analysis.md) is on your machine, that is used instead.
+Results are cached in SQLite
 against the track id, the source file's mtime and the analyser version, so the
 work happens once per file and a re-scan never repeats it. The cache is its own
 table, not a column on `tracks`, so hydrating the library never drags every beat
@@ -102,23 +117,20 @@ everything else is sized against them:
 
 ![A custom theme derived from the album artwork, over the analysis view](assets/screenshots/now-playing-harmony-derived.png)
 
-While a track is being analysed you get a progress bar and an estimate, learned
-from how long previous analyses actually took. **If a file cannot be analysed,
-it says so** rather than spinning — some formats simply cannot be decoded
-(Ableton's `.aif` samples wrap a proprietary codec that neither ffmpeg nor macOS
-can open), and that answer is remembered so the same file is never re-attempted.
-Whatever you are listening to is always analysed first, ahead of anything queued
-behind it.
+While a track is being analysed you get a progress bar. **If a file cannot be
+analysed, it says so** rather than spinning — some formats simply cannot be decoded
+(Ableton's `.aif` samples wrap a proprietary codec that nothing else can open).
 
 Beat markers are **off by default** and switch on under **Settings →
 Preferences**, alongside the chord and key readouts.
 
 ## Lyrics
 
-Lyrics come from the file's own tags and lay over the now-playing view rather
-than replacing it — the rest of the screen steps aside to make room. They scroll
-along with the track until you scroll them yourself, at which point they are
-yours.
+Lyrics come from the file's own tags, or from an `.lrc` file beside it, and lay over
+the now-playing view rather than replacing it — the rest of the screen steps aside to
+make room. **Timed lyrics follow the song line by line**, and clicking a line jumps to
+it. They scroll along with the track until you scroll them yourself, at which point
+they are yours.
 
 | | |
 |:--:|:--:|
@@ -158,8 +170,18 @@ you scroll so the column header can pin to the top of the view.
 
 ![Library scrolled down with the column header pinned to the top](assets/screenshots/library-sticky-header.png)
 
-Tracks group by album, artist or path, in three row densities. Alt-clicking one
-group applies its next state to every group. Right-clicking the table header
+Tracks group by album, artist or folder, in three row densities or as a grid of
+covers. The whole library is there the moment the window is, however many thousand
+tracks it holds, and folders are watched, so new music simply appears. Drop a folder
+on the window to add it.
+
+Select as you would in a file manager — <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or
+<kbd>⌘</kbd>, <kbd>Ctrl</kbd>+<kbd>A</kbd> — and act on all of it at once: queue it,
+file it in a playlist, drag it to the sidebar, or edit the tags of a whole album
+together. Edits are kept in the library, and written into the files too if you switch
+that on. Deleting a playlist or removing a folder can be undone.
+
+Alt-clicking one group applies its next state to every group. Right-clicking the table header
 opens the column picker exactly at the pointer; every field, including year and
 rating, can be shown or hidden.
 
@@ -171,16 +193,25 @@ Playback, views, settings, and the side menu have global shortcuts. Bindings can
 be reassigned instantly under **Settings → Hotkeys**. See
 [key bindings](docs/keybindings.md) for the defaults and package API.
 
-## Native, instant UI
+## Nothing waits
 
-The app keeps one stable, shallow, virtualized library and player tree. Natural
-block and grid flow handle layout; flex is kept for the few controls that are
-genuinely one-dimensional. Dialogs, popovers, disclosures, forms, and action
-menus use native HTML behavior. The waveform is an SVG backed by a native range
-input, so pointer, touch, and keyboard seeking work without per-frame DOM
-animation. It begins as a line and expands once real samples arrive. Interaction
-transitions are intentionally zero-duration; loading and ambient artwork
-feedback remain non-blocking.
+Scanning, tags, the database, decoding, waveforms and analysis each run on a thread
+of their own, and audio is streamed rather than loaded, so a two-hour mix starts as
+fast as a jingle. Lists of any length only draw the rows you can see. On a library of
+six thousand tracks, measured in the app itself:
+
+| | |
+|---|---|
+| First scan | 3.5 s |
+| Launch to a full list | 0.5 s |
+| Grouping by album | 60 ms |
+| Longest the interface goes without answering while scanning | under 50 ms |
+
+A test in the end-to-end suite holds it to that kind of number on every push.
+
+Dialogs, popovers, disclosures, forms and menus are native HTML throughout, and the
+waveform is an SVG backed by a native range input, so pointer, touch, and keyboard
+seeking all work.
 
 ## Appearance and theming
 
@@ -209,12 +240,16 @@ Poppins and Helvetica are resolved from the user's installed fonts.
 ```bash
 bun install
 bun run start        # dev (electron-forge start)
-bun run typecheck    # tsc --noEmit
-bun run lint         # eslint ./src --config config/eslint.config.mjs
-bun run test         # vitest run
-bun run test:e2e     # playwright test
-bun run make         # production build
+bun run dev:web      # the browser build
+bun run typecheck    # tsc, for the app and its tests
+bun run lint         # eslint, at zero warnings
+bun run test         # vitest
+bun run package      # the app, unpacked, in out/
+bun run test:e2e     # playwright, driving what `package` made
+bun run make         # installers
 ```
+
+There is nothing native to compile: SQLite is the one built into Node.
 
 Screenshots live in [`assets/screenshots/`](assets/screenshots). The landing page
 copies them into its own artifact at build time —

@@ -519,16 +519,13 @@ const handleClick = useCallback(
 
 ### Virtualization
 
-Use virtualization for long lists:
+Rows and cards are one size, so where they are is arithmetic rather than something to
+measure. Work the positions out, and mount only what is near the viewport:
 
 ```tsx
-import { useVirtualizer } from '@tanstack/react-virtual'
-
-const virtualizer = useVirtualizer({
-  count: items.length,
-  getScrollElement: () => parentRef.current,
-  estimateSize: () => 50,
-})
+const layout         = layoutGrid(cards.length, metrics)
+const { from, to }   = useScrollWindow(scrollRef, listRef)
+const { start, end } = layout.cardsIn(from, to)
 ```
 
 ---

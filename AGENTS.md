@@ -9,46 +9,104 @@ Electron + React + TypeScript music player. Bun only — never npm, yarn, or pnp
 ```bash
 bun install              # install deps
 bun run start            # dev (electron-forge start)
-bun run lint             # eslint ./src --config config/eslint.config.mjs
-bun run typecheck        # tsc --noEmit
-bun run test             # vitest run --config config/vitest.config.ts
-bun run test:e2e         # playwright test --config config/playwright/playwright.config.ts
-bun run test:coverage    # vitest run --coverage (thresholds: 35% stmts/funcs, 30% branches)
-bun run make             # production build
+bun run dev:web          # the browser build, in a tab
+bun run lint             # eslint src tests config scripts
+bun run typecheck        # tsc, for src and then for tests
+bun run test             # vitest, in two projects: `node` and `dom`
+bun run test:coverage    # with thresholds: 35% stmts/funcs, 30% branches
+bun run package          # out/<name>-<platform>-<arch>
+bun run test:e2e         # playwright, against what `package` made
+bun run make             # installers
 ```
 
 Always run `bun run lint && bun run typecheck && bun run test` before committing.
+Lint is at **zero warnings**, and CI holds it there. Run `test:e2e` as well when a
+change touches playback, menus, focus, window sizes or anything under `src/main`
+or `src/workers` — on a machine without a display, under `xvfb-run`.
 
 ---
 
 ## Where Things Live
 
 ```
-src/app/
-├── components/atomic/       # Button, Input, Rating, WaveformProgress, etc.
-├── components/composite/    # Player, DspPanel, AnalysisReadout, TrackTable, etc.
-├── contexts/                # SettingsContext, AudioContext, LibraryContext, UIContext
-├── hooks/                   # useAmbientPalette, useAppearance, useKeyboardShortcuts, etc.
-├── layout/                  # App shell, titlebar, overlay host
-├── services/                # Audio engine, DSP chain, analysis pipeline
-├── styles/                  # CSS entry point + all stylesheets
-│   ├── main.css             # Entry: @layer declaration + imports
-│   ├── fonts.css            # @font-face declarations (fonts layer)
-│   ├── tokens.css           # All custom properties (tokens layer)
-│   ├── base.css             # Reset + element styles
-│   ├── components.css       # Component styles
-│   ├── layout.css           # Page-level layout
-│   ├── views.css            # View-specific styles
-│   └── utilities.css        # .surface, .fade-y, .fade-x, .sr-only
-├── utils/                   # color.ts, theme.ts, time.ts, pitch.ts, etc.
-└── views/                   # LibraryView, SettingsView, NowPlayingView, etc.
+src/
+├── main.ts, main/           # Main process: lifecycle, window, media://, worker clients
+├── preload.ts, global.d.ts  # The bridge, and the one description of it
+├── workers/                 # Node threads: scanner, db-reader, db-writer, analysis
+├── shared/                  # Pure code both sides use: file types, tags → fields
+├── keybindings/             # Standalone package: matching, formatting, storage
+└── app/
+    ├── components/atomic/       # Button, Input, Rating, WaveformProgress, etc.
+    ├── components/composite/    # Player, TrackTable, LibraryGrid, ContextMenu, etc.
+    ├── contexts/                # Settings, UI, Library, Audio, NowPlaying
+    ├── data/                    # DataSource + HostBridge, for Electron and for a browser
+    ├── hooks/                   # Everything that wires a module below to React
+    ├── layout/                  # App shell, titlebar, sidebar, overlay host
+    ├── services/                # No React: playback engine, library store, playlists,
+    │                            #   settings, harmony analyzer, waterfall, DSP chain
+    ├── workers/                 # Web Workers: waveform, analysis, tags (browser build)
+    ├── styles/                  # CSS entry point + all stylesheets
+    ├── utils/                   # Pure: paths, order, search, grouping, layouts, lyrics, …
+    └── views/                   # LibraryView, SettingsView, TagEditorView, DspView
 ```
 
 ```
-tests/                       # Vitest + jsdom, mirrors src/app/ structure
-config/                      # Vite, Vitest, ESLint, Playwright configs
+tests/                       # Mirrors src/. `main/` and `workers/` run in Node, the rest in jsdom
+tests/helpers/               # Fakes and fixtures — use these before writing another mock
+tests/e2e/                   # The real app, in Electron
+config/                      # Forge, Vite, Vitest, ESLint, Playwright configs
 docs/                        # STYLE_GUIDE.md, DESIGN_GUIDE.md, plans/
 ```
+
+---
+
+## Nothing Blocks
+
+The app must never make anyone wait for it, and most of its shape follows from
+that. Two threads can freeze it: the page's, and the **main process**, which also
+routes input to the window — so a slow IPC handler is a frozen app however idle
+the page is.
+
+### Invariant: The Main Process Only Forwards
+
+Nothing under `src/main` reads a file, queries the database or parses anything on
+its own thread. Every request goes to a worker through `createWorkerClient`, and
+the workers answer through `serve` (`src/workers/rpc.ts`). There are four, because
+each does something the others must not wait for:
+
+| Worker | Owns |
+|---|---|
+| `scanner-worker` | walking folders, reading tags, watching for changes |
+| `db-reader` | hydrating the list, covers, single rows, waveforms |
+| `db-writer` | tag edits (and writing them into files), forgetting |
+| `analysis-worker` | the optional external analyzer, and stored results |
+
+Bytes never cross the bridge. Audio and covers are `media://track/<path>` and
+`media://artwork/<hash>` (`src/main/media-protocol.ts`), so `<audio>` and `<img>`
+stream them, and Chromium decodes images off-thread.
+
+### Invariant: Work That Grows With the Library Is Windowed, Sliced or Elsewhere
+
+- **Windowed** — `utils/trackLayout` and `utils/gridLayout` compute where every row
+  and card *would* be; `useScrollWindow` says which are near the viewport, and only
+  those exist. That holds for grouped lists too.
+- **Sliced** — `sortInSlices` yields between runs. `LibraryStore` publishes at most
+  every 250 ms, in a transition.
+- **Elsewhere** — decoding, waveforms and analysis run in Web Workers called through
+  `createTaskClient`.
+
+### Invariant: Time Has Its Own Subscription
+
+`useAudio()` changes when *something happens*. The position changes several times a
+second, and only `usePlaybackTime()` follows it — call it in the smallest component
+that draws the time, with `false` while it is not showing. Anything drawn per frame
+goes through `useFrameLoop` and a ref, and rests when there is nothing left to move.
+
+### Writes Are Requested, Not Made
+
+`store`/`storeJson` (`utils/storage`) queue a write for the next idle moment;
+`pagehide` flushes. Never call `localStorage.setItem` directly. In a test, call
+`flushStorage()` before looking.
 
 ---
 
@@ -72,16 +130,16 @@ be caught by a token override.
 
 | File | What belongs in it |
 |---|---|
-| `base.css` | reset, then element-level defaults — `button`, `input`, headings, `<kbd>`. No class ever. |
+| `base.css` | reset, then element-level defaults — `button`, `input`, headings, `<kbd>`. No class ever, bar `.app-root`. |
 | `components.css` | every **named component**: buttons, inputs, the overlay, the player's own parts (`.chord-ribbon`, `.frequency-matrix`, `.eq-*`, `.dsp-*`, `.waveform-*`, sidebar rows). |
 | `layout.css` | **structure only** — the app shell, the titlebar, the sidebar box, `.player-view` / `.player-content`, and every `@container player` / `data-height-tier` block. |
 | `views.css` | one screen's rules: library, settings, tag editor, DSP. |
 
 `base.css`'s `button` reset uses `--radius`, **not** `--control-radius`. Many
 elements here are `<button>` because they are *activatable* — a folder row, a
-track row, a group heading — and the 999px control radius turned every one of
-them into a lozenge as soon as it took a background. `.button` sets the pill for
-things that actually look like buttons.
+group heading — and the 999px control radius turned every one of them into a
+lozenge as soon as it took a background. `.button` sets the pill for things that
+actually look like buttons.
 
 The order is load-bearing, not cosmetic. Component defaults sit one layer
 *below* layout, so a tier or container-query override in `layout.css` wins
@@ -93,13 +151,16 @@ without having to out-specify anything. Put a component's base rules in
 Simple class names plus **native nesting**, never BEM: `.button { &.primary {} }`,
 not `.button--primary`. Style state with attributes the component already sets
 (`[data-open]`, `[aria-pressed]`, `[data-mode]`) rather than toggled classes.
+Logical properties and units throughout (`inline-size`, `inset-block-start`, `vi`).
+`@container` blocks stay at the top level: the linter's parser cannot read a rule
+inside a nested one.
 
 ### Invariant: One Token Contract
 
 All CSS custom properties and all theme-dependent selectors (`:root`,
 `[data-theme=…]`, `[data-ui-density]`, `[data-corners]`) live in
 `src/app/styles/tokens.css` and nowhere else. A test in `tests/` enforces
-this. When adding a new token, add it to `tokens.css` — never to a component
+this, and that no `var()` names a property nothing defines. When adding a new token, add it to `tokens.css` — never to a component
 or layout file.
 
 ### Invariant: One Writer for `--accent`
@@ -108,6 +169,10 @@ or layout file.
 `useAmbientPalette` *returns* a palette; it does not write the property. Two
 hooks writing one custom property on one element is a race decided by effect
 ordering.
+
+The `--art-*` palette goes on `body` and **does not inherit**. An inherited
+property in transition restyles every element on the page, every frame; the two
+pseudo-elements that read these ask for them with `inherit`.
 
 ---
 
@@ -135,9 +200,12 @@ Two reasons, both load-bearing:
    `tests/components/composite/Player.test.tsx` compares their `innerHTML`
    byte-for-byte.
 
-`expanded` is a prop, but it only ever selects **values** — which copy owns the
-analyser's `requestAnimationFrame` loop, and whether the lyrics layer may open.
-It must never gate an element.
+`expanded` is a prop, but it only ever selects **values** — which copy draws the
+spectrum, and whether the lyrics layer may open. It must never gate an element.
+
+Two copies also means two of every `id`. Use `useId`: an SVG `<use href='#mesh'>`
+in the overlay once resolved to the footer bar's hidden, never-updated path, and
+the mesh simply was not there.
 
 Where the two copies look different, **the place is what selects it**: the
 overlay's copy is outside `.app-shell`, so height-tier rules cannot reach it,
@@ -159,7 +227,7 @@ tier — so the window-size button in `.player-actions` is the sole way in and o
 of the compact and mini players. `.player-actions` is hidden outside the
 overlay, so the shell shows exactly that one item (`> li:not(.size)`). jsdom
 does not load the cascade, so **no component test can catch this class of bug**;
-it needs a real window.
+`tests/e2e` shrinks the window through every tier and looks for the button.
 
 ### Invariant: Two Views, One Layer
 
@@ -201,28 +269,42 @@ system.
 ### The analysis view is a chord chart
 
 The reader is holding an instrument. The chord lane is the largest type in the
-app; key, tempo and meter are one caption line (`.track-meta`); the FFT mesh is
-wallpaper at `--matrix-wallpaper` and its note labels are off by default
-(`showSpectrumNotes`). `.matrix-current` is deliberately excluded from the
-dimming — it is the one line that still has to read as live.
+app; key, tempo and meter are one caption line (`.track-meta`); the spectrum mesh
+is wallpaper at `--matrix-wallpaper` and its note labels are off by default
+(`showSpectrumNotes`). The newest slice is deliberately excluded from the dimming —
+it is the one line that still has to read as live.
+
+The mesh is a canvas painted by `useFrameLoop`; its maths is `services/waterfall`,
+its labels `services/peakLabels`. The chord lane does not have a frame loop at all:
+`useSlidingLane` starts one compositor animation and only checks it is in step.
+
+---
+
+## Playback
+
+`services/playback/engine.ts` owns two `Deck`s — a media element and a fader each —
+and alternates between them, so the next track is open and buffered before the
+current one ends. That is what makes playback gapless, and crossfading is the same
+handover with an overlap. The queue is a value (`queue.ts`): every operation
+returns a new one, and shuffle is a permutation drawn once and walked, so nothing
+repeats and "previous" goes back to what was heard.
+
+What the media elements report is the truth. `isPlaying` flips optimistically and
+their own events correct it; a load that resolves after a newer one was asked for
+discards itself.
+
+There is **no media-key or MPRIS code**. `useMediaSession` drives
+`navigator.mediaSession`, and Chromium publishes that to Now Playing, SMTC and
+MPRIS and routes the keys back — only while this app holds the audio.
 
 ---
 
 ## Context Menus
 
-There are **two** menu mechanisms, and they fail in different ways.
-
-**The native menu** is a second `BrowserWindow` (`popoverWindow` in `main.ts`,
-rendered by `src/app/context-menu/ContextMenuApp.tsx`). Opening one is a
-four-hop round trip — renderer → main → menu window → main → renderer — so a
-dropped hop looks exactly like "the right-click does nothing". `contextmenu:show`
-logs when it has no window to show; keep it that way. Track rows and grid cards
-use this one. Both item sets ride one `contextmenu:action` channel, so an index
-only means what the menu that was actually opened says it means — `LibraryView`
-branches on the target kind before reading it.
-
-**The in-renderer menu** is `MenuList` or a `<fieldset>` inside `Popover`
-(`popover='auto'`). Column header, playlists and folders use this one.
+Every menu is drawn in the page: `ContextMenu` (a `MenuList` inside `Popover`) for
+tracks, cards and playlists, a `<fieldset>` inside `Popover` for columns. A nested
+`items` list replaces its parent rather than flying out beside it. `useTrackMenu`
+is the one place that says what can be done with a set of tracks.
 
 ### Invariant: A Pointer-Opened Popover Waits for `pointerup`
 
@@ -233,12 +315,11 @@ Light dismiss records the clicked-popover target at `pointerdown` — when
 nothing is open yet, so it records `null` — and at the `pointerup` ending the
 same right-click the target outside the popover resolves to `null` too. The two
 match, and everything open is hidden. The menu opens and closes before it ever
-paints. Verified in Chrome 151: `showPopover()` → `toggle:closed`,
-`:popover-open === false`.
+paints.
 
 **jsdom implements no light dismiss**, so a component test passes against a
-menu that is dead in the app — which is how both the column menu and the
-playlist menu shipped that way. A change here needs a real window.
+menu that is dead in the app — which is how two of them once shipped that way.
+`tests/e2e` is what covers this.
 
 The keyboard path (Shift+F10, the Menu key) reports `buttons === 0` and has no
 gesture to wait for; `afterPointerRelease` shows it immediately.
@@ -282,6 +363,28 @@ stale copy of an edited tag; `LibraryContext` resolves the ids against the
 in-memory library on read. Playlists carry an icon from `PLAYLIST_ICONS` and
 may be filed into arbitrarily nested `PlaylistFolder`s.
 
+Every change is a function from one store to the next (`services/playlists.ts`).
+Deleting offers an undo, which puts back only what was deleted.
+
+---
+
+## The Library Database
+
+`library.db` in the app's own data folder, `node:sqlite` in WAL mode, opened by
+each worker for itself. `src/workers/track-schema.ts` is the one description of it:
+adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
+`SCHEMA_VERSION` whenever `migrate` has something new to do.
+
+- **Covers are stored once**, keyed by a hash of the image; a track holds an
+  `artId`. Lyrics are left out of list rows (`LAZY_COLUMNS`) and read per track.
+- **A scan reports differences.** The page has the library from the hydrate, so an
+  unchanged folder says nothing at all.
+- **Missing is not the same as unreadable.** A file is only forgotten when the folder
+  it was in was actually read: an unplugged drive looks just like an empty one.
+- **An absent key in a patch means "leave alone"; `undefined` means "clear".**
+- **Removing a folder is undoable** for a few seconds, and only then forgotten —
+  edits that live nowhere else go with it.
+
 ---
 
 ## Fonts
@@ -312,31 +415,30 @@ subscriptions, async operations, media query listeners, canvas sampling.
 
 ## Tag Editor
 
-Saving writes to the app's **own SQLite database**, never into the audio file —
-`music-metadata` reads only, and nothing in the dependency tree can write
-ID3/Vorbis frames. The scanner cooperates: an edit leaves `mtime_ms` alone, so
-the next scan sees an unchanged file, serves the stored row, and the edit
-survives. See the module docstring on `TagEditorView`.
+Saving writes to the app's own database, and — when **Write tag edits into the
+audio files** is on — into the file as well (`src/workers/tag-writer.ts`). It is
+off by default: a player that rewrites your files unasked is not one you trust with
+them. An edit leaves `mtime_ms` alone, or records the one its own write produced,
+so the next scan sees an unchanged file and the edit survives.
 
-`setEditingTrack` is the only way to open it. It has **three** doors, and that
-is deliberate: it used to have one, the track row's context menu, which meant no
-menu meant no tag editor — grid densities had no context menu at all, so it was
-simply unreachable there.
+Several tracks can be edited as one: a field they disagree on shows as *mixed* and
+is only written if it is typed in.
+
+`editTracks(ids)` is the only way to open it. It has **three** doors:
 
 | Door | Reaches it via |
 |---|---|
-| Track row → *Edit Tags* | the native menu round trip |
-| Grid card → *Edit Tags* | the native menu round trip (ungrouped cards only) |
-| `mod+i` | no IPC at all — `useKeyboardShortcuts`, resolved from `[data-track-id]` under focus, falling back to the playing track |
-
-Adding a fourth is cheap; removing one is not. The keyboard door in particular
-is the only one that does not depend on a second window existing.
+| Track rows → *Edit tags* | the context menu, for the whole selection |
+| Grid card → *Edit tags* | the context menu, for the track or the whole bucket |
+| `mod+i` | `useKeyboardShortcuts`, resolved from `[data-track-id]` under focus, falling back to the playing track |
 
 ---
 
 ## Settings
 
-Persisted via `SettingsContext` (localStorage). Appearance settings applied as
+What the settings *are* — types, defaults, bounds, labels, and how a stored value
+is made safe — is `services/settings.ts`; `SettingsContext` holds the current ones.
+Adding one means a field, a default, and a setter. Appearance settings are applied as
 custom properties or `data-*` attributes on `document.documentElement`:
 
 | Key | Type | Values | Applied as |
@@ -350,3 +452,19 @@ custom properties or `data-*` attributes on `document.documentElement`:
 | `cornerStyle` | `CornerStyle` | `'sharp'` `'soft'` | `[data-corners]` → remaps radius trio |
 | `fontScale` | `number` | `0.8`–`1.4` | root `font-size` (rem-based type scale follows) |
 | `showSpectrumNotes` | `boolean` | default `false` | `showNotes` on `FrequencyMatrix`; off skips the `findPeaks` pass entirely |
+| `crossfade` | `number` | `0`–`12` seconds | `PlaybackEngine.setCrossfade` |
+| `writeTagsToFiles` | `boolean` | default `false` | `toFile` on `updateTracks` / `setArtwork` |
+
+---
+
+## Releases
+
+A push to `main` runs `.github/workflows/release.yml`: the reusable `checks.yml`
+(lint, types, unit, end to end), then all four platforms, each of which **starts its
+own packaged app, scans a folder and plays from it** before anything is published to
+the rolling `latest` release. A `v*` tag does the same and publishes a version.
+Pull requests get `ci.yml`, which is the same checks and the Linux installers.
+
+Nothing in the dependency tree is native, on purpose. Keep it that way: SQLite is
+Node's own, and a package that needs compiling brings back a toolchain per platform
+and a rebuild per Electron version.

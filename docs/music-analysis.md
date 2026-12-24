@@ -1,29 +1,33 @@
 # background chord and beat analysis
 
+## two analyzers
+
+the app ships with one and can borrow a better one:
+
+- **built in** — `src/app/services/harmony/`, plain typescript, run by
+  `src/app/workers/analysis.worker.ts` over audio decoded packet by packet. a
+  chroma per frame, tuned to the recording, folded onto a tracked beat grid and
+  decoded into chords by viterbi. it needs nothing installed and works in the
+  browser build too.
+- **external** — the resolver from `../audio-processing-tools/analyzer`, through
+  `resources/resolve-harmony.py`. used instead whenever that checkout and its
+  essentia/musicpy virtual environment exist on the machine (falling back to
+  `~/Documents/Projects/audio-processing-tools`).
+
 ## runtime flow
 
-1. both player mounts call `useTrackAnalysis(currentTrack)`; its module-level
-   result and in-flight maps collapse them to one request. it takes the whole
-   track, not just the id, because the progress estimate needs the duration.
-2. `IpcDataSource.analyzeTrack` resolves the track id to its filesystem path and
-   invokes `library:analysis` through the preload bridge.
-3. `main.ts` routes the request to the singleton `analysis-worker`. the worker
-   runs requests sequentially so rapidly skipping tracks cannot launch several
-   cpu-heavy analyzers at once.
-4. the worker compares the audio file's current `mtime` with
-   `track_analysis.source_mtime_ms`. a matching version is returned from sqlite;
-   a miss launches `resources/resolve-harmony.py` asynchronously.
-5. the python adapter uses the chord, key, section and steady beat-grid resolver
-   from `../audio-processing-tools/analyzer`, but skips its unused predominant
-   melody stage. the worker commits the compact result before replying.
+1. `NowPlayingProvider` calls `useTrackAnalysis(currentTrack, urgent)`, once for
+   both player mounts. a track has to stay current for three seconds before it is
+   analysed unasked; the analysis view or the beat markers being open skips the wait.
+2. `data.analyzeTrack` asks the `analysis-worker`, which compares the file's current
+   `mtime` with `track_analysis.source_mtime_ms` and returns a matching result from
+   sqlite.
+3. on a miss, and with the external analyzer installed, the worker runs it and
+   commits the compact result before replying.
+4. otherwise it answers `null`, the page runs the built-in one in a web worker, and
+   the result is stored through `data.saveAnalysis` the same way.
 
-the analyzer environment is resolved from the sibling
-`audio-processing-tools/.venv` checkout (falling back to
-`~/Documents/Projects/audio-processing-tools`). packaged builds include the
-small adapter, but the analyzer checkout and its essentia/musicpy virtual
-environment must exist on the machine.
-
-## priority and preemption
+## priority and preemption (external)
 
 the renderer only ever asks about the track it is showing, so the newest request
 *is* the current track. `drain()` therefore takes from the **end** of the
@@ -34,7 +38,7 @@ not requeued; the renderer asks again if it still needs one. the backlog is
 trimmed to `QUEUE_LIMIT` (8), and anything past that is answered with
 `superseded by newer tracks`.
 
-## failures
+## failures (external)
 
 the resolver prints its refusal as `{"error": …}` on **stdout** and *still*
 exits non-zero. a promisified `execFile` rejects on the exit code and discards
@@ -55,7 +59,7 @@ preemption — are never written down.
 
 ## storage
 
-`analysis-schema.ts` owns the versioned `track_analysis` table. results are
+`src/workers/analysis-schema.ts` owns the versioned `track_analysis` table. results are
 separate from `tracks`, so library hydration never streams every beat and chord
 for every song. the cache key is the track id plus source mtime and analyzer
 version. a sqlite delete trigger removes analysis when its track is deleted. a
@@ -68,33 +72,29 @@ row holds either a result or the reason there will never be one.
   type in the app; `Key`, `Tempo`, `Meter` and `Chord` share one label gutter
   (`--readout-label-w`) so all four values start on one column, the meter read
   off the beat grid's own numbering by `meterOf`; the frequency mesh runs behind
-  all of it as a waterfall wallpaper — newest row at the bottom in front, older
-  slices receding upward — at
-  `--matrix-wallpaper`, with `.matrix-current` deliberately left at full
-  strength. naming the dominant partials over the mesh is `showSpectrumNotes`,
+  all of it as a waterfall wallpaper — newest slice at the bottom in front, older
+  ones receding upward — at `--matrix-wallpaper`, with the newest deliberately left
+  at full strength. naming the dominant partials over the mesh is `showSpectrumNotes`,
   **off by default** — with it off the `findPeaks` pass does not run at all. see
   `AnalysisReadout` and the Now Playing section of AGENTS.md.
 - the full now-playing waveform gets ordinary beat and accented downbeat paths.
   the footer player receives no marker data or marker nodes.
-- while an analysis runs, a native `<progress>` shows a bar against a learned
-  estimate, or the platform's indeterminate sweep when there is nothing to
-  estimate from yet. the rate is `engine.analysisSeconds / duration`, folded
-  into a running average as results arrive — the resolver emits nothing until it
-  is finished, so an estimate is the only honest progress available.
+- while an analysis runs, a native `<progress>` shows how far the built-in analyzer
+  has got. the external one emits nothing until it is finished, so there the bar runs
+  against an estimate learned from `engine.analysisSeconds / duration`, or the
+  platform's indeterminate sweep when there is nothing to estimate from yet.
 - failures are shown, never swallowed: the readout states the reason in place of
-  the result. `main.ts` logs a refusal at `info` and everything else at `warn`,
+  the result. the worker client logs a refusal at `info` and everything else at `warn`,
   so a library full of undecodable samples does not fill the log with stack
   traces.
 - artwork-backed player backgrounds fade in on each track-keyed mount; the
   page-wide ambient palette continues to interpolate registered color properties.
-- reduced-motion preferences disable the background animation, and the chord
-  ribbon's interpolation loop does not start at all.
+- reduced-motion preferences disable the background animation, and the chord lane
+  steps instead of sliding.
 
 ## verification
 
-run `bun run typecheck`, `bun run lint`, `bun run test`, and
-`bun run package`. for a live analyzer smoke test, play a library track, open
-now playing, choose the analysis view, watch the progress bar resolve, then
-reopen the same track and confirm the result returns immediately from the sqlite
-cache. for the failure path, play any `.aif` from an ableton factory pack and
+`tests/services/harmony` analyses synthesised progressions with known answers.
+`tests/e2e` plays a file, opens the analysis view and waits for a key. for the
+external analyzer's failure path, play any `.aif` from an ableton factory pack and
 confirm the readout names the reason instead of spinning.
