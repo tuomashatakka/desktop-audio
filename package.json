@@ -69,5 +69,8 @@
   },
   "config": {
     "forge": "./config/forge.config.ts"
+  },
+  "overrides": {
+    "tar": "^8.2.0"
   }
 }
