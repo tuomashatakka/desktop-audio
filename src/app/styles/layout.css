@@ -537,39 +537,33 @@ body::after {
   container:       player / size;
 
   /*
-   * The analysis view is an editorial page, not a denser artwork view.
+   * The analysis view is an editorial page, not a denser artwork view: type down the
+   * start, the spectrum standing free beside it, and the transport centred under both.
    *
    * Scoped to the overlay. Both copies of the player carry `data-mode` — they
    * are one component rendering one DOM — and the footer bar has no room for
    * any of this, so the *place* is what selects it, exactly as it does for the
    * height tiers.
    *
-   * The cover leaves rather than shrinking. A thumbnail reads as "the same
-   * screen, smaller"; an empty inline start reads as a different kind of page —
-   * which is what this is. What you are looking at here is the *sound*, and the
-   * sleeve is the one thing on screen that isn't about that.
-   *
-   * The progress bar and the transport still stay put. That part of the
-   * two-views argument holds: a spectrum you cannot seek in is a screensaver.
+   * The cover leaves rather than shrinking. What you are looking at here is the *sound*,
+   * and the sleeve is the one thing on screen that isn't about that.
    *
    * Nothing here is a `display` switch, so both directions still interpolate.
    */
   .player-overlay &[data-mode='analysis'] {
     .player-content {
-      align-items: flex-start;
-
-      /* The inset used to hold the type a sixth of the way in so the mesh had
-         the middle to itself. The mesh is wallpaper now and the chord lane
-         wants the width, so the page only keeps a margin. */
-      --content-pad-block:  clamp(var(--sp-6), 10cqb, 16vb);
-      --content-pad-inline: clamp(var(--sp-6), 8cqi, 12vi);
+      display:               grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows:    auto auto 1fr auto auto;
+      grid-template-areas:   'info' 'readout' '.' 'controls' 'progress';
+      gap:                   var(--sp-6);
+      justify-items:         start;
+      padding:               clamp(var(--sp-8), 23cqb, 16rem) clamp(var(--sp-6), 18cqi, 20rem) var(--sp-6);
     }
 
     .player-art {
       /* Out of flow rather than `display: none`: an unmounted box has nothing
-         to fade, and this one still has to leave visibly — and it leaves the
-         way the readout arrives, so the two reads as one exchange rather than
-         as one thing vanishing and another appearing somewhere else. */
+         to fade, and this one still has to leave visibly. */
       position:       absolute;
       opacity:        0;
       scale:          0.94;
@@ -578,37 +572,45 @@ body::after {
     }
 
     .player-info {
+      grid-area:  info;
       text-align: start;
     }
 
-    /*
-     * The mesh stops being a block in the column and becomes the page's
-     * backdrop — full-bleed, bleeding off every edge, with the type and the
-     * readout sitting over it rather than under it. This is the single move
-     * that makes the view an editorial page instead of a stack of blocks.
-     */
-    .frequency-matrix {
-      position:   absolute;
-      inset:      0;
-      z-index:    0;
-      flex:       none;
-      block-size: auto;
+    .analysis-readout {
+      grid-area: readout;
     }
 
-    /* Everything else rides above the mesh. */
+    .frequency-matrix {
+      inset: 30% 0 30% 33%;
+    }
+
+    /* The type rides above whatever of the mesh reaches it. */
     :is(.player-info, .analysis-readout, .progress-section, .playback-controls) {
       position: relative;
       z-index:  1;
     }
 
-    /* The transport drops away from the type block and re-centres, which is
-       what opens the middle of the page up for the mesh to fill. */
-    :is(.progress-section, .playback-controls) {
-      align-self: center;
+    .playback-controls {
+      grid-area:        controls;
+      justify-self:     center;
+      margin-block-end: clamp(var(--sp-2), 6cqb, var(--sp-12));
     }
 
     .progress-section {
-      margin-block-start: clamp(var(--sp-8), 12cqb, 9rem);
+      grid-area: progress;
+    }
+
+    /* Out of the corners, where the seek bar is now, to either side of the transport. */
+    :is(.player-practice, .player-volume) {
+      position:         relative;
+      inset:            auto;
+      grid-area:        controls;
+      align-self:       center;
+      margin-block-end: clamp(var(--sp-2), 6cqb, var(--sp-12));
+    }
+
+    .player-volume {
+      justify-self: end;
     }
   }
 
@@ -624,24 +626,8 @@ body::after {
 
 
 /*
- * The full-window player is one distributed column: type at the top, the mesh
- * taking whatever is left in the middle, transport at the bottom.
- *
- * `order` is what arranges it, so the DOM can stay in the order that makes
- * sense to read — and every block is a real flex item. The mesh used to be
- * absolutely positioned across the page with the type column held inside it by
- * a 24vb/20vi inset; it bled over its siblings, which cost `pointer-events:
- * none` here and a `z-index` there to undo, and the padding existed only to
- * keep the words out of its way. In flow it needs neither, and the padding can
- * be an ordinary margin around the page.
- *
- * **The mesh is the only thing that distributes this column**, and that is why
- * `justify-content` stays `center`. When the mesh grows it takes every spare
- * pixel, so the type is pushed to the top and the transport to the bottom and
- * `center`, `space-between` and `flex-start` all resolve identically; when it
- * is closed there is no spare space to give away and the remaining stack wants
- * to be a centred card, which is the one case where they differ. One growing
- * item beats two rules that have to agree.
+ * The full-window player is one centred column. `order` is what arranges it, so the DOM can
+ * stay in the order that makes sense to read.
  *
  * Every tier still overrides the padding — the height tiers on `.app-shell[…]`
  * specificity, the width tiers on source order — so this only ever describes
@@ -685,10 +671,9 @@ body::after {
 
   /*
    * The reading order and the visual order differ by exactly two moves, so
-   * they are two declarations rather than a rearranged DOM: the mesh and the
-   * progress bar sit under the type block, and the transport closes the page.
+   * they are two declarations rather than a rearranged DOM: the progress bar sits
+   * under the type block, and the transport closes the page.
    */
-  .frequency-matrix,
   .progress-section {
     order: 2;
   }

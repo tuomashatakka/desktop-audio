@@ -199,6 +199,14 @@ or layout file.
 hooks writing one custom property on one element is a race decided by effect
 ordering.
 
+### Invariant: A Cover Gives a Hue, Not a Colour
+
+`utils/palette` reads off a cover which hue it is about and how colourful it is, and nothing
+else. How light and how strong that hue is shown is decided there, by hand, in OKLCH: `LIGHTS`
+for an accent on a dark page, `INKS` on a light one, `WASH` for the tint behind it all. A
+cover without colour gives no accent, and the page keeps its own. If a cover looks bad, it is
+one of those tables that is to change; the tests hold them to it for every hue there is.
+
 The `--art-*` palette goes on `body` and **does not inherit**. An inherited
 property in transition restyles every element on the page, every frame; the two
 pseudo-elements that read these ask for them with `inherit`. That goes for
@@ -271,7 +279,7 @@ does not load the cascade, so **no component test can catch this class of bug**;
 | | |
 |---|---|
 | `default` | the album art |
-| `analysis` | chords, key and tempo; the cover fades upward out of frame |
+| `analysis` | chords, key, tempo and the spectrum; the cover fades upward out of frame |
 
 **One layer**, composable with either view:
 
@@ -301,17 +309,16 @@ system (`data-height-tier` on `.app-shell`, written from JS) and by the
 `@container player` blocks in `layout.css`. Renaming one means rewriting that
 system.
 
-### The analysis view is a chord chart
+### The analysis view looks like its picture
 
-The reader is holding an instrument. The chord lane is the largest type in the
-app; key, tempo and meter are one caption line (`.track-meta`); the spectrum mesh
-is wallpaper at `--matrix-wallpaper` and its note labels are off by default
-(`showSpectrumNotes`). The newest slice is deliberately excluded from the dimming —
-it is the one line that still has to read as live.
+`assets/screenshots/now-playing-harmony.png` is what it is meant to be: the title, the
+sounding chord with the ghosts of the next two, key and tempo down the start; the mesh
+standing free on the other side, its newest line at the back and at full strength, older
+ones coming forward, wider and fainter; names over the ridges (`showNoteNames`); the
+transport centred under both. The seek bar is at the foot of the page.
 
 The mesh is a canvas painted by `useFrameLoop`; its maths is `services/waterfall`,
-its labels `services/peakLabels`. The chord lane does not have a frame loop at all:
-`useSlidingLane` starts one compositor animation and only checks it is in step.
+its labels `services/peakLabels`.
 
 ---
 
@@ -564,7 +571,7 @@ custom properties or `data-*` attributes on `document.documentElement`:
 | `uiDensity` | `UiDensity` | `'compact'` `'comfortable'` | `[data-ui-density]` → remaps `--sp-unit` |
 | `cornerStyle` | `CornerStyle` | `'sharp'` `'soft'` | `[data-corners]` → remaps radius trio |
 | `fontScale` | `number` | `0.8`–`1.4` | root `font-size` (rem-based type scale follows) |
-| `showSpectrumNotes` | `boolean` | default `false` | `showNotes` on `FrequencyMatrix`; off skips the `findPeaks` pass entirely |
+| `showNoteNames` | `boolean` | default `true` | `showNotes` on `FrequencyMatrix`; off skips the `findPeaks` pass entirely |
 | `crossfade` | `number` | `0`–`12` seconds | `PlaybackEngine.setCrossfade` |
 | `evenVolume` | `boolean` | default `false` | `PlaybackEngine.setEvenVolume` |
 | `carryOn` | `boolean` | default `true` | `Bookmarks.isOn` |

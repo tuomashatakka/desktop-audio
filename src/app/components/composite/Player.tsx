@@ -450,7 +450,7 @@ export function Player ({ expanded = false }: PlayerProps) {
   const { scene, waveform, analysis, lyrics }                                               = useNowPlaying()
   const {
     shuffle, setShuffle, repeatMode, setRepeatMode,
-    showBeatMarkers, showChordAnalysis, showKeyAnalysis, showSpectrumNotes,
+    showBeatMarkers, showChordAnalysis, showKeyAnalysis, showNoteNames,
   }                       = useSettings()
   const toggleWindowScale = useWindowScale()
   const art               = useArtwork(currentTrack?.artId)
@@ -516,12 +516,11 @@ export function Player ({ expanded = false }: PlayerProps) {
         open={ showAnalysis }
         live={ onScreen }
         isPlaying={ isPlaying }
-        showNotes={ showSpectrumNotes } />
+        showNotes={ showNoteNames } />
 
       <AnalysisReadout
         open={ showAnalysis }
         state={ analysis }
-        isPlaying={ isPlaying && onScreen }
         showChord={ showChordAnalysis }
         showKey={ showKeyAnalysis } />
 

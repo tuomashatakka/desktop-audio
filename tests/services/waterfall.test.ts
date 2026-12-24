@@ -22,12 +22,12 @@ function spectrumOf (...tones: readonly (readonly [ hz: number, level: number ])
 }
 
 describe('the geometry', () => {
-  // The live edge is the nearest thing on screen, with history behind and above.
-  it('recedes upward and inward with age', () => {
+  // The newest slice stands at the back, and what was heard before it comes forward.
+  it('comes down and widens with age', () => {
     for (let age = 1; age < HISTORY; age++) {
-      expect(project(age, 0, 0).y).toBeLessThan(project(age - 1, 0, 0).y)
-      expect(project(age, 0, 0).x).toBeGreaterThan(project(age - 1, 0, 0).x)
-      expect(project(age, BANDS - 1, 0).x).toBeLessThan(project(age - 1, BANDS - 1, 0).x)
+      expect(project(age, 0, 0).y).toBeGreaterThan(project(age - 1, 0, 0).y)
+      expect(project(age, 0, 0).x).toBeLessThan(project(age - 1, 0, 0).x)
+      expect(project(age, BANDS - 1, 0).x).toBeGreaterThan(project(age - 1, BANDS - 1, 0).x)
     }
   })
 
@@ -50,7 +50,7 @@ describe('the geometry', () => {
 })
 
 describe('Waterfall', () => {
-  it('puts the newest slice in front and pushes the rest back one', () => {
+  it('puts the newest slice at the back and moves the rest forward one', () => {
     const waterfall = new Waterfall(BIN_HZ, FFT_SIZE / 2)
     const band      = bandOf(440)
     waterfall.push(spectrumOf([ 440, 255 ]))
@@ -93,20 +93,16 @@ describe('PeakLabels', () => {
     expect(notes(labels().update(spectrumOf([ 82.4069, 255 ], [ 123.4708, 220 ]), 0))).toEqual([ 'E2', 'B2' ])
   })
 
-  it('nudges names apart sideways, and only where they would touch', () => {
-    const [ a, b, c ] = labels().update(spectrumOf([ 440, 255 ], [ 554.37, 230 ], [ 659.26, 210 ]), 0)
-    expect((b?.x ?? 0) - (a?.x ?? 0)).toBeGreaterThanOrEqual(110)
-    expect((c?.x ?? 0) - (b?.x ?? 0)).toBeGreaterThanOrEqual(110)
+  it('puts names on the ridges they are of, one above the other where they would touch', () => {
+    const triad = spectrumOf([ 440, 255 ], [ 554.37, 230 ], [ 659.26, 210 ])
+    expect(labels().update(triad, 0)
+      .map(({ lane }) =>
+        lane)).toEqual([ 0, 1, 2 ])
 
-    const [ low, high ] = labels().update(spectrumOf([ 110, 255 ], [ 3520, 240 ]), 0)
-    expect(low?.x).toBe(project(0, bandOf(110), 0).x)
-    expect(high?.x).toBeCloseTo(project(0, bandOf(3520), 0).x)
-  })
-
-  it('keeps the tail inside the right edge', () => {
-    const list = labels().update(spectrumOf([ 9000, 255 ], [ 11_000, 250 ], [ 14_000, 245 ]), 0)
-    expect(Math.max(...list.map(({ x }) =>
-      x))).toBeLessThanOrEqual(VIEW_W)
+    const [ low, high ] = labels().update(spectrumOf([ 110, 255 ], [ 3520, 240 ]), 0, () =>
+      0.5)
+    expect(low).toMatchObject({ lane: 0, ...project(0, bandOf(110), 0.5) })
+    expect(high).toMatchObject({ lane: 0, ...project(0, bandOf(3520), 0.5) })
   })
 
   it('holds a name after it was last heard, fading, and then drops it', () => {

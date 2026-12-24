@@ -233,7 +233,7 @@
      * `services/coverScene`. Dimmed against its own brightness: a white sleeve
      * at full strength washes the type out. */
     --art-cover-scale:   1.4;
-    --art-cover-opacity: 0.32;
+    --art-cover-opacity: 0.2;
 
     /* And behind the full player, where it is all there is. */
     --art-backdrop: 0.2;
@@ -261,28 +261,6 @@
      * collapsing that token collapses this one with it.
      */
     --analysis-rise: calc(var(--shift-md) * 2);
-
-    /*
-     * Chord lookahead: how far one second of the future is, on screen. It lives
-     * here, not in JS, because it is half of a pair — this against
-     * `.chord-queue`'s width is how far ahead the ribbon can see, and only CSS
-     * knows the width.
-     *
-     * A length rather than a bare number, so it can ramp with the container: a
-     * `clamp()` cannot mix a unitless value with `cqi`, and the multiplication
-     * that positions a chord takes `seconds × length` either way.
-     */
-    --chord-pps: clamp(28px, 6cqi, 64px);
-
-    /*
-     * How far back the mesh sits once the chords lead.
-     *
-     * The spectrum is decoration on a page about harmony, so it is wallpaper:
-     * present, moving, and never competing with type for the same attention.
-     * The newest row is deliberately left out of this — see `.matrix-current`,
-     * which is the one line that still has to read as live.
-     */
-    --matrix-wallpaper: 0.38;
 
     /* The full-bleed cover on a narrow now-playing window. */
     --art-banner-h: min(58cqb, 96cqi);

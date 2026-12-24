@@ -132,7 +132,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showBeatMarkers:   false,
   showChordAnalysis: true,
   showKeyAnalysis:   true,
-  showSpectrumNotes: false,
+  showNoteNames:     true,
 }
 
 /** What each enumerated setting may be. */
@@ -316,15 +316,8 @@ export interface Settings {
   /** Show key and tempo in the now-playing analysis view. */
   readonly showKeyAnalysis: boolean
 
-  /**
-   * Name the loudest partials over the frequency mesh.
-   *
-   * Off by default. The analysis view is about chords, and the mesh behind
-   * them is decoration — eight note names floating over it are the clutter
-   * that made the page hard to read. Anyone chasing a partial can switch them
-   * back on.
-   */
-  readonly showSpectrumNotes: boolean
+  /** Name the loudest partials over the frequency mesh. */
+  readonly showNoteNames: boolean
 }
 
 /** A number setting's bounds, shared by its slider and its normaliser. */

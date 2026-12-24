@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
-  AnalysisReadout, chordAt, firstAfter, meterOf, queuedChords,
+  AnalysisReadout, chordAt, firstAfter, meterOf,
 } from '../../../src/app/components/composite/AnalysisReadout'
 import { usePlaybackEngine } from '../../../src/app/contexts'
 import type { TrackAnalysisState } from '../../../src/app/hooks/useTrackAnalysis'
@@ -36,10 +36,9 @@ const READY: TrackAnalysisState = {
 }
 
 interface Options {
-  readonly open?:      boolean
-  readonly isPlaying?: boolean
-  readonly at?:        number
-  readonly state?:     Partial<TrackAnalysisState>
+  readonly open?:  boolean
+  readonly at?:    number
+  readonly state?: Partial<TrackAnalysisState>
 }
 
 /** `count` beats in `meter`-beat bars, as the resolver reports them. */
@@ -54,7 +53,7 @@ function beatGrid (count: number, meter: number): BeatMarker[] {
   }))
 }
 
-function renderReadout ({ open = true, isPlaying = false, at = 6, state }: Options = {}) {
+function renderReadout ({ open = true, at = 6, state }: Options = {}) {
   let engine: PlaybackEngine | null = null
 
   function Probe () {
@@ -65,7 +64,7 @@ function renderReadout ({ open = true, isPlaying = false, at = 6, state }: Optio
   const view = renderWithProviders(
     <>
       <Probe />
-      <AnalysisReadout showChord showKey open={ open } isPlaying={ isPlaying } state={{ ...READY, ...state }} />
+      <AnalysisReadout showChord showKey open={ open } state={{ ...READY, ...state }} />
     </>
   )
   const seek = (time: number) =>
@@ -106,22 +105,6 @@ describe('firstAfter', () => {
   })
 })
 
-describe('queuedChords', () => {
-  it('takes the window after the sounding chord', () => {
-    expect(queuedChords(chords, 1).map(chord =>
-      chord.label)).toEqual([ 'F', 'C' ])
-  })
-
-  /**
-   * The queue is keyed off an index rather than off `time` precisely so it can
-   * be empty rather than wrong: `slice(-1)` would silently return the last
-   * chord as though it were the next one.
-   */
-  it('is empty when there is nothing after', () => {
-    expect(queuedChords(chords, -1)).toEqual([])
-  })
-})
-
 describe('meterOf', () => {
   it('reads the meter off the beat numbering', () => {
     expect(meterOf(beatGrid(16, 4))).toBe(4)
@@ -150,7 +133,7 @@ describe('AnalysisReadout', () => {
 
   it('reads out the key, the tempo, and the meter when the beats carry one', () => {
     const { container, unmount } = renderReadout()
-    expect(textsOf(container, '.readout-label')).toEqual([ 'Key', 'Tempo', 'Chord' ])
+    expect(textsOf(container, '.readout-label')).toEqual([ 'Chord', 'Key', 'Tempo' ])
     expect(screen.getByText('A minor')).toBeInTheDocument()
     expect(screen.getByText(/120\.0/)).toBeInTheDocument()
     unmount()
@@ -165,53 +148,26 @@ describe('AnalysisReadout', () => {
     expect(textsOf(container, '.track-meta .readout-label')).toEqual([ 'Key' ])
   })
 
-  it('pins the sounding chord and queues what is coming', () => {
-    const { container, seek } = renderReadout()
-    expect(container.querySelector('[data-state="current"]')).toHaveTextContent('F')
-    expect(container.querySelector('[data-state="past"]')).toHaveTextContent('Am')
-    expect(textsOf(container, '.chord-queue .chord')).toEqual([ 'C' ])
+  it('has the sounding chord first, and no more than two that follow', () => {
+    const more                = [ ...chords, { ...chords[0]!, start: 20, end: 30, label: 'G' }]
+    const { container, seek } = renderReadout({ at: 1, state: { analysis: { ...analysis, chords: more }}})
+    expect(textsOf(container, '.chord')).toEqual([ 'Am', 'F', 'C' ])
+    expect(container.querySelector('[aria-current]')).toHaveTextContent('Am')
 
-    seek(12)
-    expect(container.querySelector('[data-state="current"]')).toHaveTextContent('C')
-    expect(textsOf(container, '.chord-queue .chord')).toEqual([])
+    // The one that is next becomes the current one, rather than another in its place.
+    const next = container.querySelectorAll('.chord')[1]
+    seek(6)
+    expect(container.querySelector('[aria-current]')).toBe(next)
+    expect(textsOf(container, '.chord')).toEqual([ 'F', 'C', 'G' ])
+
+    seek(25)
+    expect(textsOf(container, '.chord')).toEqual([ 'G' ])
   })
 
-  // Distance from the anchor is time until a chord plays. An hour in, that is
-  // measured from the last whole minute: from the start of the track it would
-  // be a quarter of a million pixels.
-  it('places chords by their start time, near a moving origin', () => {
-    const late: readonly ChordSegment[] = [
-      { ...chords[0] as ChordSegment, start: 3600, end: 3605 },
-      { ...chords[1] as ChordSegment, start: 3605, end: 3610 },
-    ]
-    const { container } = renderReadout({ at: 3602, state: { analysis: { ...analysis, chords: late }}})
-    const lane          = container.querySelector<HTMLElement>('.chord-lane')
-
-    expect(container.querySelector<HTMLElement>('.chord-queue .chord')?.style.getPropertyValue('--at')).toBe('5.000')
-    expect(lane?.style.translate).toContain('-2.000')
-  })
-
-  describe('the moving lane', () => {
-    // The player is mounted twice, and only one of them can ever show this.
-    it('animates only while it is on screen and playing', () => {
-      const animate = vi.spyOn(Element.prototype, 'animate')
-      renderReadout({ isPlaying: false }).unmount()
-      renderReadout({ open: false, isPlaying: true }).unmount()
-      expect(animate).not.toHaveBeenCalled()
-
-      renderReadout({ isPlaying: true })
-      expect(animate).toHaveBeenCalled()
-    })
-
-    it('starts over when the audio jumps, not when it merely carries on', () => {
-      const { seek } = renderReadout({ isPlaying: true })
-      const animate  = vi.spyOn(Element.prototype, 'animate')
-      seek(6.01)
-      expect(animate).not.toHaveBeenCalled()
-
-      seek(14)
-      expect(animate).toHaveBeenCalledOnce()
-    })
+  it('shows what is coming before the first of them', () => {
+    const later         = chords.slice(1)
+    const { container } = renderReadout({ at: 1, state: { analysis: { ...analysis, chords: later }}})
+    expect(textsOf(container, '.chord')).toEqual([ '—', 'F', 'C' ])
   })
 
   it('shows how far along it is', () => {

@@ -1,44 +1,22 @@
 /**
- * The track's resolved harmony, read as type under its own title.
- *
- * The chords lead. Someone reading this is holding an instrument, so the lane
- * of what is sounding and what is next is the largest thing on the page. Key,
- * tempo and meter sit above it as labelled rows.
- *
- * `Key`, `Tempo`, `Meter` and `Chord` are one label voice in one gutter
- * (`--readout-label-w`), so the four line up down the page without any of the
- * blocks being laid out together — and every value starts on the same column
- * whatever the lane's own type size is.
- *
- * This used to live inside {@link FrequencyMatrix}, which made the track's
- * musical data a sub-detail of a spectrum widget. It is the other way round:
- * the mesh is the backdrop, and this is what the analysis view is *for*. So it
- * is its own block in the type column, rising into the space the artwork
- * vacates.
+ * The track's resolved harmony, read as type under its own title: the chord that is
+ * sounding, the two that follow it, and then the key and the tempo.
  *
  * Always mounted, shown by `data-open` — `display` is what animates it in and
  * out (`allow-discrete` + `@starting-style`, as everywhere else here), and an
  * unmounted element has nothing to animate.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import type { TrackAnalysis, ChordSegment, BeatMarker } from '../../services/types'
 import { useAudio, usePlaybackTime } from '../../contexts'
-import { useSlidingLane } from '../../hooks/useSlidingLane'
 import type { TrackAnalysisState } from '../../hooks/useTrackAnalysis'
 
 
-/**
- * How many chords past the current one the queue holds.
- *
- * The queue is clipped by its own box, so this is a ceiling on DOM nodes rather
- * than on what is visible: how far ahead you can *see* is `--chord-pps` against
- * the queue's width, and that belongs in CSS with the rest of the geometry.
- */
-const QUEUE_LENGTH = 16
+/** How many of the chords to come are shown. */
+const COMING = 2
 
-/** How often the lane's origin moves up, in seconds. */
-const ORIGIN_STEP_S = 60
+/** Between two of them, or before the first. */
+const NO_CHORD = { start: -1, label: '—' }
 
 /** How often the elapsed readout refreshes. A readout, not an animation. */
 const PROGRESS_TICK_MS = 500
@@ -46,9 +24,8 @@ const PROGRESS_TICK_MS = 500
 /** The bar never claims to be done before the result is actually in. */
 const PROGRESS_CEILING = 0.95
 
-interface ChordRibbonProps {
-  readonly chords:    readonly ChordSegment[]
-  readonly isPlaying: boolean
+interface ChordStripProps {
+  readonly chords: readonly ChordSegment[]
 
   /** False in the footer bar's copy, which never shows this. */
   readonly animate: boolean
@@ -66,7 +43,6 @@ interface AnalysisProgressProps extends Pick<TrackAnalysisState, 'progress' | 's
 
 interface AnalysisBodyProps {
   readonly state:     TrackAnalysisState
-  readonly isPlaying: boolean
   readonly showChord: boolean
   readonly showKey:   boolean
 
@@ -105,21 +81,6 @@ export function firstAfter (chords: readonly ChordSegment[], time: number): numb
 }
 
 /**
- * The chords the queue should hold, given the sounding one.
- *
- * Keyed off an *index* rather than off `time` so the array only changes when
- * the chord does. `currentTime` arrives from a `timeupdate` listener four times
- * a second; rebuilding this list at that rate would re-key ten elements and
- * restart their animations three times per chord.
- */
-export function queuedChords (
-  chords: readonly ChordSegment[],
-  from: number
-): readonly ChordSegment[] {
-  return from < 0 ? [] : chords.slice(from, from + QUEUE_LENGTH)
-}
-
-/**
  * Beats per bar, from the highest beat index the analyser reported.
  *
  * The resolver already numbers every beat within its bar (`BeatMarker.beat`),
@@ -139,91 +100,30 @@ export function meterOf (beats: readonly BeatMarker[]): number | null {
 }
 
 /**
- * The chord timeline: what is sounding, pinned, and what is coming, sliding in.
+ * The chord that is sounding, and the ghosts of the next two.
  *
- * ```
- * ┌─ .chord-now ──┬─ .chord-queue (clipped) ─────────────────┐
- * │  Am           │    F        C            G               │
- * │  ↑ pinned     │  ← ← ← ← ← ← ← ← ← ← ← ← ← ← ← ←        │
- * └───────────────┴──────────────────────────────────────────┘
- * ```
- *
- * Distance from the anchor *is* the time until a chord plays: every queued
- * chord sits still at `--at` (its own start, in seconds) and the whole lane
- * slides under the anchor, so its offset resolves to `(start − now) ×
- * --chord-pps`. The slide is one compositor animation — see `useSlidingLane` —
- * and the pixels-per-second are in CSS, next to the width that decides how far
- * ahead you can see.
- *
- * The two elements in `.chord-now` are **keyed by `chord.start`**, so a chord
- * change *mounts* them. That is the whole mechanism behind both animations: the
- * arriving chord flashes because it is new, and the departing one drifts off to
- * the left because it is new too, in a slot that animates that way. Neither
- * needs a timer to clean up after it.
+ * They are keyed by when they start, so that a chord that has come to be the current one
+ * is that element still, and gives its new place away by changing colour in it.
  */
-function ChordRibbon ({ chords, isPlaying, animate }: ChordRibbonProps) {
-  const { rate }    = useAudio()
-  const currentTime = usePlaybackTime(animate)
+function ChordStrip ({ chords, animate }: ChordStripProps) {
+  const time  = usePlaybackTime(animate)
+  const index = chordAt(chords, time)
+  const from  = index >= 0 ? index + 1 : firstAfter(chords, time)
+  const strip = [ chords[index] ?? NO_CHORD, ...from < 0 ? [] : chords.slice(from, from + COMING) ]
 
-  // Queued chords are placed from here rather than from the start of the track:
-  // an hour in, that would be a quarter of a million pixels away.
-  const origin  = Math.floor(currentTime / ORIGIN_STEP_S) * ORIGIN_STEP_S
-  const laneRef = useSlidingLane<HTMLOListElement>(currentTime - origin, animate && isPlaying, rate)
-
-  const index    = chordAt(chords, currentTime)
-  const current  = index >= 0 ? chords[index] : undefined
-  const previous = index > 0 ? chords[index - 1] : undefined
-  const from     = index >= 0 ? index + 1 : firstAfter(chords, currentTime)
-
-  const queue = useMemo(() =>
-    queuedChords(chords, from), [ chords, from ])
-
-  // A figure with a caption, not a labelled div: the ribbon is one graphic
-  // about the track, and `Chord` captions it — in the same label voice as
-  // `Key` and `Tempo`, so the three read as one column of terms whatever size
-  // the lane itself is set at. The queue is a real `<ol>`
-  // because it is one — the chords in the order they will play — even though
-  // only sighted readers ever see it move; the pinned pair beside it is what
-  // announces, so the queue stays out of the accessibility tree rather than
-  // reading a list of futures over the top of it.
-  return <figure className='chord-ribbon'>
+  return <figure className='chord-strip'>
     <figcaption className='readout-label'>Chord</figcaption>
 
-    <p className='chord-now' aria-live='polite' aria-atomic='true'>
-      {previous &&
-        <span key={ previous.start } className='chord' data-state='past'>{previous.label}</span>}
-
-      <span key={ current?.start ?? 'none' } className='chord' data-state='current'>
-        {current?.label ?? '—'}
-      </span>
-    </p>
-
-    <div className='chord-queue' aria-hidden='true'>
-      <ol ref={ laneRef } className='chord-lane'>
-        {queue.map(chord =>
-          <li
-            key={ chord.start }
-            className='chord'
-            /* eslint-disable-next-line react-strict/no-style-prop -- Position is measured data — the chord's own start time — not a stylesheet's decision. */
-            style={{ '--at': (chord.start - origin).toFixed(3) } as CSSProperties}
-            data-state='next'>
-            {chord.label}
-          </li>
-        )}
-      </ol>
-    </div>
+    <ol aria-live='polite'>
+      {strip.map(({ start, label }, i) =>
+        <li key={ start } className='chord' aria-current={ i === 0 || undefined }>{label}</li>
+      )}
+    </ol>
   </figure>
 }
 
 /**
- * `Key   B minor` / `Tempo 87.5 bpm` / `Meter 4/4`.
- *
- * Labelled, and visibly so. A bare `B minor · 87.5 bpm · 4/4` is only
- * unambiguous if you already know which number is which — and the reader here
- * is looking at three unrelated facts about a piece of music, not at a
- * sentence. The terms share `--readout-label-w` with the chord caption below,
- * so all three line up down one gutter without any of the blocks knowing about
- * the others.
+ * `Key B minor`, `Tempo 87.5 bpm`, `Meter 4/4`, a line each.
  *
  * The tempo is the one being heard: slow the music down and it goes with it.
  *
@@ -317,7 +217,7 @@ function AnalysisProgress ({ progress, startedAt, estimateMs, animate }: Analysi
   </p>
 }
 
-function AnalysisBody ({ state, isPlaying, showChord, showKey, animate }: AnalysisBodyProps) {
+function AnalysisBody ({ state, showChord, showKey, animate }: AnalysisBodyProps) {
   const { analysis, status, error } = state
 
   // The failure is shown, never swallowed. It arrives already phrased for a
@@ -336,10 +236,10 @@ function AnalysisBody ({ state, isPlaying, showChord, showKey, animate }: Analys
       animate={ animate } />
 
   return <>
-    {showKey && <KeyTempo analysis={ analysis } />}
-
     {showChord && analysis.chords.length > 0 &&
-      <ChordRibbon chords={ analysis.chords } isPlaying={ isPlaying } animate={ animate } />}
+      <ChordStrip chords={ analysis.chords } animate={ animate } />}
+
+    {showKey && <KeyTempo analysis={ analysis } />}
   </>
 }
 

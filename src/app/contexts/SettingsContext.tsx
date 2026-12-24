@@ -78,7 +78,7 @@ interface SettingsActions {
 
   readonly setShowSubfolders:    (show: boolean) => void
   readonly setShowBeatMarkers:   (show: boolean) => void
-  readonly setShowSpectrumNotes: (show: boolean) => void
+  readonly setShowNoteNames:     (show: boolean) => void
   readonly setShowChordAnalysis: (show: boolean) => void
   readonly setShowKeyAnalysis:   (show: boolean) => void
 }
@@ -189,7 +189,7 @@ function createActions (update: Update): SettingsActions {
 
     setShowSubfolders:    setter('showSubfolders'),
     setShowBeatMarkers:   setter('showBeatMarkers'),
-    setShowSpectrumNotes: setter('showSpectrumNotes'),
+    setShowNoteNames:     setter('showNoteNames'),
     setShowChordAnalysis: setter('showChordAnalysis'),
     setShowKeyAnalysis:   setter('showKeyAnalysis'),
   }

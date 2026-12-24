@@ -530,7 +530,7 @@ function PlaybackSettings () {
 function AnalysisSettings () {
   const {
     showBeatMarkers, setShowBeatMarkers, showChordAnalysis, setShowChordAnalysis,
-    showKeyAnalysis, setShowKeyAnalysis, showSpectrumNotes, setShowSpectrumNotes,
+    showKeyAnalysis, setShowKeyAnalysis, showNoteNames, setShowNoteNames,
   } = useSettings()
 
   return <Section id='settings-analysis'>
@@ -541,7 +541,7 @@ function AnalysisSettings () {
     <CheckboxField label='Beat markers on waveform' checked={ showBeatMarkers } onChange={ setShowBeatMarkers } />
     <CheckboxField label='Chord analysis' checked={ showChordAnalysis } onChange={ setShowChordAnalysis } />
     <CheckboxField label='Key and tempo analysis' checked={ showKeyAnalysis } onChange={ setShowKeyAnalysis } />
-    <CheckboxField label='Note names over the spectrum' checked={ showSpectrumNotes } onChange={ setShowSpectrumNotes } />
+    <CheckboxField label='Note names over the spectrum' checked={ showNoteNames } onChange={ setShowNoteNames } />
   </Section>
 }
 

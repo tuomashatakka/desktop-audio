@@ -67,16 +67,13 @@ row holds either a result or the reason there will never be one.
 
 ## renderer behavior
 
-- the **analysis view** — one of the two now-playing views — is laid out as a
-  chord chart for someone playing along. the chord lane leads at the largest
-  type in the app; `Key`, `Tempo`, `Meter` and `Chord` share one label gutter
-  (`--readout-label-w`) so all four values start on one column, the meter read
-  off the beat grid's own numbering by `meterOf`; the frequency mesh runs behind
-  all of it as a waterfall wallpaper — newest slice at the bottom in front, older
-  ones receding upward — at `--matrix-wallpaper`, with the newest deliberately left
-  at full strength. naming the dominant partials over the mesh is `showSpectrumNotes`,
-  **off by default** — with it off the `findPeaks` pass does not run at all. see
-  `AnalysisReadout` and the Now Playing section of AGENTS.md.
+- the **analysis view** — one of the two now-playing views — has the sounding chord with
+  the next two trailing it in hairline, then `Key`, `Tempo` and `Meter`, the last read off
+  the beat grid's own numbering by `meterOf`. beside them stands the frequency mesh: the
+  newest slice at the back and at full strength, older ones coming forward, wider and
+  fainter, with the dominant partials named over their ridges (`showNoteNames`, on by
+  default — off, the `findPeaks` pass does not run at all). see `AnalysisReadout` and the
+  Now Playing section of AGENTS.md.
 - the full now-playing waveform gets ordinary beat and accented downbeat paths.
   the footer player receives no marker data or marker nodes.
 - while an analysis runs, a native `<progress>` shows how far the built-in analyzer
@@ -89,8 +86,7 @@ row holds either a result or the reason there will never be one.
   traces.
 - artwork-backed player backgrounds fade in on each track-keyed mount; the
   page-wide ambient palette continues to interpolate registered color properties.
-- reduced-motion preferences disable the background animation, and the chord lane
-  steps instead of sliding.
+- reduced-motion preferences disable the background animation.
 
 ## verification
 

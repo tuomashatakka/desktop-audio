@@ -327,8 +327,6 @@ the name.
 | `--player-h` | `@property`-registered `<length-percentage>`, initial `72px` — the collapsed/expanded player height |
 | `--matrix-blend` | `screen` (dark) / `color-burn` (light) — the frequency mesh blend |
 | `--analysis-rise` | `calc(var(--shift-md) * 2)` — how far analysis content rises, and how far the cover travels upward as it leaves |
-| `--chord-pps` | `clamp(28px, 6cqi, 64px)` — how far one second of chord lookahead is on screen. A **length**, not a bare number: `clamp()` cannot mix unitless values with `cqi`, and `seconds × length` is a length either way |
-| `--matrix-wallpaper` | `0.38` — how far back the frequency mesh sits behind the chord lane. Applied to the history and time lines only; `.matrix-current` stays at full strength |
 | `--art-banner-h` | `min(58cqh, 96cqw)` — full-bleed cover height on narrow now-playing |
 | `--lyrics-nudge` | `6vw` — horizontal nudge for the lyrics column |
 | `--lyrics-inset-inline` | `10vw` |

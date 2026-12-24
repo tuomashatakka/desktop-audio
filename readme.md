@@ -111,30 +111,14 @@ work happens once per file and a re-scan never repeats it. The cache is its own
 table, not a column on `tracks`, so hydrating the library never drags every beat
 of every song through the renderer.
 
-![Lyrics laid over the spectrum, with the chord ribbon and key and tempo readout](assets/screenshots/now-playing-lyrics.png)
+![Lyrics laid over the spectrum, with the chords, key and tempo](assets/screenshots/now-playing-lyrics.png)
 
-The view is laid out for someone holding an instrument, so the chords lead and
-everything else is sized against them:
-
-- a **chord lane** where distance is time, set in the largest type in the app.
-  The sounding chord is pinned behind an accent rule and flashes as it takes
-  over; the ones ahead slide in from the right, each one standing on a tick
-  exactly as far away as it is *seconds* away. The outgoing chord scrolls off
-  and fades.
-- **key, tempo and meter**, each labelled, in the same gutter the chord caption
-  uses — so `Key`, `Tempo`, `Meter` and `Chord` line up down one column and
-  every value starts on the next. The meter comes off the beat grid, so it
-  costs nothing extra.
-- **beat and downbeat markers** drawn into the full now-playing waveform
-- a **live FFT wireframe** — this one is real-time, not cached — running behind
-  all of it as wallpaper, on a logarithmic axis, because pitch is logarithmic
-  and a linear one buries five octaves in the left tenth. It runs as a
-  *waterfall*: the live edge is the nearest row, along the bottom, drawn like
-  the EQ's own curve at full strength, and every older slice falls away behind
-  and above it toward a vanishing point, narrowing, dimming and defocusing as
-  it goes. Naming the dominant partials by pitch over the
-  top is a switch in preferences, off by default: it is decoration on a page
-  about harmony.
+Beside the title are the **chord** that is sounding with the next two behind it, the **key**,
+the **tempo** and the **meter**, all of it in time with what you hear. The rest of the page
+is a **live FFT wireframe**: the newest line stands at the back, and what was heard before
+comes forward, wider and fainter. Its axis is logarithmic, because pitch is, and the
+loudest partials are named over the ridges they are — a switch in preferences, on to begin
+with. **Beat and downbeat markers** can be drawn into the waveform.
 
 ![A custom theme derived from the album artwork, over the analysis view](assets/screenshots/now-playing-harmony-derived.png)
 

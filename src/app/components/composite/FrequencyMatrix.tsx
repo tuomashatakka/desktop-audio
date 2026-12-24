@@ -20,19 +20,16 @@ const SLICE_MS = 14
  */
 const SLOW_INTERVAL_MS = 160
 
-/** Sharper than this is wasted on a wireframe behind the text. */
+/** Sharper than this is wasted on a wireframe. */
 const MAX_PIXEL_RATIO = 2
 
-/** Slices past this share of the way back are out of focus, more so with distance. */
-const FOCUS_DEPTH = 0.6
+/** Slices past this share of the way to the front are out of focus, more so the closer. */
+const FOCUS_DEPTH = 0.38
+
+/** How strong a line is at the back, a little over half-way, and at the front. */
+const FADE = { back: 1, middle: 0.55, front: 0.08, middleAt: 0.55 } as const
 
 export const FrequencyMatrix = memo(Matrix)
-
-/** What the stylesheet has to say about the picture. */
-interface Look {
-  readonly color:     string
-  readonly wallpaper: number
-}
 
 interface FrequencyMatrixProps {
   readonly analyzer: AnalyserNode | null
@@ -50,9 +47,13 @@ interface FrequencyMatrixProps {
   readonly showNotes?: boolean
 }
 
-function lookOf (canvas: HTMLCanvasElement): Look {
-  const style = getComputedStyle(canvas)
-  return { color: style.color, wallpaper: Number(style.getPropertyValue('--matrix-wallpaper')) || 1 }
+/** Age is all that dims a line: the newest is at full strength, the oldest all but gone. */
+function strengthAt (depth: number): number {
+  const { back, middle, front, middleAt } = FADE
+
+  return depth < middleAt
+    ? back + (middle - back) * depth / middleAt
+    : middle + (front - middle) * (depth - middleAt) / (1 - middleAt)
 }
 
 /** Size the canvas to its box and map the view onto it, centred and to scale. */
@@ -83,56 +84,36 @@ function trace (context: CanvasRenderingContext2D, steps: number, at: (step: num
   }
 }
 
-/**
- * Oldest first, so near slices paint over far ones and the newest over them
- * all. Everything behind that one is wallpaper; it alone reads as live.
- */
-function paint (context: CanvasRenderingContext2D, waterfall: Waterfall, { color, wallpaper }: Look): void {
-  const slice = (age: number) =>
-    trace(context, BANDS, band =>
-      project(age, band, waterfall.level(age, band)))
+function paint (context: CanvasRenderingContext2D, waterfall: Waterfall, color: string): void {
+  const at = (age: number, band: number) =>
+    project(age, band, waterfall.level(age, band))
 
   context.lineJoin    = 'round'
   context.lineCap     = 'round'
   context.strokeStyle = color
-  context.fillStyle   = color
 
-  for (let age = HISTORY - 1; age > 0; age--) {
+  // The lines along time only tie the slices together, so they sit further back.
+  context.lineWidth   = 1
+  context.globalAlpha = 0.14
+  context.beginPath()
+  for (let band = 0; band < BANDS; band++)
+    trace(context, HISTORY, age =>
+      at(age, band))
+  context.stroke()
+
+  for (let age = HISTORY - 1; age >= 0; age--) {
     const depth    = age / HISTORY
     const softness = Math.max(0, depth - FOCUS_DEPTH) / (1 - FOCUS_DEPTH)
 
     // Out of focus is wider and fainter. A real blur would look all but the
     // same and cost more than everything else on the page put together.
-    context.lineWidth   = 1.6 + softness * 4
-    context.globalAlpha = wallpaper * (1 - depth) ** 1.5 / (1 + softness * 2)
+    context.lineWidth   = 1.6 + softness * 3
+    context.globalAlpha = strengthAt(depth) / (1 + softness)
     context.beginPath()
-    slice(age)
+    trace(context, BANDS, band =>
+      at(age, band))
     context.stroke()
   }
-
-  // The lines along time only tie the slices together, so they sit further back.
-  context.lineWidth   = 1
-  context.globalAlpha = 0.14 * wallpaper
-  context.beginPath()
-  for (let band = 0; band < BANDS; band++)
-    trace(context, HISTORY, age =>
-      project(age, band, waterfall.level(age, band)))
-  context.stroke()
-
-  // The newest slice, closed along its baseline so that it can carry a fill —
-  // the same drawing as the equaliser's, because it is the same reading.
-  context.beginPath()
-  slice(0)
-
-  const [ left, right ] = [ project(0, 0, 0), project(0, BANDS - 1, 0) ]
-  context.lineTo(right.x, right.y)
-  context.lineTo(left.x, left.y)
-  context.closePath()
-  context.globalAlpha = 0.2
-  context.fill()
-  context.globalAlpha = 1
-  context.lineWidth   = 2
-  context.stroke()
 }
 
 /** Everything one analyser needs to be drawn, and what it last looked like. */
@@ -143,18 +124,18 @@ function createScope (analyzer: AnalyserNode) {
     bins:      new Uint8Array(frequencyBinCount),
     waterfall: new Waterfall(sampleRate / fftSize, frequencyBinCount),
     labels:    new PeakLabels(sampleRate, fftSize),
-    look:      null as Look | null,
+    color:     null as string | null,
     slicedAt:  -Infinity,
     refreshed: -Infinity,
   }
 }
 
 /**
- * The spectrum as a receding wireframe, with the dominant partials named.
+ * The spectrum as a wireframe that comes towards one, with the dominant partials named
+ * over the ridges they are.
  *
- * Drawn on a canvas by a frame loop, and rendered by React once. The harmony
- * readout is what the analysis view is *for*; this is the backdrop it is read
- * against, so it has to cost next to nothing.
+ * Drawn on a canvas by a frame loop, and rendered by React once, so that it costs next to
+ * nothing.
  */
 function Matrix ({ analyzer, open, live = true, isPlaying = false, showNotes = false }: FrequencyMatrixProps) {
   const canvasRef           = useRef<HTMLCanvasElement>(null)
@@ -178,14 +159,15 @@ function Matrix ({ analyzer, open, live = true, isPlaying = false, showNotes = f
 
     if (now - scope.refreshed >= SLOW_INTERVAL_MS) {
       scope.refreshed = now
-      scope.look      = canvas && lookOf(canvas)
+      scope.color     = canvas && getComputedStyle(canvas).color
       if (showNotes)
-        setPeaks(scope.labels.update(scope.bins, now))
+        setPeaks(scope.labels.update(scope.bins, now, band =>
+          scope.waterfall.level(0, band)))
     }
 
-    if (canvas && context && scope.look) {
+    if (canvas && context && scope.color) {
       fit(canvas, context)
-      paint(context, scope.waterfall, scope.look)
+      paint(context, scope.waterfall, scope.color)
     }
 
     return !prefersReducedMotion() && (isPlaying || !scope.waterfall.quiet)
@@ -200,13 +182,15 @@ function Matrix ({ analyzer, open, live = true, isPlaying = false, showNotes = f
 
     {/* A term and its value: the note, and the frequency it was read from. */}
     <dl className='matrix-peaks' aria-live='polite' aria-atomic='true'>
-      {open && showNotes && peaks.map(({ note, hz, x, fade }) =>
+      {open && showNotes && peaks.map(({ note, hz, x, y, lane, fade }) =>
         <div
           key={ note }
           className='matrix-peak'
           /* eslint-disable-next-line react-strict/no-style-prop -- Position and age are measured data, not a stylesheet's decision. */
           style={{
             'left':        `${(x / VIEW_W * 100).toFixed(2)}%`,
+            'top':         `${(y / VIEW_H * 100).toFixed(2)}%`,
+            '--lane':      lane,
             '--peak-fade': fade.toFixed(3),
           } as CSSProperties}>
           <dt>{note}</dt>

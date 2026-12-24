@@ -2,32 +2,31 @@
  * The spectrum waterfall's data and its geometry — everything about it except
  * the drawing.
  *
- * Frequency runs across and time recedes: the newest slice is at the front, the
- * oldest is a short way off, smaller and higher up. Positions are in a fixed
- * {@link VIEW_W} × {@link VIEW_H} space for whoever draws it to scale.
+ * Frequency runs across, and time comes towards the viewer: the newest slice stands at
+ * the back, and each older one lies wider and lower in front of it. Positions are in a
+ * fixed {@link VIEW_W} × {@link VIEW_H} space for whoever draws it to scale.
  */
 
 /** Frequency bands across the X axis. */
 export const BANDS = 40
 
-/** Time slices receding along the Z axis; slice 0 is the newest. */
+/** Time slices along the Z axis; slice 0 is the newest. */
 export const HISTORY = 28
 
 export const VIEW_W = 1200
 export const VIEW_H = 560
 
-/** Each older slice shrinks toward a vanishing point; `1` would reach it. */
-const PERSPECTIVE = 0.55
+/** The oldest slice is this much wider than the newest, and its peaks as much taller. */
+const PERSPECTIVE = 0.8
 
 /** How far a band at full level rises above its slice's baseline. */
 const MAX_RISE = 150
 
-/** Below the newest slice, and above the oldest so its peaks stay in view. */
-const FRONT_MARGIN = 40
-const BACK_MARGIN  = MAX_RISE
+/** Room above the newest slice for its peaks to rise into. */
+const BACK_MARGIN = MAX_RISE
 
-/** The mesh spans half the view at the front, and less with distance. */
-const FRONT_WIDTH = VIEW_W / 2
+/** The mesh spans half the view at the back, and most of it at the front. */
+const BACK_WIDTH = VIEW_W / 2
 
 /** How much of the previous slice survives — smooths the FFT's jitter. */
 const SMOOTHING = 0.55
@@ -70,7 +69,7 @@ export class Waterfall {
     return this.levels[this.indexOf(age, band)] ?? 0
   }
 
-  /** Add a slice at the front; the oldest one falls off the back. */
+  /** Add a slice at the back; the oldest one falls off the front. */
   push (bins: Uint8Array): void {
     this.head = (this.head + HISTORY - 1) % HISTORY
 
@@ -97,20 +96,18 @@ export class Waterfall {
 }
 
 const scaleOf = (age: number) =>
-  1 - age / HISTORY * PERSPECTIVE
+  1 + age / HISTORY * PERSPECTIVE
 
-/** Older slices sit higher: away from the viewer is up. */
-const baselineOf = (age: number) => {
-  const front = VIEW_H - FRONT_MARGIN
-  return front - age / HISTORY * (front - BACK_MARGIN)
-}
+/** Older slices lie lower: towards the viewer is down. */
+const baselineOf = (age: number) =>
+  BACK_MARGIN + age / HISTORY * (VIEW_H - BACK_MARGIN)
 
-/** Where `level` (0–1) of `band` is drawn in the slice `age` steps back. */
+/** Where `level` (0–1) of `band` is drawn in the slice of `age` steps ago. */
 export function project (age: number, band: number, level: number): Point {
   const scale = scaleOf(age)
 
   return {
-    x: VIEW_W / 2 + (band / (BANDS - 1) - 0.5) * FRONT_WIDTH * scale,
+    x: VIEW_W / 2 + (band / (BANDS - 1) - 0.5) * BACK_WIDTH * scale,
     y: baselineOf(age) - level * MAX_RISE * scale,
   }
 }
