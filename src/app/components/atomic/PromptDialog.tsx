@@ -34,10 +34,10 @@ export function PromptDialog ({ open, title, placeholder, onConfirm, onClose }: 
   return <Dialog open={ open } title={ title } onClose={ handleClose }>
     <form className='prompt-form' method='dialog' onSubmit={ handleSubmit }>
       <Input
+        data-autofocus
         placeholder={ placeholder }
         required
         value={ value }
-        autoFocus
         onChange={ e =>
           setValue(e.target.value) } />
 

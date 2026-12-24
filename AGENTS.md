@@ -103,6 +103,9 @@ stream them, and Chromium decodes images off-thread.
   and card *would* be; `useScrollWindow` says which are near the viewport, and only
   those exist. That holds for grouped lists too, and for folders, whose rows are all
   one height (`useWindowedRows`). To focus a row that may not exist yet: `focusSoon`.
+  The one row with `tabIndex={0}` has to be one that exists, or Tab goes past the list.
+  Do not read a size or an offset in every render: that has the page laid out twice.
+  `ResizeObserver` says the same for nothing.
   A list laid out anew stays where it was being read (`useScrollAnchor`). Place a
   section with an inset, never a transform: sticky headings go by layout.
 - **Sliced** — a pass over the whole library is written once, as a generator that
@@ -335,7 +338,11 @@ right level instead of finding it.
 extension means adding a file to `tests/fixtures/audio`. Chromium plays most of them.
 AIFF and Apple Lossless it does not, and `shared/as-wav` presents those as the WAV they
 would be — a `RandomAccess` over another one, decoded where it is read, so that starting
-and seeking cost nothing. Which `.m4a` is Apple Lossless only its contents say.
+and seeking cost nothing. Which `.m4a` is Apple Lossless only its contents say. WMA nothing
+here can decode: `workers/external-decoder` has ffmpeg do it where that is installed.
+
+Never go by an extension when *writing*. A file merely called `.aiff` once had everything
+in it but its tags thrown away.
 
 The workers that listen to a whole file (`createAudioTask`) decode with WebCodecs, which
 knows less than `<audio>` does; what it refuses is decoded by `decodeAudioData` on the
