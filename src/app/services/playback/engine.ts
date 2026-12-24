@@ -186,10 +186,15 @@ export class PlaybackEngine {
 
   readonly pause = (): void => {
     clearTimeout(this.handoverTimer)
-    this.publish({ isPlaying: false })
     this.active.audio.pause()
     // Mid-crossfade there are two of them sounding.
     this.standby.audio.pause()
+
+    // Said now rather than with the element's next event, or the position shown
+    // hops a moment after everything else has come to a stop.
+    if (!this.state.isLoading)
+      this.publishTime(this.active.position)
+    this.publish({ isPlaying: false })
     this.suspendWhenIdle()
   }
 

@@ -247,8 +247,10 @@ describe('the transport', () => {
     engine.play(a)
     await settle()
 
+    deckOf('a').currentTime = 12.3
     engine.toggle()
     expect(engine.getState().isPlaying).toBe(false)
+    expect(engine.getTime()).toBe(12.3)
     expect(deckOf('a').paused).toBe(true)
 
     engine.toggle()
