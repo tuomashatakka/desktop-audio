@@ -8,6 +8,7 @@
  */
 import { MediaFile } from 'music-metadata/node'
 import { extensionOf } from '../shared/audio-files'
+import { LIBRARY_FIELDS } from '../shared/library-fields'
 import { editAiffTags, isAiff } from './aiff-tags'
 import type { Picture } from './artwork-store'
 
@@ -46,7 +47,7 @@ const READ_ONLY: ReadonlySet<string> = new Set([ '.webm' ])
 
 /** Fields the library works out for itself, which are not tags. */
 const NOT_TAGS: ReadonlySet<string> = new Set([
-  'id', 'path', 'size', 'duration', 'format', 'coverColor', 'artId', 'addedAt', 'bitrate', 'sampleRate', 'channels',
+  'id', 'path', 'size', 'duration', 'format', 'coverColor', 'artId', 'bitrate', 'sampleRate', 'channels', ...LIBRARY_FIELDS,
 ])
 
 type Fields = Readonly<Record<string, unknown>>

@@ -22,3 +22,5 @@ export * from './useInterfaceManners'
 export * from './useAutoNowPlaying'
 
 export * from './usePlaybackSession'
+
+export * from './usePlayCounts'

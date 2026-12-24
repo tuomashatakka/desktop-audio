@@ -26,6 +26,7 @@ import { createContext, useContext, useMemo, useState } from 'react'
 import { useColumnConfig } from '../hooks/useColumnConfig'
 import type { ColumnConfigApi } from '../hooks/useColumnConfig'
 import { useStoredState } from '../hooks/useStoredState'
+import type { OwnList } from '../services/ownLists'
 import type { SortDir, SortKey } from '../utils/order'
 import { readStored } from '../utils/storage'
 
@@ -102,15 +103,6 @@ export interface GroupScope {
   readonly label:    string
 }
 
-/**
- * The two playback-derived lists the sidebar can show.
- *
- * Neither is a filter over the library: `queue` is what the engine is walking
- * and `history` is what it has already played, so both arrive in an order the
- * table must not re-sort — see `TrackTable`'s `naturalOrder`.
- */
-export type PlaybackList = 'queue' | 'history'
-
 /** The two card-grid densities. */
 export type GridDensity = Extract<Density, 'grid-sm' | 'grid-lg'>
 
@@ -151,7 +143,7 @@ interface ViewState {
 
   readonly selectedFolderPath: string | null
   readonly selectedPlaylistId: string | null
-  readonly selectedList:       PlaybackList | null
+  readonly selectedList:       OwnList | null
   readonly selectedGroup:      GroupScope | null
 
   /** The tracks open in the tag editor; several are edited as one. */
@@ -169,11 +161,11 @@ interface UIActions {
   readonly selectPlaylist: (id: string | null) => void
 
   /**
-   * The queue and the history are their own lists, like a playlist — a folder
-   * or a drilled-into album would otherwise filter what playback actually did,
-   * which is not a thing either list can mean.
+   * The queue, the history and what the library puts together itself are their own
+   * lists, like a playlist — a folder or a drilled-into album would otherwise filter
+   * what playback actually did, which is not a thing a list like that can mean.
    */
-  readonly selectList: (list: PlaybackList | null) => void
+  readonly selectList: (list: OwnList | null) => void
 
   /**
    * A group **narrows within** the folder rather than replacing it — the card

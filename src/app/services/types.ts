@@ -106,7 +106,11 @@ export interface TrackFields {
   artId?: string
 
   /** When the scanner first saw the file, in epoch milliseconds. */
-  addedAt?:     number
+  addedAt?: number
+
+  /** How often it was listened to, and when that last was. */
+  playCount?:   number
+  playedAt?:    number
   year?:        number
   genre?:       string
   trackNumber?: number

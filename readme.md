@@ -198,6 +198,10 @@ file it in a playlist, drag it to the sidebar, or edit the tags of a whole album
 together. Edits are kept in the library, and written into the files too if you switch
 that on. Deleting a playlist or removing a folder can be undone.
 
+**Collections** put themselves together: what was *added recently*, what is *played most*
+and what is *rated* best. A song counts as played once you have heard half of it, so
+skipping through an album does not. It is counted on your computer and stays there.
+
 Playlists come and go as `.m3u8` files: export one from its menu, import one from the
 sidebar or by dropping it on the window. Tracks are recognised by the end of their
 path, so a list still works when the music is kept somewhere else.

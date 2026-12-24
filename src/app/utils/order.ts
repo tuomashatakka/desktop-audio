@@ -9,7 +9,7 @@ import type { Track } from '../services/types'
 
 
 const NUMERIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>([
-  'duration', 'year', 'size', 'trackNumber', 'rating', 'bpm', 'addedAt',
+  'duration', 'year', 'size', 'trackNumber', 'rating', 'bpm', 'addedAt', 'playCount', 'playedAt',
 ])
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -31,7 +31,7 @@ const TIE_BREAKERS: Partial<Record<SortKey, Comparator>> = {
 
 export type SortKey =
   | 'title' | 'artist' | 'album' | 'duration' | 'format' | 'year' | 'genre' |
-  'size' | 'trackNumber' | 'rating' | 'bpm' | 'addedAt' | 'path'
+  'size' | 'trackNumber' | 'rating' | 'bpm' | 'addedAt' | 'playCount' | 'playedAt' | 'path'
 
 export type SortDir = 'asc' | 'desc'
 

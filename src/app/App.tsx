@@ -6,7 +6,7 @@ import { Player } from './components/composite/Player'
 import { Notices } from './components/composite/Notices'
 import {
   useAmbientPalette, useAppearance, useAutoNowPlaying, useFileDrop, useInterfaceManners, useKeyboardShortcuts, useOpenedFiles,
-  usePlaybackSession, useThemeApply,
+  usePlaybackSession, usePlayCounts, useThemeApply,
 } from './hooks'
 import { AppLayout, LibrarySidebar, OverlayHost, Titlebar } from './layout'
 import { LibrarySearch } from './views/LibrarySearch'
@@ -60,6 +60,7 @@ function AppBehaviour () {
   useOpenedFiles()
   useInterfaceManners()
   usePlaybackSession()
+  usePlayCounts()
   useDocumentAppearance()
 
   return null

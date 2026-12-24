@@ -278,6 +278,34 @@ test.describe('playback', () => {
   })
 })
 
+test('remembers what was listened to', async ({ running }) => {
+  const open = async (page: Page, list: string) => {
+    await openSidebar(page)
+    await page.locator('.playlist-list button', { hasText: list }).click()
+    await expect(page.locator('.library-toolbar h1')).toHaveText(list)
+  }
+
+  await open(running.page, 'Most played')
+  await expect(running.page.locator('.status-message')).toContainText('Nothing has been listened to yet')
+
+  await open(running.page, 'Recently added')
+  await expect(running.page.locator('.track-row')).toHaveCount(5)
+
+  const title = await running.page.locator('.track-row .col-title').first()
+    .innerText()
+  await running.page.locator('.track-row').first()
+    .dblclick()
+  await running.page.keyboard.press('Escape')
+
+  await open(running.page, 'Most played')
+  await expect(running.page.locator('.track-row').first()).toContainText(title, { timeout: 15_000 })
+
+  const { app, page } = await running.restart()
+  await open(page, 'Most played')
+  await expect(page.locator('.track-row').first()).toContainText(title)
+  await app.close()
+})
+
 test('sheets keep their way out on screen however far they scroll', async ({ running: { page }}) => {
   await page.keyboard.press('Control+,')
 

@@ -19,7 +19,7 @@ import {
   useLibrary,
   useUI,
 } from '../contexts'
-import type { PlaybackList, Playlist, PlaylistFolder, PlaylistIcon } from '../contexts'
+import type { Playlist, PlaylistFolder, PlaylistIcon } from '../contexts'
 import { FolderTree } from '../components/composite/FolderTree'
 import { PlaylistTree } from '../components/composite/PlaylistTree'
 import type { PlaylistTarget } from '../components/composite/PlaylistTree'
@@ -29,6 +29,8 @@ import type { PlaylistMenuSubject } from '../components/composite/PlaylistMenu'
 import { Icon, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
 import type { IconName } from '../services/types'
+import { PLAYBACK_LISTS, SMART_LISTS } from '../services/ownLists'
+import type { OwnList, PlaybackList } from '../services/ownLists'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { PLAYLIST_FILES, usePlaylistFiles } from '../hooks/usePlaylistFiles'
@@ -41,12 +43,6 @@ import type { DragPayload, MediaDrag } from '../utils/dnd'
 /** Pixels per arrow-key press on the resize handle. */
 const RESIZE_STEP = 10
 
-/** The two playback-derived lists, in the order the sidebar offers them. */
-const PLAYBACK_LISTS: readonly { list: PlaybackList; label: string; icon: IconName }[] = [
-  { list: 'queue', label: 'Playback queue', icon: 'queue' },
-  { list: 'history', label: 'Last played', icon: 'clock' },
-]
-
 const PROMPT_TITLES: Record<Prompt['kind'], string> = {
   'new-playlist': 'New playlist',
   'new-folder':   'New playlist folder',
@@ -58,6 +54,35 @@ type Prompt =
   { readonly kind: 'new-playlist'; readonly folderId: string | null } |
   { readonly kind: 'new-folder'; readonly parentId: string | null } |
   { readonly kind: 'rename'; readonly target: PlaylistTarget }
+
+interface OwnListsProps<List extends OwnList> {
+  readonly lists: Readonly<Record<List, { readonly title: string; readonly icon: IconName }>>
+
+  /** How much is in each, for those where that is known without looking. */
+  readonly counts?: Readonly<Record<List, number>>
+}
+
+/** The way into some lists that are neither folders nor playlists. */
+function OwnLists<List extends OwnList> ({ lists, counts }: OwnListsProps<List>) {
+  const { selectedList, selectList } = useUI()
+
+  return <ul className='playlist-list'>
+    {(Object.keys(lists) as List[]).map(list =>
+      <li key={ list }>
+        <button
+          className={ selectedList === list ? 'active' : '' }
+          aria-current={ selectedList === list || undefined }
+          type='button'
+          onClick={ () =>
+            selectList(list) }>
+          <Icon name={ lists[list].icon } />
+          <span className='name'>{lists[list].title}</span>
+          {counts && <small>{counts[list]}</small>}
+        </button>
+      </li>
+    )}
+  </ul>
+}
 
 /**
  * Resolve the right-clicked row to what the menu has to render.
@@ -98,11 +123,9 @@ export function LibrarySidebar () {
   const {
     selectedFolderPath,
     selectedPlaylistId,
-    selectedList,
     sidebarWidth,
     selectFolder,
     selectPlaylist,
-    selectList,
     setSidebarWidth,
     openOverlay,
   } = useUI()
@@ -330,7 +353,7 @@ export function LibrarySidebar () {
       onPointerDown={ handleResizeStart }
       onKeyDown={ handleResizeKeyDown } />
 
-    {/* The three sections scroll as one region.
+    {/* The sections scroll as one region.
 
         The sidebar itself cannot be the scroller: it has to stay the
         positioning context for the resize handle, and the footer is pinned
@@ -348,22 +371,16 @@ export function LibrarySidebar () {
           Playback
         </summary>
 
-        <ul className='playlist-list'>
-          {PLAYBACK_LISTS.map(entry =>
-            <li key={ entry.list }>
-              <button
-                className={ selectedList === entry.list ? 'active' : '' }
-                aria-current={ selectedList === entry.list || undefined }
-                type='button'
-                onClick={ () =>
-                  selectList(entry.list) }>
-                <Icon name={ entry.icon } />
-                <span className='name'>{entry.label}</span>
-                <small>{listCounts[entry.list]}</small>
-              </button>
-            </li>
-          )}
-        </ul>
+        <OwnLists lists={ PLAYBACK_LISTS } counts={ listCounts } />
+      </details>
+
+      <details open>
+        <summary>
+          <Icon name='chevron-right' />
+          Collections
+        </summary>
+
+        <OwnLists lists={ SMART_LISTS } />
       </details>
 
       <details open>

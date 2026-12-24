@@ -18,6 +18,7 @@
  * `mtime_ms` is bookkeeping for the scanner's "unchanged since last scan" check
  * and never crosses into a DTO.
  */
+import { LIBRARY_FIELDS } from '../shared/library-fields'
 import { createAnalysisTableSql } from './analysis-schema'
 
 
@@ -34,6 +35,8 @@ const TRACK_COLUMNS = {
   cover_color:  'TEXT NOT NULL DEFAULT \'\'',
   art_id:       'TEXT',
   added_at:     'INTEGER',
+  play_count:   'INTEGER',
+  played_at:    'INTEGER',
   year:         'INTEGER',
   genre:        'TEXT',
   track_number: 'INTEGER',
@@ -80,10 +83,14 @@ export const LIST_COLUMN_NAMES = TRACK_COLUMN_NAMES.filter(name =>
 export const LEGACY_ARTWORK_COLUMN = 'album_art'
 
 /** Bumped whenever {@link migrate} has something new to do. */
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 
 const CAMEL_BY_COLUMN = new Map(TRACK_COLUMN_NAMES.map(column =>
   [ column, toCamel(column) ]))
+
+/** Columns that outlive a file being read again. */
+const LIBRARY_COLUMNS = TRACK_COLUMN_NAMES.filter(column =>
+  (LIBRARY_FIELDS as readonly string[]).includes(toCamel(column)))
 
 /** A `WHERE` fragment and the parameters it binds. See {@link rootScopeClause}. */
 export interface RootScope {
@@ -232,8 +239,8 @@ export function dtoColumns (dto: Readonly<Record<string, unknown>>): string[] {
 /**
  * `INSERT … ON CONFLICT DO UPDATE` over the scanner's columns.
  *
- * `added_at` keeps the value it already has: re-parsing a file whose tags
- * changed does not make it new to the library.
+ * What only the library knows keeps the value it already has: re-parsing a file whose
+ * tags changed does not make it new, or one that was never played.
  */
 export function upsertSql (): string {
   const names       = [ ...TRACK_COLUMN_NAMES, MTIME_COLUMN ]
@@ -241,8 +248,8 @@ export function upsertSql (): string {
     .filter(name =>
       name !== 'id')
     .map(name =>
-      name === 'added_at'
-        ? '    added_at = coalesce(tracks.added_at, excluded.added_at)'
+      LIBRARY_COLUMNS.includes(name)
+        ? `    ${name} = coalesce(tracks.${name}, excluded.${name})`
         : `    ${name} = excluded.${name}`)
     .join(',\n')
 

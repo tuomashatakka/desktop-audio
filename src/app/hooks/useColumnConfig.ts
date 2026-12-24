@@ -17,6 +17,8 @@ export const DEFAULT_COLUMNS: readonly ColumnConfig[] = [
   { key: 'rating', label: 'Rating', width: '96px', visible: false },
   { key: 'bpm', label: 'BPM', width: '64px', visible: false },
   { key: 'addedAt', label: 'Added', name: 'Date added', width: '104px', visible: false },
+  { key: 'playCount', label: 'Plays', name: 'Times played', width: '64px', visible: false },
+  { key: 'playedAt', label: 'Played', name: 'Last played', width: '104px', visible: false },
   { key: 'path', label: 'Path', width: '2fr', visible: false },
 ]
 
@@ -40,6 +42,8 @@ export type ColumnKey =
   'rating' |
   'bpm' |
   'addedAt' |
+  'playCount' |
+  'playedAt' |
   'path'
 
 /** What a column always is, whatever the user does with it. */

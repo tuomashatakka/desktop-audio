@@ -151,6 +151,22 @@ describe('scanning', () => {
       id).sort()).toEqual([ added, changed, kept ].sort())
   })
 
+  it('reports a changed file with what only the library knows of it', async () => {
+    const track     = await put('one.mp3', { title: 'One' })
+    const { scan }  = await openScanner()
+    const writer    = await loadWorker('db-writer', { dbPath })
+    const [ first ] = (await scan()).tracks
+
+    // Listened to, and then given a new title by another program.
+    await writer.call('update-tracks', { trackIds: [ track ], patch: { playCount: 3, playedAt: 5 }, toFile: false })
+    await writeTags(track, { title: 'Two' })
+    await utimes(track, new Date(), new Date(Date.now() + 5000))
+
+    const { tracks } = await scan()
+    expect(tracks).toMatchObject([{ title: 'Two', playCount: 3, playedAt: 5, addedAt: first?.addedAt }])
+    expect(await readLibrary()).toMatchObject([{ title: 'Two', playCount: 3, playedAt: 5 }])
+  })
+
   /* An unplugged drive looks exactly like an emptied one, and is not one. */
   it('never forgets files because their folder could not be read', async () => {
     const track    = await put('drive/one.mp3')

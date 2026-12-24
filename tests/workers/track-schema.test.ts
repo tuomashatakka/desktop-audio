@@ -80,6 +80,16 @@ describe('writing rows', () => {
     expect(db.prepare('SELECT title, added_at FROM tracks').all()).toEqual([{ title: 'New', added_at: 100 }])
   })
 
+  it('remembers how often a rescanned file was played', () => {
+    const db     = library()
+    const upsert = db.prepare(upsertSql())
+    upsert.run(row('/a.mp3', { playCount: 7, playedAt: 100 }))
+    upsert.run(row('/a.mp3', { title: 'New' }))
+
+    expect(db.prepare('SELECT title, play_count, played_at FROM tracks').all())
+      .toEqual([{ title: 'New', play_count: 7, played_at: 100 }])
+  })
+
   // A renderer write must never touch a column it did not carry: list rows
   // arrive without the heavy ones, and a writer that assumed otherwise would
   // blank them on every edit.

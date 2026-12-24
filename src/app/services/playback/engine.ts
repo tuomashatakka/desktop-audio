@@ -30,6 +30,7 @@ import {
   withAppended, withMoved, withNext, withoutTracks, withShuffle,
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
+import { Listening } from './listening'
 import { wakeSoundDevice } from './sound-device'
 
 
@@ -142,6 +143,8 @@ interface EngineOptions {
 
 type Listener = () => void
 
+type TrackListener = (track: Track) => void
+
 export class PlaybackEngine {
   private state: PlaybackState = INITIAL_STATE
   private time = 0
@@ -170,12 +173,15 @@ export class PlaybackEngine {
   private handoverTimer: ReturnType<typeof setTimeout> | undefined
   private suspendTimer:  ReturnType<typeof setTimeout> | undefined
 
+  private readonly listening = new Listening()
+
   /** Tracks in a row that would not play; stops a dead queue from spinning. */
   private failures = 0
 
   private readonly stateListeners = new Set<Listener>()
   private readonly timeListeners = new Set<Listener>()
   private readonly seekListeners = new Set<Listener>()
+  private readonly heardListeners = new Set<TrackListener>()
   private readonly teardown: Listener[]
 
   readonly subscribe = (listener: Listener): Listener => {
@@ -195,6 +201,13 @@ export class PlaybackEngine {
     this.seekListeners.add(listener)
     return () =>
       this.seekListeners.delete(listener)
+  }
+
+  /** Told of a track once enough of it was heard to say that it was listened to. */
+  readonly subscribeHeard = (listener: TrackListener): Listener => {
+    this.heardListeners.add(listener)
+    return () =>
+      this.heardListeners.delete(listener)
   }
 
   readonly getState = (): PlaybackState =>
@@ -278,6 +291,7 @@ export class PlaybackEngine {
     if (loop && loop.end !== null && (target < loop.start || target > loop.end))
       this.publish({ loop: null })
     this.active.seek(target)
+    this.listening.jumpTo(target)
     this.publishTime(target)
     for (const listener of this.seekListeners)
       listener()
@@ -426,6 +440,7 @@ export class PlaybackEngine {
     if (!track)
       return
 
+    this.listening.begin(position)
     this.publishTime(position)
     this.publish({
       queue:        tracks,
@@ -621,9 +636,12 @@ export class PlaybackEngine {
   }
 
   private tick (): void {
-    const { audio, position } = this.active
-    const { loop, rate }      = this.state
+    const { audio, position }          = this.active
+    const { loop, rate, currentTrack } = this.state
     this.publishTime(position)
+    if (currentTrack && this.listening.reach(position, audio.duration))
+      for (const listener of this.heardListeners)
+        listener(currentTrack)
     clearTimeout(this.handoverTimer)
 
     if (loop && loop.end !== null) {
@@ -705,6 +723,7 @@ export class PlaybackEngine {
       return
 
     this.queue = { ...this.queue, index }
+    this.listening.begin()
     this.publishTime(0)
     this.publish({
       currentTrack: track,
@@ -834,6 +853,7 @@ export class PlaybackEngine {
     this.stateListeners.clear()
     this.timeListeners.clear()
     this.seekListeners.clear()
+    this.heardListeners.clear()
   }
 }
 

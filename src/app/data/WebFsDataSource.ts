@@ -144,9 +144,11 @@ export class WebFsDataSource implements DataSource {
     const track: TrackDTO = {
       ...tags,
       id,
-      path:    id,
-      size:    file.size,
-      addedAt: previous?.track.addedAt ?? Date.now(),
+      path:      id,
+      size:      file.size,
+      addedAt:   previous?.track.addedAt ?? Date.now(),
+      playCount: previous?.track.playCount,
+      playedAt:  previous?.track.playedAt,
       ...picture ? { artId: await this.storeArtwork(picture) } : {},
     }
 

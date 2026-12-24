@@ -100,6 +100,14 @@ describe('the sections', () => {
     expect(app.ui.selectedList).toBe('history')
   })
 
+  it('offer the lists the library makes itself', async () => {
+    await renderSidebar()
+    fireEvent.click(button(/Most played/))
+
+    expect(app.ui.selectedList).toBe('most-played')
+    expect(button(/Most played/)).toHaveAttribute('aria-current', 'true')
+  })
+
   it('open the branch leading to a folder picked elsewhere', async () => {
     await renderSidebar()
     fireEvent.click(screen.getByRole('treeitem', { name: /music/ }))

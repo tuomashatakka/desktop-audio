@@ -449,6 +449,18 @@ having moved, or having come from another machine.
 
 ---
 
+## Lists of Their Own
+
+`services/ownLists` has what is neither a folder nor a playlist: the queue and the
+history, which playback makes, and the *collections* (recently added, most played, top
+rated), which are worked out from the library while one is showing (`useSmartList`).
+Adding a collection is a label in `SMART_LISTS` and a rule in `RULES`.
+
+A play counts once half of a track, or four minutes of it, was actually heard
+(`playback/listening`): seeking to the end of one is not listening to it.
+
+---
+
 ## The Library Database
 
 `library.db` in the app's own data folder, `node:sqlite` in WAL mode, opened by
@@ -458,6 +470,9 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
 
 - **Covers are stored once**, keyed by a hash of the image; a track holds an
   `artId`. Lyrics are left out of list rows (`LAZY_COLUMNS`) and read per track.
+- **What no file knows survives a rescan.** When a track was added, how often it was
+  played and when are `LIBRARY_FIELDS` (`shared/library-fields`): reading its file again
+  leaves them alone, and tag writing never sees them.
 - **A scan reports differences.** The page has the library from the hydrate, so an
   unchanged folder says nothing at all.
 - **Missing is not the same as unreadable.** A file is only forgotten when the folder

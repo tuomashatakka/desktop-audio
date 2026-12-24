@@ -71,6 +71,10 @@ const CELL_RENDERERS: Record<ColumnKey, CellRenderer> = {
     track.bpm ? Math.round(track.bpm) : '',
   addedAt: track =>
     track.addedAt ? formatDate(track.addedAt) : '',
+  playCount: track =>
+    track.playCount ?? '',
+  playedAt: track =>
+    track.playedAt ? formatDate(track.playedAt) : '',
   path: track =>
     track.path,
 }

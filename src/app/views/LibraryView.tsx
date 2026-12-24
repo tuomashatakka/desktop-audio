@@ -1,7 +1,8 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { useUI, useLibrary, useAudio, useSettings, isGridDensity } from '../contexts'
-import type { GroupScope, Playlist, PlaybackList, Track } from '../contexts'
+import type { GroupScope, Playlist, Track } from '../contexts'
 import { useSearched } from '../hooks/useSearched'
+import { useSmartList } from '../hooks/useSmartList'
 import { useTrackMenu } from '../hooks/useTrackMenu'
 import { Button, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
@@ -10,6 +11,8 @@ import type { MenuState } from '../components/composite/ContextMenu'
 import { TrackTable } from '../components/composite/TrackTable'
 import { LibraryGrid } from '../components/composite/LibraryGrid'
 import { subfolderRows } from '../services/folderTree'
+import { isSmartList, OWN_LISTS } from '../services/ownLists'
+import type { OwnList } from '../services/ownLists'
 import { bucketKey } from '../utils/grouping'
 import { isWithin } from '../utils/paths'
 import { LibraryToolbar } from './LibraryToolbar'
@@ -35,13 +38,11 @@ function placeIn (tracks: readonly Track[], folder: string | null, group: GroupS
 }
 
 /** Why the list in front of the user is empty, in its own words. */
-function emptyHint (searching: boolean, list: PlaybackList | null, playlist: Playlist | undefined): string {
+function emptyHint (searching: boolean, list: OwnList | null, playlist: Playlist | undefined): string {
   if (searching)
     return 'Nothing here matches that search'
-  if (list === 'queue')
-    return 'Nothing is queued — play something, or add tracks to the queue'
-  if (list === 'history')
-    return 'Nothing has played yet'
+  if (list)
+    return OWN_LISTS[list].empty
   return playlist
     ? 'This playlist is empty — drag tracks onto it from the library'
     : 'No music was found in your library folders'
@@ -55,21 +56,24 @@ function emptyHint (searching: boolean, list: PlaybackList | null, playlist: Pla
  * folder has to open the same set it advertised.
  */
 function useShownList () {
-  const { selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup }                    = useUI()
-  const { filteredTracks, playlists, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery } = useLibrary()
-  const { queue, history, removeFromQueue, moveInQueue }                                           = useAudio()
+  const { selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup }                                     = useUI()
+  const { filteredTracks, playlists, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery, tracks: library } = useLibrary()
+  const { queue, history, removeFromQueue, moveInQueue }                                                            = useAudio()
 
   const playlist = playlists.find(candidate =>
     candidate.id === selectedPlaylistId)
 
+  const smart        = useSmartList(selectedList, library)
   const naturalOrder = selectedList ?? (playlist ? `playlist:${playlist.id}` : null)
 
-  /** The list that was picked, if that is what is showing. */
-  const own      = selectedList ? { queue, history }[selectedList] : playlist?.tracks
+  /** The list that was picked, if that is what is showing; `null` while it is being put together. */
+  const own = selectedList === null
+    ? playlist?.tracks
+    : isSmartList(selectedList) ? smart : { queue, history }[selectedList]
   const ownFound = useSearched(naturalOrder ?? '', own ?? NONE, searchQuery)
 
   const tracks = useMemo(() => {
-    if (own)
+    if (own !== undefined)
       return ownFound
     if (!selectedFolderPath && !selectedGroup)
       return filteredTracks
@@ -106,6 +110,7 @@ function useShownList () {
     playlist,
     removal:   editing.removal,
     onReorder: whole ? editing.onReorder : undefined,
+    isPending: own === null,
     naturalOrder,
   }
 }
@@ -142,8 +147,8 @@ export function LibraryView () {
   const { playQueue, jumpTo, currentTrack, isPlaying }   = useAudio()
   const { libraryPaths, ready }                          = useSettings()
 
-  const { tracks, playlist, removal, onReorder, naturalOrder } = useShownList()
-  const folders                                                = useFolderRows(naturalOrder !== null)
+  const { tracks, playlist, removal, onReorder, naturalOrder, isPending } = useShownList()
+  const folders                                                           = useFolderRows(naturalOrder !== null)
 
   /** The tracks "New playlist…" was chosen for, held while the prompt is up. */
   const [ playlistFor, setPlaylistFor ] = useState<readonly Track[] | null>(null)
@@ -187,7 +192,7 @@ export function LibraryView () {
       key={ naturalOrder ?? `${selectedFolderPath ?? ''}|${selectedGroup?.key ?? ''}` }
       tracks={ tracks }
       query={ searchQuery }
-      isLoading={ isLoading }
+      isLoading={ isLoading || isPending }
       currentTrack={ currentTrack }
       isPlaying={ isPlaying }
       roots={ libraryPaths }
@@ -214,7 +219,7 @@ export function LibraryView () {
         </article>
       </div>
 
-    if (tracks.length === 0 && folders.length === 0 && !(isLoading && naturalOrder === null))
+    if (tracks.length === 0 && folders.length === 0 && !isPending && !(isLoading && naturalOrder === null))
       return <p className='status-message'>
         No tracks found
         <small>{emptyHint(searchQuery.trim() !== '', selectedList, playlist)}</small>

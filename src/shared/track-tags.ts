@@ -10,11 +10,12 @@ import { lyricsToLrc, ratingToStars } from 'music-metadata'
 import type { Comment, IAudioMetadata, ILyricsTag } from 'music-metadata'
 import type { TrackFields } from '../app/services/types'
 import { extensionOf } from './audio-files'
+import type { LibraryField } from './library-fields'
 
 
 /** Every field that comes from the file rather than from where it was found. */
 export type TrackTags = Pick<TrackFields, 'title' | 'artist' | 'album' | 'duration' | 'format' | 'coverColor'> &
-  Partial<Omit<TrackFields, 'id' | 'path' | 'size' | 'artId' | 'addedAt'>>
+  Partial<Omit<TrackFields, 'id' | 'path' | 'size' | 'artId' | LibraryField>>
 
 type NameTags = Pick<TrackFields, 'title' | 'artist' | 'year' | 'trackNumber'>
 

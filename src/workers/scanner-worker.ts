@@ -64,11 +64,6 @@ const dirtyFolders = new Set<string>()
 
 let rescanTimer: ReturnType<typeof setTimeout> | null = null
 
-interface KnownFile {
-  readonly mtimeMs: number
-  readonly addedAt: number | null
-}
-
 interface ParsedFile extends FileTags {
   readonly path:    string
   readonly size:    number
@@ -87,37 +82,36 @@ function isWithin (child: string, folder: string): boolean {
   return child === folder || child.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)
 }
 
-/** Every stored file under `roots`, with what decides whether it is stale. */
-function knownFiles (roots: readonly string[]): Map<string, KnownFile> {
+/** Every stored file under `roots`, and when it had been changed: that decides whether it is stale. */
+function knownFiles (roots: readonly string[]): Map<string, number> {
   const scope = rootScopeClause(roots)
   const rows  = library()
-    .prepare(`SELECT path, ${MTIME_COLUMN} AS mtimeMs, added_at AS addedAt FROM tracks WHERE ${scope.sql}`)
-    .all(...scope.params) as unknown as (KnownFile & { path: string })[]
+    .prepare(`SELECT path, ${MTIME_COLUMN} AS mtimeMs FROM tracks WHERE ${scope.sql}`)
+    .all(...scope.params) as unknown as { path: string; mtimeMs: number }[]
 
-  return new Map(rows.map(({ path: file, ...known }) =>
-    [ file, known ]))
+  return new Map(rows.map(({ path: file, mtimeMs }) =>
+    [ file, mtimeMs ]))
 }
 
-/** Write a batch, one transaction for the lot, and return it as list rows. */
-function store (batch: readonly ParsedFile[], known: ReadonlyMap<string, KnownFile>): Record<string, unknown>[] {
+/** Write a batch, one transaction for the lot, and return it as it is now stored, as list rows. */
+function store (batch: readonly ParsedFile[]): Record<string, unknown>[] {
   const db      = library()
   const artwork = createArtworkStore(db)
-  const upsert  = db.prepare(upsertSql())
-  const now     = Date.now()
+  const upsert  = db.prepare(`${upsertSql()} RETURNING *`)
+  const addedAt = Date.now()
 
   return transaction(db, () =>
     batch.map(({ path: file, size, mtimeMs, tags, picture }) => {
       const params = dtoToParams({
         ...tags,
-        id:      file,
-        path:    file,
+        id:    file,
+        path:  file,
         size,
-        artId:   picture ? artwork.put(picture) : null,
-        addedAt: known.get(file)?.addedAt ?? now,
+        artId: picture ? artwork.put(picture) : null,
+        addedAt,
       }, TRACK_COLUMN_NAMES)
 
-      upsert.run({ ...params, [MTIME_COLUMN]: mtimeMs })
-      return rowToListDto(params)
+      return rowToListDto(upsert.get({ ...params, [MTIME_COLUMN]: mtimeMs }) ?? params)
     }))
 }
 
@@ -171,7 +165,7 @@ async function moveLegacyArtwork (signal: AbortSignal): Promise<void> {
 /** Everything found on this pass that the database did not already say. */
 async function parseChanges (
   files: AsyncIterable<string>,
-  known: ReadonlyMap<string, KnownFile>,
+  known: ReadonlyMap<string, number>,
   signal: AbortSignal
 ): Promise<ReadonlySet<string>> {
   const seen                 = new Set<string>()
@@ -182,7 +176,7 @@ async function parseChanges (
     lastFlush = Date.now()
     push({ type: 'scan-progress', seen: seen.size })
     if (parsed.length > 0)
-      push({ type: 'patch', tracks: store(parsed.splice(0), known), removed: []})
+      push({ type: 'patch', tracks: store(parsed.splice(0)), removed: []})
   }
 
   await forEachConcurrent(files, PARSE_CONCURRENCY, async file => {
@@ -197,7 +191,7 @@ async function parseChanges (
       // Rounded, because older builds stored the fraction and SQLite's INTEGER
       // affinity keeps it — an exact comparison would re-parse, and so
       // overwrite, every tag the user had edited.
-      const previous = known.get(file)?.mtimeMs
+      const previous = known.get(file)
       if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs))
         parsed.push({ path: file, size, mtimeMs: Math.round(mtimeMs), ...await readFileTags(file) })
     }

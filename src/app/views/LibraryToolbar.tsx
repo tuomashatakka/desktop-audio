@@ -5,6 +5,7 @@ import { Button, SegmentedControl } from '../components/atomic'
 import type { SegmentedOption } from '../components/atomic'
 import { Breadcrumbs } from '../components/composite/Breadcrumbs'
 import type { Crumb } from '../components/composite/Breadcrumbs'
+import { OWN_LISTS } from '../services/ownLists'
 import { formatSpan } from '../utils/time'
 
 
@@ -15,12 +16,6 @@ const DENSITIES: readonly SegmentedOption<Density>[] = [
   { value: 'grid-sm', label: 'Small grid', icon: 'grid-sm' },
   { value: 'grid-lg', label: 'Large grid', icon: 'grid-lg' },
 ]
-
-/** Titles for the two playback-derived lists; they have no path to show. */
-const LIST_TITLES = {
-  queue:   'Playback queue',
-  history: 'Last played',
-} as const
 
 const GROUPINGS: readonly SegmentedOption<Grouping>[] = [
   { value: 'none', label: 'None' },
@@ -68,7 +63,7 @@ export function LibraryToolbar ({ tracks }: LibraryToolbarProps) {
   const { libraryPaths }                    = useSettings()
 
   const title = selectedList
-    ? LIST_TITLES[selectedList]
+    ? OWN_LISTS[selectedList].title
     : playlists.find(playlist =>
       playlist.id === selectedPlaylistId)?.name
 
