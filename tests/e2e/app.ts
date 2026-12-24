@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { _electron, expect, test as base } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import electronPath from 'electron'
+import type { Settings } from '../../src/app/services/settings'
 import { createSandbox } from './music'
 import type { Sandbox } from './music'
 
@@ -89,14 +90,23 @@ async function start (sandbox: Sandbox, files: readonly string[] = []): Promise<
 }
 
 /** Point the app at `folder`, the way an earlier session would have left it. */
-export async function configure (page: Page, folder: string): Promise<void> {
+export async function configure (page: Page, folder: string, settings: Partial<Settings> = {}): Promise<void> {
   // A first run writes its settings a moment after it starts, over anything
   // that was put there before it had.
   await page.waitForFunction(() =>
     localStorage.getItem('desktop-audio-settings') !== null)
-  await page.evaluate(libraryPath =>
-    localStorage.setItem('desktop-audio-settings', JSON.stringify({ libraryPaths: [ libraryPath ]})), folder)
+  await page.evaluate(stored =>
+    localStorage.setItem('desktop-audio-settings', stored), JSON.stringify({ libraryPaths: [ folder ], ...settings }))
   await page.reload()
+}
+
+/** Whether it was open already or not. */
+export async function openSidebar (page: Page): Promise<void> {
+  const shell = page.locator('.app-shell')
+  await shell.waitFor()
+  if (await shell.getAttribute('data-sidebar-open') === null)
+    await page.locator('.menu-toggle').click()
+  await expect(shell).toHaveAttribute('data-sidebar-open')
 }
 
 export { expect }

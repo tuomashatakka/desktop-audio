@@ -21,6 +21,9 @@ export default defineConfig({
   test: {
     globals: true,
 
+    // Some listen to whole songs, and a build machine may be several times as slow as this one.
+    testTimeout: 20_000,
+
     projects: [
       {
         extends: true,

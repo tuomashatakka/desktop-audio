@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
-import { configure, expect, openWith, position, row, test } from './app'
+import { configure, expect, openSidebar, openWith, position, row, test } from './app'
 import { fillWithExtremes, fillWithTracks } from './music'
 
 
@@ -153,7 +153,8 @@ test.describe('playback', () => {
   // a new version of Electron may well come without one of them.
   test('plays and draws every format it lists', async ({ running: { page }}) => {
     const files = await readdir(FORMATS)
-    await configure(page, FORMATS)
+    // Some are over in a second, and the next one would do as well as far as this can tell.
+    await configure(page, FORMATS, { repeatMode: 'one' })
     await expect(page.locator('.track-row')).toHaveCount(files.length)
 
     for (const file of files) {
@@ -163,7 +164,6 @@ test.describe('playback', () => {
       await expect.poll(async () =>
         await position(page), file).toBeGreaterThan(0.1)
 
-      // They are over soon, and the next one would do as well as far as this can tell.
       const player = page.locator('.player-overlay')
       await player.getByRole('button', { name: 'Pause' }).click()
       await expect(player.locator('.waveform-progress'), file).toHaveAttribute('data-loaded', 'true')
@@ -247,14 +247,13 @@ test.describe('playback', () => {
       })
     const levelOf = async (title: string) => {
       await row(page, title).dblclick()
-      // It only opens for the first of them, the music never having stopped since.
-      if (await page.locator('.player-overlay[open]').count())
-        await page.keyboard.press('Escape')
       // Long enough to have been measured, and for the level to have settled.
       await page.waitForTimeout(3500)
       return await level()
     }
 
+    // The full player only opens for the first, the music never stopping after that.
+    await play(page, 'Shouted')
     expect(await levelOf('Shouted') - await levelOf('Whispered')).toBeCloseTo(24, 0)
 
     await page.keyboard.press('Control+,')
@@ -338,8 +337,7 @@ test('playlists leave as files, and come back from them', async ({ running: { ap
   await page.locator('dialog[open] input').fill('Mix')
   await page.keyboard.press('Enter')
 
-  if (!await page.locator('.app-shell[data-sidebar-open]').count())
-    await page.locator('.menu-toggle').click()
+  await openSidebar(page)
 
   const playlists = page.locator('.library-sidebar').getByText('Mix', { exact: true })
   await playlists.click({ button: 'right' })
@@ -610,8 +608,7 @@ for (const [ count, shown ] of [[ 1200, '1,200' ], [ 2400, '2,400' ]] as const)
     await fillWithTracks(nested, count, 400)
     await configure(page, nested)
     await expect(page.locator('.library-status')).toContainText(`${shown} tracks`, { timeout: 30_000 })
-    if (!await page.locator('.app-shell[data-sidebar-open]').count())
-      await page.locator('.menu-toggle').click()
+    await openSidebar(page)
     await page.getByRole('treeitem', { name: 'nested' }).click()
 
     const list    = page.locator('.track-scroll')
@@ -660,8 +657,7 @@ test('goes to the song that is playing, past however many folders', async ({ run
   await fillWithTracks(nested, 900, 400)
   await configure(page, nested)
   await expect(page.locator('.library-status')).toContainText('900 tracks', { timeout: 30_000 })
-  if (!await page.locator('.app-shell[data-sidebar-open]').count())
-    await page.locator('.menu-toggle').click()
+  await openSidebar(page)
 
   await page.locator('.titlebar-search input').fill('song 450')
   await play(page, 'Song 450')
@@ -692,8 +688,7 @@ test('goes to the ends of long lists from the keyboard', async ({ running: { pag
   await expect(focused).toHaveAttribute('data-track-id', /Song 0/)
   await expect(focused).toBeInViewport()
 
-  if (!await page.locator('.app-shell[data-sidebar-open]').count())
-    await page.locator('.menu-toggle').click()
+  await openSidebar(page)
   await page.getByRole('treeitem', { name: 'folders' }).focus()
   await page.keyboard.press('End')
   await expect(focused).toHaveAttribute('data-tree-path', /Artist 299/)
