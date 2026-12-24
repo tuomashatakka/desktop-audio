@@ -7,6 +7,7 @@
  * leaves the original behind.
  */
 import { MediaFile } from 'music-metadata/node'
+import { extensionOf } from '../shared/audio-files'
 import type { Picture } from './artwork-store'
 
 
@@ -35,6 +36,12 @@ const CONVERTERS: Readonly<Record<string, (value: unknown) => CommonTags>> = {
   isrc: value =>
     ({ isrcs: asOne(value) }),
 }
+
+/** What keeps its tags in ID3v2, which in its older versions can only be replaced whole. */
+const HAS_ID3: ReadonlySet<string> = new Set([ '.mp3', '.aac', '.wav' ])
+
+/** What there is no writer for. */
+const READ_ONLY: ReadonlySet<string> = new Set([ '.aif', '.aiff', '.webm' ])
 
 /** Fields the library works out for itself, which are not tags. */
 const NOT_TAGS: ReadonlySet<string> = new Set([
@@ -78,10 +85,13 @@ export function toCommonTags (patch: Fields): CommonTags {
  * writing the edit alone would drop every field it did not mention.
  */
 async function applyTags (filePath: string, changes: CommonTags): Promise<void> {
-  const file = await MediaFile.open(filePath)
+  const extension = extensionOf(filePath)
+  if (READ_ONLY.has(extension))
+    throw new Error(`there is no writing tags into ${extension} files`)
 
+  const file = await MediaFile.open(filePath)
   Object.assign(file.metadata.common, changes)
-  await file.save({ replaceId3: true })
+  await file.save({ replaceId3: HAS_ID3.has(extension) })
 }
 
 export async function writeTags (filePath: string, patch: Fields): Promise<void> {
