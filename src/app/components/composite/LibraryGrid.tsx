@@ -12,16 +12,18 @@ import { useMemo, useRef } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { useSettings, useUI } from '../../contexts'
 import type { GridDensity, Grouping, GroupScope, Track } from '../../contexts'
+import { useArranged } from '../../hooks/useArranged'
+import type { Arrangement } from '../../hooks/useArranged'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { useScrollAnchor } from '../../hooks/useScrollAnchor'
 import { useScrollWindow } from '../../hooks/useScrollWindow'
-import { TITLE_ORDER, useSortableTable } from '../../hooks/useSortableTable'
+import { TITLE_ORDER, useSortOrder } from '../../hooks/useSortOrder'
 import { setDragPayload } from '../../utils/dnd'
 import type { DragPayload } from '../../utils/dnd'
 import { afterPointerRelease } from '../../utils/events'
 import { layoutGrid } from '../../utils/gridLayout'
 import type { GridLayout } from '../../utils/gridLayout'
-import { buildGroups } from '../../utils/grouping'
+import type { GroupBlock } from '../../utils/grouping'
 import { basename } from '../../utils/paths'
 import type { PopoverPoint } from '../atomic/Popover'
 import { MediaCard } from './MediaCard'
@@ -70,6 +72,32 @@ interface GridCardProps extends Pick<LibraryGridProps, 'onPlay' | 'onContextMenu
   readonly onOpen: () => void
 }
 
+/** The cards of an arrangement, without making any of them yet. */
+function cardsOf (arrangement: Arrangement | null) {
+  const { grouping, groups } = arrangement ?? { grouping: 'none', groups: []}
+  const sorted               = groups[0]?.tracks ?? []
+
+  return grouping === 'none'
+    ? {
+      sorted,
+      count:  sorted.length,
+      cardAt: (index: number) =>
+        trackCard(sorted[index]!),
+      indexOf: (key: string) =>
+        sorted.findIndex(({ id }) =>
+          id === key),
+    }
+    : {
+      sorted,
+      count:  groups.length,
+      cardAt: (index: number) =>
+        bucketCard(groups[index]!, grouping),
+      indexOf: (key: string) =>
+        groups.findIndex(group =>
+          group.key === key),
+    }
+}
+
 const trackCard = (track: Track): Card =>
   ({
     key:      track.id,
@@ -80,16 +108,15 @@ const trackCard = (track: Track): Card =>
     scope:    null,
   })
 
-const bucketCards = (tracks: readonly Track[], grouping: Exclude<Grouping, 'none'>, sorted: boolean): readonly Card[] =>
-  buildGroups(tracks, grouping, sorted).map(({ key, label, subtitle, tracks: members }) =>
-    ({
-      key,
-      subtitle,
-      title:  grouping === 'path' ? basename(label) : label,
-      tracks: members,
-      drag:   { kind: 'group', grouping, key, label },
-      scope:  { grouping, key, label },
-    }))
+const bucketCard = ({ key, label, subtitle, tracks }: GroupBlock, grouping: Exclude<Grouping, 'none'>): Card =>
+  ({
+    key,
+    subtitle,
+    tracks,
+    title: grouping === 'path' ? basename(label) : label,
+    drag:  { kind: 'group', grouping, key, label },
+    scope: { grouping, key, label },
+  })
 
 /** How far each arrow key moves, in cards. */
 const steps = (columns: number): Readonly<Record<string, number>> =>
@@ -134,43 +161,48 @@ export function LibraryGrid ({ tracks, query, grouping, density, onOpen, onPlay,
   const listRef           = useRef<HTMLUListElement>(null)
   const { sort, setSort } = useUI()
   const { fontScale }     = useSettings()
-  const { sorted, order } = useSortableTable(tracks, {
+  const { order }         = useSortOrder({
     sort, setSort, naturalOrder: null, fallback: grouping === 'none' ? TITLE_ORDER : null,
   })
+  const arrangement       = useArranged(tracks, order, grouping)
 
-  const cards = useMemo(() =>
-    grouping === 'none' ? sorted.map(trackCard) : bucketCards(sorted, grouping, order !== null), [ sorted, grouping, order ])
+  // Cards are made as they come into view; there may be as many as tracks.
+  const { count, cardAt, indexOf, sorted } = useMemo(() =>
+    cardsOf(arrangement), [ arrangement ])
 
   const width  = useElementWidth(scrollRef)
   const layout = useMemo(() =>
-    layoutGrid(cards.length, {
+    layoutGrid(count, {
       width,
       minCardWidth:  MIN_CARD_WIDTH[density],
       captionHeight: CAPTION_HEIGHT * fontScale,
       gap:           GAP,
-    }), [ cards.length, width, density, fontScale ])
+    }), [ count, width, density, fontScale ])
 
   const { from, to, offset } = useScrollWindow(scrollRef, listRef)
   useScrollAnchor(scrollRef, listRef, offset, {
     layout,
     contents: JSON.stringify([ query, sort, grouping ]),
-    at:       top =>
-      [ cards[layout.cardsIn(top, top + 1).start]?.key ?? '' ],
+    at:       top => {
+      const index = layout.cardsIn(top, top + 1).start
+      return index < count ? [ cardAt(index).key ] : []
+    },
     offsetOf: key => {
-      const index = cards.findIndex(card =>
-        card.key === key)
+      const index = indexOf(key)
       return index < 0 ? undefined : layout.position(index).y
     },
   })
 
   const { start, end } = layout.cardsIn(from, to)
+  const cards          = Array.from({ length: end - start }, (_, i) =>
+    cardAt(start + i))
 
   /** Arrow keys move between cards the way they are laid out. */
   const handleKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     const step  = steps(layout.columns)[event.key]
     const index = Number((event.target as HTMLElement).closest('li')?.dataset.index)
     const next  = index + (step ?? NaN)
-    if (!(next >= 0 && next < cards.length))
+    if (!(next >= 0 && next < count))
       return
 
     event.preventDefault()
@@ -179,12 +211,12 @@ export function LibraryGrid ({ tracks, query, grouping, density, onOpen, onPlay,
 
   return <div ref={ scrollRef } className='library-grid-scroll'>
     <ul ref={ listRef } className='library-grid' style={{ height: layout.height }} onKeyDown={ handleKeyDown }>
-      {cards.slice(start, end).map((card, i) =>
+      {cards.map((card, i) =>
         <GridCard
           key={ card.key }
           card={ card }
           index={ start + i }
-          count={ cards.length }
+          count={ count }
           layout={ layout }
           onOpen={ () =>
             card.scope ? onOpen(card.scope) : onPlay(sorted, start + i) }

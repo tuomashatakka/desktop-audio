@@ -10,6 +10,8 @@ import type { Grouping, Track } from '../contexts'
 import { compareAlbumOrder, compareText } from './order'
 import type { Comparator } from './order'
 import { basename, parentDir } from './paths'
+import { runNow, sortSteps, STEP } from './schedule'
+import type { Steps } from './schedule'
 
 
 /** Joins the two halves of a key; a zero-width space never occurs in a tag. */
@@ -75,29 +77,40 @@ function describe (key: string, tracks: readonly Track[], grouping: Grouping): G
  * both the order of the groups and the order inside them. Otherwise groups are
  * alphabetical and an album's tracks run in the order the record plays.
  */
-export function buildGroups (
+export function* groupSteps (
   tracks: readonly Track[],
   grouping: Grouping,
   sorted = false
-): readonly GroupBlock[] {
+): Steps<readonly GroupBlock[]> {
   if (grouping === 'none')
     return []
 
   const buckets = new Map<string, Track[]>()
-  for (const track of tracks) {
+  for (const [ i, track ] of tracks.entries()) {
     const key    = bucketKey(track, grouping)
     const bucket = buckets.get(key)
     if (bucket)
       bucket.push(track)
     else
       buckets.set(key, [ track ])
+
+    if (i % STEP === 0)
+      yield
   }
 
-  const groups = [ ...buckets ].map(([ key, members ]) =>
-    describe(key, sorted ? members : members.sort(NATURAL_ORDER[grouping]), grouping))
+  const groups: GroupBlock[] = []
+  for (const [ key, members ] of buckets) {
+    groups.push(describe(key, sorted ? members : members.sort(NATURAL_ORDER[grouping]), grouping))
+    if (groups.length % STEP === 0)
+      yield
+  }
 
   return sorted
     ? groups
-    : groups.sort((a, b) =>
+    : yield* sortSteps(groups, (a, b) =>
       compareText(a.label, b.label))
 }
+
+/** {@link groupSteps} in one go. */
+export const buildGroups = (tracks: readonly Track[], grouping: Grouping, sorted = false): readonly GroupBlock[] =>
+  runNow(groupSteps(tracks, grouping, sorted))

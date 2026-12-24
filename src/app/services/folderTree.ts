@@ -8,6 +8,8 @@
 import type { FolderNode, Track } from './types'
 import { compareText } from '../utils/order'
 import { basename, foldersBetween, isWithin, parentDir } from '../utils/paths'
+import { runNow, STEP } from '../utils/schedule'
+import type { Steps } from '../utils/schedule'
 
 
 /** One immediate subfolder of the browsed location. */
@@ -15,6 +17,16 @@ export interface FolderRow {
   readonly path:       string
   readonly name:       string
   readonly trackCount: number
+}
+
+/** A folder on its way into the tree. */
+interface Branch {
+  readonly path:     string
+  readonly name:     string
+  readonly children: Map<string, Branch>
+
+  /** Tracks in it and in everything under it. */
+  trackCount: number
 }
 
 /** Paths of every open node in `folders`. */
@@ -33,6 +45,9 @@ export function openFolders (folders: readonly FolderNode[]): ReadonlySet<string
   return open
 }
 
+const branchAt = (path: string): Branch =>
+  ({ path, name: basename(path), children: new Map(), trackCount: 0 })
+
 /**
  * Build the tree of folders under `roots` that hold any of `tracks`.
  *
@@ -40,39 +55,60 @@ export function openFolders (folders: readonly FolderNode[]): ReadonlySet<string
  * of files in a few hundred places. `open` is `null` for the first tree of a
  * session, where only the roots start open.
  */
-export function buildFolderTree (
+export function* folderTreeSteps (
   roots: readonly string[],
-  tracks: readonly Track[],
+  tracks: Iterable<Track>,
   open: ReadonlySet<string> | null
-): readonly FolderNode[] {
-  const places   = new Set(tracks.map(track =>
-    parentDir(track.path)))
-  const children = new Map<string, Set<string>>()
+): Steps<readonly FolderNode[]> {
+  const counts = new Map<string, number>()
+  let seen     = 0
+  for (const { path } of tracks) {
+    const place = parentDir(path)
+    counts.set(place, (counts.get(place) ?? 0) + 1)
+    if (++seen % STEP === 0)
+      yield
+  }
 
-  for (const root of roots)
-    for (const place of places)
-      foldersBetween(root, place).reduce((parent, folder) => {
-        if (folder !== parent)
-          children.set(parent, (children.get(parent) ?? new Set()).add(folder))
-        return folder
-      }, root)
+  const trees = roots.map(branchAt)
+  for (const tree of trees)
+    for (const [ place, count ] of counts) {
+      let branch = tree
+      for (const folder of foldersBetween(tree.path, place)) {
+        if (folder !== branch.path) {
+          const child = branch.children.get(folder) ?? branchAt(folder)
+          branch.children.set(folder, child)
+          branch = child
+        }
+        branch.trackCount += count
+      }
+      if (++seen % STEP === 0)
+        yield
+    }
 
-  const build = (path: string, isRoot: boolean): FolderNode =>
-    ({
-      id:       path,
-      path,
-      name:     basename(path),
-      expanded: open?.has(path) ?? isRoot,
-      children: [ ...children.get(path) ?? [] ]
-        .sort((a, b) =>
-          compareText(basename(a), basename(b)))
-        .map(child =>
-          build(child, false)),
-    })
+  function* finish ({ path, name, trackCount, children }: Branch, isRoot: boolean): Steps<FolderNode> {
+    const sorted                 = [ ...children.values() ].sort((a, b) =>
+      compareText(a.name, b.name))
+    const finished: FolderNode[] = []
+    for (const child of sorted)
+      finished.push(yield* finish(child, false))
 
-  return roots.map(root =>
-    build(root, true))
+    yield
+    return { id: path, path, name, trackCount, expanded: open?.has(path) ?? isRoot, children: finished }
+  }
+
+  const finished: FolderNode[] = []
+  for (const tree of trees)
+    finished.push(yield* finish(tree, true))
+  return finished
 }
+
+/** {@link folderTreeSteps} in one go. */
+export const buildFolderTree = (
+  roots: readonly string[],
+  tracks: Iterable<Track>,
+  open: ReadonlySet<string> | null
+): readonly FolderNode[] =>
+  runNow(folderTreeSteps(roots, tracks, open))
 
 /** Rebuild the branch leading to `path`, leaving every other node as it is. */
 function mapBranch (
@@ -134,36 +170,8 @@ export function findFolder (folders: readonly FolderNode[], path: string): Folde
  * With no folder selected that is the library roots, which is what makes a
  * multi-root library browsable from the top rather than only from the tree.
  * The count is of everything *under* each child, so a folder holding nothing
- * but subfolders still reports what it contains — in one pass over the tracks,
- * since siblings never contain each other.
+ * but subfolders still reports what it contains.
  */
-export function subfolderRows (
-  folders: readonly FolderNode[],
-  selectedPath: string | null,
-  tracks: readonly Track[]
-): readonly FolderRow[] {
-  const children = selectedPath === null
-    ? folders
-    : findFolder(folders, selectedPath)?.children ?? []
-
-  const counts = new Map(children.map(child =>
-    [ child.path, 0 ]))
-
-  /** Which child each distinct folder belongs to, worked out once per folder. */
-  const owners = new Map<string, string | undefined>()
-
-  if (children.length > 0)
-    for (const track of tracks) {
-      const place = parentDir(track.path)
-      if (!owners.has(place))
-        owners.set(place, children.find(child =>
-          isWithin(place, child.path))?.path)
-
-      const owner = owners.get(place)
-      if (owner !== undefined)
-        counts.set(owner, (counts.get(owner) ?? 0) + 1)
-    }
-
-  return children.map(({ path, name }) =>
-    ({ path, name, trackCount: counts.get(path) ?? 0 }))
-}
+export const subfolderRows = (folders: readonly FolderNode[], selectedPath: string | null): readonly FolderRow[] =>
+  (selectedPath === null ? folders : findFolder(folders, selectedPath)?.children ?? []).map(({ path, name, trackCount }) =>
+    ({ path, name, trackCount }))

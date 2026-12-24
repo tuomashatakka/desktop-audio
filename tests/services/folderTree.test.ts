@@ -90,8 +90,8 @@ describe('findFolder', () => {
 })
 
 describe('subfolderRows', () => {
-  const rows = (selected: string | null, from = tracks, folders = tree) =>
-    subfolderRows(folders, selected, from).map(({ name, trackCount }) =>
+  const rows = (selected: string | null, folders = tree) =>
+    subfolderRows(folders, selected).map(({ name, trackCount }) =>
       [ name, trackCount ])
 
   it('lists the roots when nothing is selected', () => {
@@ -107,15 +107,11 @@ describe('subfolderRows', () => {
     expect(rows('/elsewhere')).toEqual([])
   })
 
-  it('reports zero for a folder nothing in the list is under', () => {
-    expect(rows('/music', tracks.slice(1, 2))).toEqual([[ 'jazz', 0 ], [ 'rock', 1 ]])
-  })
-
   it('does not let a shorter sibling name swallow a longer one', () => {
     const siblings = [ '/music/rock/a.mp3', '/music/rock-live/b.mp3', '/music/rock-live/c.mp3' ].map(path =>
       makeTrack({ path, id: path }))
 
-    expect(rows('/music', siblings, buildFolderTree([ '/music' ], siblings, null)))
+    expect(rows('/music', buildFolderTree([ '/music' ], siblings, null)))
       .toEqual([[ 'rock', 1 ], [ 'rock-live', 2 ]])
   })
 })

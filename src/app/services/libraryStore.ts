@@ -8,8 +8,9 @@
  */
 import type { DataEvent, DataSource, Subscription } from '../data/DataSource'
 import { isWithinAny, removedRoots } from '../utils/paths'
-import { createThrottle } from '../utils/schedule'
-import { buildFolderTree, openFolders, revealFolder, toggleFolder } from './folderTree'
+import { createLatest, createThrottle, runInSlices, runNow, SMALL } from '../utils/schedule'
+import type { Latest, Steps } from '../utils/schedule'
+import { folderTreeSteps, openFolders, revealFolder, toggleFolder } from './folderTree'
 import type { FolderNode, Track, TrackPatch } from './types'
 
 
@@ -43,6 +44,14 @@ export interface LibrarySnapshot {
   readonly scanned:  number
 }
 
+interface GrownTree {
+  readonly tracks:  readonly Track[]
+  readonly folders: readonly FolderNode[]
+
+  /** The tree there was when it began to grow. */
+  readonly before: readonly FolderNode[]
+}
+
 interface LibraryStoreOptions {
   readonly onError?: (message: string) => void
 }
@@ -63,6 +72,10 @@ export class LibraryStore {
   private readonly listeners = new Set<() => void>()
   private readonly publisher = createThrottle(() =>
     this.publishTracks(), PUBLISH_INTERVAL_MS)
+
+  private readonly planter: Latest<readonly Track[]> = createLatest(async (tracks: readonly Track[], signal) =>
+    await this.growTree(tracks, signal), tree =>
+    this.plant(tree))
 
   private readonly subscription: Subscription
 
@@ -128,17 +141,40 @@ export class LibraryStore {
   }
 
   private publishTracks (change: Partial<LibrarySnapshot> = {}): void {
-    const tracks = [ ...this.tracks.values() ]
-
-    // The very first tree opens its roots; every later one opens what was open.
-    const open = this.snapshot.folders.length > 0 ? openFolders(this.snapshot.folders) : null
-
-    const folders = this.placesChanged
-      ? tracks.length > 0 ? buildFolderTree(this.roots ?? [], tracks, open) : []
+    const tracks  = [ ...this.tracks.values() ]
+    const isSmall = tracks.length <= SMALL
+    const folders = this.placesChanged && isSmall
+      ? runNow(this.treeSteps(tracks))
       : this.snapshot.folders
+
+    // A big one follows a moment later, and never at the cost of a frame.
+    if (this.placesChanged && !isSmall)
+      this.planter.request(tracks)
 
     this.placesChanged = false
     this.publish({ tracks, folders, trackById: new Map(this.tracks), ...change })
+  }
+
+  /** The very first tree opens its roots; every later one opens what was open. */
+  private treeSteps (tracks: readonly Track[]): Steps<readonly FolderNode[]> {
+    const { folders } = this.snapshot
+
+    return tracks.length > 0
+      ? folderTreeSteps(this.roots ?? [], tracks, folders.length > 0 ? openFolders(folders) : null)
+      : folderTreeSteps([], [], null)
+  }
+
+  private async growTree (tracks: readonly Track[], signal: AbortSignal): Promise<GrownTree> {
+    const before = this.snapshot.folders
+    return { before, tracks, folders: await runInSlices(this.treeSteps(tracks), signal) }
+  }
+
+  /** Put a finished tree up — unless someone opened a folder while it was growing. */
+  private plant ({ before, tracks, folders }: GrownTree): void {
+    if (before === this.snapshot.folders)
+      this.publish({ folders })
+    else
+      this.planter.request(tracks)
   }
 
   private receive (event: DataEvent): void {
@@ -248,6 +284,7 @@ export class LibraryStore {
 
     if (removed.length > 0) {
       this.placesChanged = true
+      this.planter.cancel()
       this.drop([ ...this.tracks.keys() ].filter(id =>
         isWithinAny(id, removed) && !isWithinAny(id, roots)))
       this.publisher.flush()
@@ -263,6 +300,7 @@ export class LibraryStore {
     for (const timer of this.doomed.values())
       clearTimeout(timer)
     this.publisher.cancel()
+    this.planter.cancel()
     this.subscription.dispose()
     this.listeners.clear()
   }

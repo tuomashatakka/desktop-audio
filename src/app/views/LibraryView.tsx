@@ -42,16 +42,19 @@ function useShownList () {
   const playlist = playlists.find(candidate =>
     candidate.id === selectedPlaylistId)
 
+  /** The list that was picked, if that is what is showing. */
+  const own = selectedList ? { queue, history }[selectedList] : playlist?.tracks
+
   const tracks = useMemo(() => {
-    if (selectedList)
-      return search(selectedList === 'queue' ? queue : history)
-    if (playlist)
-      return search(playlist.tracks)
+    if (own)
+      return search(own)
+    if (!selectedFolderPath && !selectedGroup)
+      return filteredTracks
 
     return filteredTracks.filter(track =>
       (!selectedFolderPath || isWithin(track.path, selectedFolderPath)) &&
       (!selectedGroup || bucketKey(track, selectedGroup.grouping) === selectedGroup.key))
-  }, [ selectedList, queue, history, playlist, selectedGroup, selectedFolderPath, filteredTracks, search ])
+  }, [ own, selectedGroup, selectedFolderPath, filteredTracks, search ])
 
   /** Moving rows about in a filtered list would move them somewhere unseen. */
   const whole = searchQuery.trim() === ''
@@ -89,7 +92,7 @@ function useShownList () {
 /** The folders to list above the tracks, while the table is showing a folder. */
 function useFolderRows (isOwnList: boolean) {
   const { selectedFolderPath, selectedGroup, grouping } = useUI()
-  const { folders, filteredTracks, searchQuery }        = useLibrary()
+  const { folders, searchQuery }                        = useLibrary()
   const { showSubfolders }                              = useSettings()
 
   // Grouping by album or artist reorders the list around something a folder is
@@ -98,7 +101,7 @@ function useFolderRows (isOwnList: boolean) {
   const browsing = showSubfolders && searchQuery.trim() === '' && !isOwnList && !selectedGroup && (grouping === 'none' || grouping === 'path')
 
   return useMemo(() =>
-    browsing ? subfolderRows(folders, selectedFolderPath, filteredTracks) : [], [ browsing, folders, selectedFolderPath, filteredTracks ])
+    browsing ? subfolderRows(folders, selectedFolderPath) : [], [ browsing, folders, selectedFolderPath ])
 }
 
 /**

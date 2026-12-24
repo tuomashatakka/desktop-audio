@@ -7,14 +7,17 @@
 import { useCallback, useMemo, useState } from 'react'
 import { rowDensityOf, useUI } from '../contexts'
 import type { Grouping, RowDensity, Track } from '../contexts'
-import { buildGroups } from '../utils/grouping'
 import type { GroupBlock } from '../utils/grouping'
 import { layoutTracks } from '../utils/trackLayout'
 import type { LayoutMetrics, TrackLayout } from '../utils/trackLayout'
-import { TITLE_ORDER, useSortableTable } from './useSortableTable'
+import { useArranged } from './useArranged'
+import { TITLE_ORDER, useSortOrder } from './useSortOrder'
 
 
 const ROW_HEIGHTS: Readonly<Record<RowDensity, number>> = { compact: 28, normal: 40, relaxed: 64 }
+
+/** One array, or everything that follows from it would be worked out on every render. */
+const NO_GROUPS: readonly GroupBlock[] = []
 
 /** Heading heights per grouping; `.track-group-heading` fills whichever it gets. */
 const GROUP_METRICS: Readonly<Record<Grouping, Omit<LayoutMetrics, 'rowHeight'>>> = {
@@ -32,10 +35,6 @@ interface RowPlace {
 }
 
 export type TableLayout = ReturnType<typeof useTableLayout>
-
-/** An ungrouped list, as the single section it is. */
-const flatGroup = (tracks: readonly Track[]): readonly GroupBlock[] =>
-  [{ key: '', label: '', subtitle: '', tracks }]
 
 /** Every showing track in order, and where to find each. */
 function usePlaces (groups: readonly GroupBlock[], collapsed: ReadonlySet<string>) {
@@ -87,18 +86,18 @@ function useCollapsed (groups: readonly GroupBlock[]) {
 export function useTableLayout (tracks: readonly Track[], naturalOrder: string | null) {
   const { density, grouping: chosenGrouping, sort, setSort } = useUI()
 
-  const grouping   = naturalOrder === null ? chosenGrouping : 'none'
+  const wanted     = naturalOrder === null ? chosenGrouping : 'none'
   const rowDensity = rowDensityOf(density)
 
-  const { sorted, order, toggleSort } = useSortableTable(tracks, {
+  const { order, toggleSort } = useSortOrder({
     sort,
     setSort,
     naturalOrder,
-    fallback: grouping === 'none' ? TITLE_ORDER : null,
+    fallback: wanted === 'none' ? TITLE_ORDER : null,
   })
 
-  const groups = useMemo(() =>
-    grouping === 'none' ? flatGroup(sorted) : buildGroups(sorted, grouping, order !== null), [ sorted, grouping, order ])
+  const arrangement                = useArranged(tracks, order, wanted)
+  const { grouping, groups }       = arrangement ?? { grouping: wanted, groups: NO_GROUPS }
   const [ collapsed, toggleGroup ] = useCollapsed(groups)
   const { visible, places }        = usePlaces(groups, collapsed)
 
@@ -108,5 +107,5 @@ export function useTableLayout (tracks: readonly Track[], naturalOrder: string |
     layoutTracks(groups.map(group =>
       ({ rows: group.tracks.length, collapsed: collapsed.has(group.key) })), metrics), [ groups, collapsed, metrics ])
 
-  return { grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout }
+  return { isReady: arrangement !== null, grouping, rowDensity, order, toggleSort, groups, collapsed, toggleGroup, visible, places, metrics, layout }
 }

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createThrottle, sortInSlices } from '../../src/app/utils/schedule'
+import { createLatest, createThrottle, runInSlices, runNow, sortSteps } from '../../src/app/utils/schedule'
 
 
-describe('sortInSlices', () => {
+describe('sortSteps', () => {
   type AType = { value: number }
 
   type BType = { value: number }
@@ -15,7 +15,8 @@ describe('sortInSlices', () => {
       ({ value: i * 7919 % 97, i }))
     const before = [ ...items ]
 
-    expect(await sortInSlices(items, byValue)).toEqual([ ...items ].sort(byValue))
+    expect(runNow(sortSteps(items, byValue))).toEqual([ ...items ].sort(byValue))
+    expect(await runInSlices(sortSteps(items, byValue))).toEqual([ ...items ].sort(byValue))
     expect(items).toEqual(before)
   })
 
@@ -23,7 +24,52 @@ describe('sortInSlices', () => {
     const controller = new AbortController()
     controller.abort()
 
-    await expect(sortInSlices([{ value: 1 }], byValue, controller.signal)).rejects.toThrow()
+    await expect(runInSlices(sortSteps([{ value: 1 }], byValue), controller.signal)).rejects.toThrow()
+  })
+})
+
+describe('createLatest', () => {
+  // A job that ends when it is told to.
+  function setUp () {
+    const ends: (() => void)[] = []
+    const publish              = vi.fn()
+    const run                  = vi.fn(async (input: string, signal: AbortSignal) => {
+      await new Promise<void>(resolve => {
+        ends.push(resolve)
+      })
+      signal.throwIfAborted()
+      return input.toUpperCase()
+    })
+    const finish = async () => {
+      ends.shift()?.()
+      await new Promise(resolve => {
+        setTimeout(resolve, 0)
+      })
+    }
+    return { latest: createLatest(run, publish), run, publish, finish }
+  }
+
+  it('finishes what it is at, then does the last of what it was asked for', async () => {
+    const { latest, run, publish, finish } = setUp()
+    for (const input of [ 'a', 'b', 'c' ])
+      latest.request(input)
+
+    await finish()
+    await finish()
+    expect(run.mock.calls.map(([ input ]) =>
+      input)).toEqual([ 'a', 'c' ])
+    expect(publish.mock.calls).toEqual([[ 'A' ], [ 'C' ]])
+  })
+
+  it('publishes nothing it was told to drop, and carries on after', async () => {
+    const { latest, publish, finish } = setUp()
+    latest.request('a')
+    latest.cancel()
+    latest.request('b')
+
+    await finish()
+    await finish()
+    expect(publish.mock.calls).toEqual([[ 'B' ]])
   })
 })
 

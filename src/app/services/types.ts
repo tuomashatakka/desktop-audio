@@ -211,6 +211,9 @@ export interface FolderNode {
   readonly path:     string
   readonly children: readonly FolderNode[]
   readonly expanded: boolean
+
+  /** Tracks in it and in everything under it. */
+  readonly trackCount: number
 }
 
 export type PlaylistIcon = typeof PLAYLIST_ICONS[number]

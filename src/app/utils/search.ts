@@ -8,6 +8,8 @@
  * object) is re-indexed and a forgotten one is collected.
  */
 import type { Track } from '../services/types'
+import { STEP } from './schedule'
+import type { Steps } from './schedule'
 
 
 const haystacks = new WeakMap<Track, string>()
@@ -32,6 +34,15 @@ function haystackOf (track: Track): string {
 
   haystacks.set(track, text)
   return text
+}
+
+/** Builds that text ahead of the first search, which would have to for every track. */
+export function* indexSteps (tracks: readonly Track[]): Steps<void> {
+  for (const [ i, track ] of tracks.entries()) {
+    haystackOf(track)
+    if (i % STEP === 0)
+      yield
+  }
 }
 
 /** The tracks matching every word of `query`, in the order they were given. */

@@ -21,7 +21,9 @@ import {
 import type { NewPlaylistOptions, PlaylistChange, PlaylistStore } from '../services/playlists'
 import type { Playlist, PlaylistFolder, PlaylistIcon, Track, TrackPatch } from '../services/types'
 import { generateId } from '../utils/generateId'
-import { searchTracks } from '../utils/search'
+import { noop } from '../utils/noop'
+import { runInSlices } from '../utils/schedule'
+import { indexSteps, searchTracks } from '../utils/search'
 import { useSettings } from './SettingsContext'
 
 
@@ -190,6 +192,14 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
   const [ store, snapshot ]                     = useLibraryStore()
   const [ searchQuery, setSearchQuery ]         = useState('')
   const { playlists, playlistFolders, actions } = usePlaylists(snapshot.trackById)
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Time-sliced work ahead of a need, with nothing to render.
+  useEffect(() => {
+    const controller = new AbortController()
+    runInSlices(indexSteps(snapshot.tracks), controller.signal).catch(noop)
+    return () =>
+      controller.abort()
+  }, [ snapshot.tracks ])
 
   // The field stays urgent while the list it filters catches up behind it.
   const query  = useDeferredValue(searchQuery)

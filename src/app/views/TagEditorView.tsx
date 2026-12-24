@@ -95,10 +95,11 @@ interface TagEditorFormProps {
 
 /** What several tracks agree on for a field; `null` when they do not. */
 function sharedValue (tracks: readonly Track[], field: TagField): string | null {
-  const values = new Set(tracks.map(track =>
-    String(track[field] ?? '')))
-  const [ value = '' ] = values
-  return values.size === 1 ? value : null
+  const value = String(tracks[0]?.[field] ?? '')
+  return tracks.every(track =>
+    String(track[field] ?? '') === value)
+    ? value
+    : null
 }
 
 /** Empty string means "no tag", not "the number zero" — hence the blank check. */
@@ -239,6 +240,12 @@ function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
   const [ cover, setCover ]   = useState<File | null | undefined>(undefined)
   const [ saving, setSaving ] = useState(false)
 
+  // Looked up once: there may be a whole library of them, and every key pressed
+  // in a field renders all of the fields.
+  const shared = useMemo(() =>
+    new Map([ ...Object.keys(FIELD_META) as TagField[] ].map(field =>
+      [ field, sharedValue(tracks, field) ])), [ tracks ])
+
   /**
    * Back to what it was is not an edit. For a field the tracks disagree on that
    * means empty: typing into one and thinking better of it must not blank it on
@@ -246,7 +253,7 @@ function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
    */
   const setField = (field: TagField, value: string) =>
     setEdits(({ [field]: _, ...others }) =>
-      value === (sharedValue(tracks, field) ?? '') ? others : { ...others, [field]: value })
+      value === (shared.get(field) ?? '') ? others : { ...others, [field]: value })
 
   const patch = useMemo<TrackPatch>(() =>
     Object.fromEntries((Object.entries(edits) as [TagField, string][]).map(([ field, value ]) =>
@@ -277,7 +284,7 @@ function useTagEdits (tracks: readonly Track[], onSaved: () => void) {
 
   return {
     valueOf: (field: TagField) =>
-      edits[field] ?? sharedValue(tracks, field),
+      edits[field] ?? shared.get(field) ?? null,
     setField,
     cover,
     setCover,

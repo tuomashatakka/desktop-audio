@@ -97,11 +97,15 @@ stream them, and Chromium decodes images off-thread.
 
 - **Windowed** — `utils/trackLayout` and `utils/gridLayout` compute where every row
   and card *would* be; `useScrollWindow` says which are near the viewport, and only
-  those exist. That holds for grouped lists too.
+  those exist. That holds for grouped lists too, and for folders, whose rows are all
+  one height (`useWindowedRows`). To focus a row that may not exist yet: `focusSoon`.
   A list laid out anew stays where it was being read (`useScrollAnchor`). Place a
   section with an inset, never a transform: sticky headings go by layout.
-- **Sliced** — `sortInSlices` yields between runs. `LibraryStore` publishes at most
-  every 250 ms, in a transition.
+- **Sliced** — a pass over the whole library is written once, as a generator that
+  yields every so often (`Steps` in `utils/schedule`), and the caller decides:
+  `runNow` up to `SMALL` items, `runInSlices` beyond. `useArranged` is that for the
+  lists, with `createLatest` for one that keeps changing. Never write a second,
+  unbroken version. `LibraryStore` publishes at most every 250 ms, in a transition.
 - **Elsewhere** — decoding, waveforms and analysis run in Web Workers called through
   `createTaskClient`.
 
@@ -306,7 +310,8 @@ repeats and "previous" goes back to what was heard.
 
 What the media elements report is the truth. `isPlaying` flips optimistically and
 their own events correct it; a load that resolves after a newer one was asked for
-discards itself.
+discards itself. A track that will not play is reported and skipped; after five in a row
+the engine stops, because by then it is the drive that is gone and not the tracks.
 
 Speed and the A–B loop (`setRate`, `markLoop`) are the engine's too, because both change
 when a track ends. Everything it times is in seconds of clock: divide by `rate`.
