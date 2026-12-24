@@ -278,6 +278,23 @@ test.describe('playback', () => {
   })
 })
 
+test('stops after the track that is playing, when told to', async ({ running: { page }}) => {
+  await page.locator('.track-row').first()
+    .dblclick()
+
+  const sleep = page.locator('.player-overlay .sleep-toggle')
+  await expect(sleep).toHaveAccessibleName('Sleep timer')
+  await expect(async () => {
+    await sleep.click()
+    await expect(sleep).toHaveAccessibleName('Stops after this track', { timeout: 100 })
+  }).toPass()
+
+  const title = await page.locator('.player-overlay .track-title').textContent() ?? ''
+  await expect(page.locator('.player-overlay .play-pause-btn')).toHaveAccessibleName('Play', { timeout: 15_000 })
+  await expect(page.locator('.player-overlay .track-title')).toHaveText(title)
+  await expect(sleep).toHaveAccessibleName('Sleep timer')
+})
+
 test('remembers what was listened to', async ({ running }) => {
   const open = async (page: Page, list: string) => {
     await openSidebar(page)

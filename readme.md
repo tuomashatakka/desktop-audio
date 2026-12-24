@@ -39,6 +39,12 @@ master about equally loud. Tracks are judged by how loud they sound (ITU-R BS.17
 streaming services do), not by their peaks, and a quiet one is only raised as far as it
 goes without distorting. It is measured from the audio, so no tags are needed.
 
+**Play through** any device from the same page: speakers for everything else, the good
+headphones for this. Unplug them and it pauses, instead of telling the whole room.
+
+The **moon** in the full player is a sleep timer: a quarter of an hour, half, a whole one,
+or just this track. It fades out over the last twenty seconds.
+
 It plays MP3, AAC, FLAC, Apple Lossless, WAV, AIFF, Ogg Vorbis, Opus and WebM, `.m4b`
 audiobooks included — and WMA, if you have [ffmpeg](https://ffmpeg.org) installed. Open a file with it — from the file manager, the dock, the command
 line, or by dropping it on the window — and it plays, without having to be in the library.

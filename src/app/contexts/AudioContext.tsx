@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useData } from '../data'
 import { useMediaSession } from '../hooks/useMediaSession'
+import { useOutputDevices } from '../hooks/useOutputDevices'
 import { notify } from '../services/notices'
 import { PlaybackEngine } from '../services/playback/engine'
 import type { PlaybackState } from '../services/playback/engine'
@@ -26,7 +27,7 @@ type Transport = Pick<
   PlaybackEngine,
   'play' | 'playQueue' | 'jumpTo' | 'pause' | 'resume' | 'toggle' | 'stop' | 'seek' | 'seekBy' | 'next' | 'previous' |
   'enqueue' | 'enqueueNext' | 'removeFromQueue' | 'moveInQueue' | 'clearQueue' | 'reductionOf' |
-  'setRate' | 'markLoop'
+  'setRate' | 'markLoop' | 'setSleep'
 >
 
 /** Playback state plus the transport actions exposed to the UI. */
@@ -77,11 +78,38 @@ function usePlaybackSettings (engine: PlaybackEngine): void {
   }, [ engine, repeatMode, shuffle, crossfade, evenVolume ])
 }
 
+/**
+ * Plays through the device that was chosen for as long as it is there, and through the
+ * system's own otherwise — but not on its own accord: whoever pulls out their headphones
+ * does not want the rest of the room to hear.
+ */
+function useOutput (engine: PlaybackEngine): void {
+  const { output } = useOptionalSettings() ?? DEFAULT_SETTINGS
+  const devices    = useOutputDevices(output !== null)
+  const isGone     = output !== null && devices !== null && !devices.some(({ id }) =>
+    id === output.id)
+  const deviceId = output && !isGone ? output.id : ''
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Pauses a live engine when a device has gone, and only as it goes.
+  useEffect(() => {
+    if (!isGone || !engine.getState().isPlaying)
+      return
+
+    engine.pause()
+    notify({ message: `“${output?.name}” is not connected any more. Press play to go on through the system's own output` })
+  }, [ engine, isGone, output?.name ])
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Tells a live audio graph where to play.
+  useEffect(() =>
+    engine.setOutput(deviceId), [ engine, deviceId ])
+}
+
 export function AudioProvider ({ children }: AudioProviderProps) {
   const engine = useEngine()
   const state  = useSyncExternalStore(engine.subscribe, engine.getState)
 
   usePlaybackSettings(engine)
+  useOutput(engine)
   useMediaSession(engine, state)
 
   const value = useMemo<AudioContextValue>(() =>
@@ -106,6 +134,7 @@ export function AudioProvider ({ children }: AudioProviderProps) {
       reductionOf:     engine.reductionOf,
       setRate:         engine.setRate,
       markLoop:        engine.markLoop,
+      setSleep:        engine.setSleep,
     }), [ state, engine ])
 
   return <EngineContext.Provider value={ engine }>

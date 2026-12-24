@@ -98,6 +98,7 @@ export class FakeAudioContext {
   readonly sampleRate = 44_100
   readonly destination = {}
   readonly gains: FakeGain[] = []
+  sinkId:         string
 
   readonly resume = vi.fn(async () => {
     this.state = 'running'
@@ -111,12 +112,17 @@ export class FakeAudioContext {
     this.state = 'closed'
   })
 
-  constructor () {
+  constructor ({ sinkId = '' }: AudioContextOptions = {}) {
+    this.sinkId = sinkId
     audioContexts.push(this)
   }
 
   private node<Extra extends object> (extra: Extra) {
     return { context: this, connect: vi.fn(), disconnect: vi.fn(), ...extra }
+  }
+
+  async setSinkId (deviceId: string): Promise<void> {
+    this.sinkId = deviceId
   }
 
   createGain (): FakeGain {

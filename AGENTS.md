@@ -341,6 +341,12 @@ Each deck has a **trim** ahead of its fader, for `evenVolume`. The gain comes fr
 stored beside the bars. `useWaveform` looks at the next track too, so that it starts at the
 right level instead of finding it.
 
+The device to play through is a setting, and `useOutput` only hands it to the engine while
+it is there. When it goes, playback pauses rather than carrying on through the speakers.
+
+The sleep timer (`playback/sleep`) belongs to the engine as well: it is the one that knows
+when a track ends, and turns the volume down without moving the slider.
+
 ### Formats
 
 `shared/audio-files` says what is listed, and `tests/e2e` plays one of each: adding an
@@ -550,6 +556,7 @@ custom properties or `data-*` attributes on `document.documentElement`:
 | `showSpectrumNotes` | `boolean` | default `false` | `showNotes` on `FrequencyMatrix`; off skips the `findPeaks` pass entirely |
 | `crossfade` | `number` | `0`–`12` seconds | `PlaybackEngine.setCrossfade` |
 | `evenVolume` | `boolean` | default `false` | `PlaybackEngine.setEvenVolume` |
+| `output` | `OutputDevice \| null` | default `null`, the system's own | `PlaybackEngine.setOutput`, while it is connected |
 | `writeTagsToFiles` | `boolean` | default `false` | `toFile` on `updateTracks` / `setArtwork` |
 
 ---

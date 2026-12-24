@@ -11,6 +11,7 @@ import { normalizeCustomTheme } from '../utils/theme'
 import type { CustomTheme } from '../utils/theme'
 import { DEFAULT_DSP, normalizeDsp } from './dspChain'
 import type { DspSettings } from './dspChain'
+import type { OutputDevice } from './playback/outputs'
 import type { RepeatMode } from './playback/queue'
 
 
@@ -110,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openPlayerOnPlay:  true,
   writeTagsToFiles:  false,
   evenVolume:        false,
+  output:            null,
   compactSize:       { width: 560, height: 240 },
   expandedSize:      { width: 1200, height: 800 },
   uiFont:            'montserrat',
@@ -146,6 +148,25 @@ const BOUNDS = {
   fontScale:       FONT_SCALE_BOUNDS,
   ambientStrength: AMBIENT_BOUNDS,
 } as const satisfies Partial<Record<KeysOf<number>, Bounds>>
+
+/** What becomes of a value that is made of several; `undefined` where nothing does. */
+const ACCEPT: Partial<Record<keyof Settings, (value: unknown) => unknown>> = {
+  dsp: value =>
+    normalizeDsp(value as DspSettings | undefined),
+  customTheme: value =>
+    value ? normalizeCustomTheme(value as CustomTheme) : null,
+  compactSize:  acceptWindowSize,
+  expandedSize: acceptWindowSize,
+  output:       value => {
+    const { id, name } = (value ?? {}) as Partial<OutputDevice>
+    return id && typeof id === 'string' && typeof name === 'string' ? { id, name } : null
+  },
+  libraryPaths: value =>
+    Array.isArray(value)
+      ? value.filter(path =>
+        typeof path === 'string')
+      : undefined,
+}
 
 /**
  * Theme selection. `auto` follows the OS; it is resolved to `dark`/`light`
@@ -219,6 +240,9 @@ export interface Settings {
 
   /** Play every track about equally loud, whatever it was mastered at. */
   readonly evenVolume: boolean
+
+  /** What to play through; `null` for whatever the system does. */
+  readonly output: OutputDevice | null
 
   readonly compactSize:  WindowSize
   readonly expandedSize: WindowSize
@@ -296,9 +320,9 @@ export function clampTo (value: number, { min, max }: Bounds): number {
   return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min
 }
 
-function isWindowSize (value: unknown): value is WindowSize {
+function acceptWindowSize (value: unknown): unknown {
   const { width, height } = (value ?? {}) as Partial<WindowSize>
-  return Number.isFinite(width) && Number.isFinite(height)
+  return Number.isFinite(width) && Number.isFinite(height) ? value : undefined
 }
 
 /** One stored value, or its default when it is not something the key can hold. */
@@ -310,17 +334,10 @@ function normalizeValue (key: keyof Settings, value: unknown): unknown {
   if (key in BOUNDS)
     return typeof value === 'number' ? clampTo(value, BOUNDS[key as keyof typeof BOUNDS]) : fallback
 
-  switch (key) {
-    case 'dsp': return normalizeDsp(value as DspSettings | undefined)
-    case 'customTheme': return value ? normalizeCustomTheme(value as CustomTheme) : null
-    case 'compactSize':
-    case 'expandedSize': return isWindowSize(value) ? value : fallback
-    case 'libraryPaths': return Array.isArray(value)
-      ? value.filter(path =>
-        typeof path === 'string')
-      : fallback
-    default: return typeof value === typeof fallback ? value : fallback
-  }
+  const accept = ACCEPT[key]
+  if (accept)
+    return accept(value) ?? fallback
+  return typeof value === typeof fallback ? value : fallback
 }
 
 /** Whatever was stored, as settings this build can use. */

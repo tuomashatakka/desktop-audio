@@ -18,19 +18,22 @@
  * - **What the elements report is the truth.** `isPlaying` flips optimistically
  *   when asked, and is corrected by the element's own events.
  */
-import { needsFfmpeg } from '../../../shared/audio-files'
 import type { MediaHandle } from '../../data/DataSource'
 import { createDspChain, DEFAULT_DSP } from '../dspChain'
 import type { DspChain, DspSettings, DynamicsModule } from '../dspChain'
 import { isNamed } from '../../utils/errors'
+import { noop } from '../../utils/noop'
 import type { Track } from '../types'
 import { Deck } from './deck'
+import { reasonFor } from './failure'
 import {
   createQueue, currentOf, idsOf, EMPTY_QUEUE, neighbour,
   withAppended, withMoved, withNext, withoutTracks, withShuffle,
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
 import { Listening } from './listening'
+import { SleepTimer } from './sleep'
+import type { Sleep, SleepAfter } from './sleep'
 import { wakeSoundDevice } from './sound-device'
 
 
@@ -73,6 +76,9 @@ const MAX_FADE_SHARE = 1 / 3
 /** Ramp for a volume change: too quick to hear, too slow to click. */
 const VOLUME_RAMP_S = 0.015
 
+/** Longer than what was sent to the speakers takes to come out of them. */
+const HUSH_S = 0.5
+
 /**
  * 4096 puts a bin at ~10.8 Hz (44.1 kHz), which is what lets the spectrum panel
  * name the note under a peak rather than guess at it.
@@ -90,6 +96,7 @@ const INITIAL_STATE: PlaybackState = {
   analyzer:     null,
   rate:         1,
   loop:         null,
+  sleep:        null,
 }
 
 /** Everything about playback except where in the track it is. */
@@ -116,6 +123,9 @@ export interface PlaybackState {
 
   /** The part of the current track that is being gone over. */
   readonly loop: Loop | null
+
+  /** When it is to stop by itself, if it is. */
+  readonly sleep: Sleep | null
 }
 
 /** A stretch to play over and over; `end` is still to come while it is `null`. */
@@ -168,12 +178,22 @@ export class PlaybackEngine {
   private shuffle = false
   private crossfade = 0
   private volume = 1
-  private dsp:    DspSettings = DEFAULT_DSP
+
+  /** The device to play through; empty for whichever the system does. */
+  private outputId = ''
+  private dsp: DspSettings = DEFAULT_DSP
 
   private handoverTimer: ReturnType<typeof setTimeout> | undefined
   private suspendTimer:  ReturnType<typeof setTimeout> | undefined
 
   private readonly listening = new Listening()
+
+  private readonly sleepTimer = new SleepTimer({
+    onFade: seconds =>
+      this.fadeOut(seconds),
+    onDue: () =>
+      this.fallAsleep(),
+  })
 
   /** Tracks in a row that would not play; stops a dead queue from spinning. */
   private failures = 0
@@ -338,6 +358,14 @@ export class PlaybackEngine {
       this.seek(start)
   }
 
+  /** Stop after some minutes, or once this track is over; `null` is not to after all. */
+  readonly setSleep = (after: SleepAfter | null): void => {
+    this.publish({ sleep: this.sleepTimer.set(after) })
+    this.active.audio.loop = this.repeatsTrack
+    // It may have been fading already.
+    this.settleVolume()
+  }
+
   readonly next = (): void => {
     this.failures = 0
     this.advance(1)
@@ -414,7 +442,7 @@ export class PlaybackEngine {
 
   /** Get the audio graph ready, so that the first track does not have to wait for it. */
   readonly prepare = async (): Promise<void> => {
-    if (!this.context && await wakeSoundDevice() && !this.context)
+    if (!this.context && await wakeSoundDevice(this.outputId) && !this.context)
       await this.openGraph().suspend()
   }
 
@@ -460,7 +488,7 @@ export class PlaybackEngine {
 
   readonly setRepeat = (repeat: RepeatMode): void => {
     this.repeat            = repeat
-    this.active.audio.loop = repeat === 'one'
+    this.active.audio.loop = this.repeatsTrack
   }
 
   readonly setShuffle = (shuffle: boolean): void => {
@@ -488,7 +516,16 @@ export class PlaybackEngine {
 
   readonly setVolume = (volume: number): void => {
     this.volume = Math.max(0, Math.min(1, volume))
-    this.output?.gain.setTargetAtTime(this.level, this.context?.currentTime ?? 0, VOLUME_RAMP_S)
+    this.settleVolume()
+  }
+
+  /** Play through this device. One that is not there leaves it with the system's own. */
+  readonly setOutput = (deviceId: string): void => {
+    if (this.outputId === deviceId)
+      return
+
+    this.outputId = deviceId
+    this.context?.setSinkId(deviceId).catch(noop)
   }
 
   readonly setDsp = (dsp: DspSettings): void => {
@@ -532,7 +569,7 @@ export class PlaybackEngine {
     if (!this.context) {
       // `playback` asks for the largest comfortable buffer. Nothing here is
       // played live, and a bigger one rides out whatever the machine is doing.
-      const context  = new AudioContext({ latencyHint: 'playback' })
+      const context  = new AudioContext({ latencyHint: 'playback', sinkId: this.outputId })
       const analyzer = context.createAnalyser()
       const chain    = createDspChain(context)
       const output   = context.createGain()
@@ -578,6 +615,38 @@ export class PlaybackEngine {
     return this.volume ** 2
   }
 
+  private get repeatsTrack (): boolean {
+    return this.repeat === 'one' && this.state.sleep?.after !== 'track'
+  }
+
+  /** Bring what is heard to where the slider is, whatever was changing it; in a while, perhaps. */
+  private settleVolume (delay = 0): void {
+    if (!this.output || !this.context)
+      return
+
+    const { gain } = this.output
+    gain.cancelScheduledValues(0)
+    gain.setTargetAtTime(this.level, this.context.currentTime + delay, VOLUME_RAMP_S)
+  }
+
+  private fadeOut (seconds: number): void {
+    if (!this.output || !this.context || !this.state.isPlaying)
+      return
+
+    const { gain }        = this.output
+    const { currentTime } = this.context
+    gain.setValueAtTime(this.level, currentTime)
+    gain.linearRampToValueAtTime(0, currentTime + seconds)
+  }
+
+  private fallAsleep (): void {
+    if (this.state.isPlaying)
+      this.pause()
+    this.setSleep(null)
+    // As loud as before when it is asked to play again, but not over what is still on its way out.
+    this.settleVolume(HUSH_S)
+  }
+
   private listenTo (deck: Deck): Listener {
     const whenActive = (handler: Listener) =>
       () => {
@@ -614,6 +683,10 @@ export class PlaybackEngine {
           this.seek(loop.start)
           void this.start()
         }
+        else if (this.state.sleep?.after === 'track') {
+          this.setSleep(null)
+          this.finish()
+        }
         else if (!this.handOver(0) && !this.advance(1))
           this.finish()
       },
@@ -636,8 +709,8 @@ export class PlaybackEngine {
   }
 
   private tick (): void {
-    const { audio, position }          = this.active
-    const { loop, rate, currentTrack } = this.state
+    const { audio, position }                 = this.active
+    const { loop, rate, currentTrack, sleep } = this.state
     this.publishTime(position)
     if (currentTrack && this.listening.reach(position, audio.duration))
       for (const listener of this.heardListeners)
@@ -651,7 +724,7 @@ export class PlaybackEngine {
     }
 
     const remaining = (audio.duration - position) / rate
-    if (!Number.isFinite(remaining) || audio.loop)
+    if (!Number.isFinite(remaining) || audio.loop || sleep?.after === 'track')
       return
 
     const fade = Math.min(this.crossfade, audio.duration * MAX_FADE_SHARE / rate)
@@ -773,7 +846,7 @@ export class PlaybackEngine {
 
   private async start (): Promise<void> {
     const { audio } = this.active
-    audio.loop      = this.repeat === 'one'
+    audio.loop      = this.repeatsTrack
 
     try {
       await audio.play()
@@ -844,6 +917,7 @@ export class PlaybackEngine {
   dispose (): void {
     clearTimeout(this.handoverTimer)
     clearTimeout(this.suspendTimer)
+    this.sleepTimer.cancel()
     for (const release of this.teardown)
       release()
     this.active.release()
@@ -855,26 +929,4 @@ export class PlaybackEngine {
     this.seekListeners.clear()
     this.heardListeners.clear()
   }
-}
-
-/**
- * Why a track did not play. An element that finds no file and one that finds a file
- * it cannot decode say the same thing, so the file is asked for once more.
- */
-async function reasonFor ({ path }: Track, error: unknown, url: string | null): Promise<string> {
-  if (error && !isNamed(error, 'NotSupportedError'))
-    return error instanceof Error ? error.message : String(error)
-
-  try {
-    const { ok, body } = await fetch(url ?? '', { headers: { Range: 'bytes=0-0' }})
-    await body?.cancel()
-    if (ok)
-      return needsFfmpeg(path)
-        ? 'that takes ffmpeg, which is not installed or could not read it'
-        : 'its format is not one this app can play'
-  }
-  catch {
-    // Nothing there to answer.
-  }
-  return 'its file could not be read'
 }

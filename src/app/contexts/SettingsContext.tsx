@@ -11,6 +11,7 @@ import { useStoredState } from '../hooks/useStoredState'
 import type { Change } from '../hooks/useStoredState'
 import { normalizeDsp } from '../services/dspChain'
 import type { DspSettings } from '../services/dspChain'
+import type { OutputDevice } from '../services/playback/outputs'
 import type { RepeatMode } from '../services/playback/queue'
 import {
   AMBIENT_BOUNDS, clampTo, CROSSFADE_BOUNDS, FONT_SCALE_BOUNDS, normalizeSettings, VOLUME_BOUNDS,
@@ -50,6 +51,7 @@ interface SettingsActions {
   readonly setOpenPlayerOnPlay: (open: boolean) => void
   readonly setWriteTagsToFiles: (write: boolean) => void
   readonly setEvenVolume:       (even: boolean) => void
+  readonly setOutput:           (output: OutputDevice | null) => void
   readonly setCompactSize:      (size: WindowSize) => void
   readonly setExpandedSize:     (size: WindowSize) => void
   readonly setUiFont:           (font: UiFont) => void
@@ -155,6 +157,7 @@ function createActions (update: Update): SettingsActions {
     setOpenPlayerOnPlay: setter('openPlayerOnPlay'),
     setWriteTagsToFiles: setter('writeTagsToFiles'),
     setEvenVolume:       setter('evenVolume'),
+    setOutput:           setter('output'),
     setCompactSize:      setter('compactSize'),
     setExpandedSize:     setter('expandedSize'),
     setUiFont:           setter('uiFont'),

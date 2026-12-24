@@ -65,6 +65,7 @@ export type IconName =
   'menu' |
   'microphone' |
   'minimize' |
+  'moon' |
   'music' |
   'next' |
   'pause' |

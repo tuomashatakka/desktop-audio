@@ -57,6 +57,16 @@ interface ElectronAPI {
 }
 
 declare global {
+
+  /* Which device it plays through: Chromium's, and not in TypeScript's own description yet. */
+  interface AudioContext {
+    setSinkId (deviceId: string): Promise<void>
+  }
+
+  interface AudioContextOptions {
+    sinkId?: string
+  }
+
   interface Window {
 
     /** Absent in the browser build, hence the optional chaining everywhere. */

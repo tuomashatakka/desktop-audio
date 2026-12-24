@@ -110,6 +110,22 @@ describe('Player', () => {
     expect(readStoredJson('desktop-audio-settings')).toMatchObject({ shuffle: true, repeatMode: 'one' })
   })
 
+  it('goes through how long to play for before turning in, and back to for good', async () => {
+    await renderPlayer({ expanded: true })
+    await click('Sleep timer')
+
+    const toggle = screen.getByRole('button', { name: /^Fades out and stops at/ })
+    expect(toggle).toHaveTextContent('15')
+
+    for (const next of [ '30', '60', '1' ]) {
+      fireEvent.click(toggle)
+      expect(toggle).toHaveTextContent(next)
+    }
+    expect(toggle).toHaveAccessibleName('Stops after this track')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAccessibleName('Sleep timer')
+  })
+
   it('mutes without forgetting where the volume was', async () => {
     await renderPlayer()
 

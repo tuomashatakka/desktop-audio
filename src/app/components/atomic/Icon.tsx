@@ -28,6 +28,7 @@ const DRAWING: Record<IconName, ReactNode> = {
   'menu':            <path d='M4 7h16M4 12h16M4 17h16' />,
   'microphone':      <path d='M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4m-3 0h6' />,
   'minimize':        <path d='M5 12h14' />,
+  'moon':            <path d='M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z' />,
   'music':           <path d='M9 18V6l10-2v12M9 9l10-2M6.5 21A2.5 2.5 0 1 0 6.5 16 2.5 2.5 0 0 0 6.5 21Zm10-2A2.5 2.5 0 1 0 16.5 14a2.5 2.5 0 0 0 0 5Z' />,
   'next':            <path d='M6 5l9 7-9 7V5Zm10 0v14' />,
   'pause':           <path d='M8 5v14M16 5v14' />,

@@ -4,6 +4,7 @@ import { useLibrary, useSettings, useUI } from '../contexts'
 import type { RepeatMode } from '../contexts'
 import { useData, useHost } from '../data'
 import { useKeybindings } from '../hooks'
+import { useOutputDevices } from '../hooks/useOutputDevices'
 import { notify } from '../services/notices'
 import { pickFiles, saveText } from '../utils/files'
 import { basename } from '../utils/paths'
@@ -440,6 +441,32 @@ function AppearanceSettings () {
   </Section>
 }
 
+/** Which device to play through, where there is a say in that. */
+function OutputField () {
+  const { output, setOutput } = useSettings()
+  const devices               = useOutputDevices() ?? []
+  const isGone                = output !== null && !devices.some(({ id }) =>
+    id === output.id)
+
+  if (devices.length === 0 && !output)
+    return null
+
+  const choices = Object.fromEntries([
+    [ '', 'System default' ],
+    ...devices.map(({ id, name }) =>
+      [ id, name ]),
+    ...isGone ? [[ output.id, `${output.name} (not connected)` ]] : [],
+  ]) as Record<string, string>
+
+  return <SelectField
+    label='Play through'
+    value={ output?.id ?? '' }
+    choices={ choices }
+    onChange={ id =>
+      setOutput(devices.find(device =>
+        device.id === id) ?? null) } />
+}
+
 function PlaybackSettings () {
   const {
     volume, setVolume, repeatMode, setRepeatMode, shuffle, setShuffle, crossfade, setCrossfade,
@@ -447,6 +474,8 @@ function PlaybackSettings () {
   } = useSettings()
 
   return <Section id='settings-playback'>
+    <OutputField />
+
     <SliderField
       id='settings-volume'
       label='Volume'

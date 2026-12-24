@@ -488,6 +488,88 @@ describe('practising', () => {
   })
 })
 
+describe('turning in', () => {
+  const MINUTE = 60_000
+
+  /** The gain everything goes through on its way out: the one `fadeOut` ramps. */
+  const fades = () =>
+    (audioContexts[0]?.gains ?? []).filter(({ gain }) =>
+      gain.linearRampToValueAtTime.mock.lastCall?.[0] === 0)
+
+  async function playing () {
+    const setup = setUp()
+    setup.engine.playQueue(album)
+    await settle()
+    setup.deckOf('a').become(100)
+    return setup
+  }
+
+  it('fades out ahead of time, pauses, and is as loud as before in the morning', async () => {
+    const { engine } = await playing()
+    engine.setVolume(0.5)
+    engine.setSleep(15)
+    expect(engine.getState().sleep).toEqual({ after: 15, at: Date.now() + 15 * MINUTE })
+
+    await vi.advanceTimersByTimeAsync(14 * MINUTE)
+    expect(fades()).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(MINUTE - 1000)
+    expect(fades()).toHaveLength(1)
+    expect(engine.getState().isPlaying).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(engine.getState()).toMatchObject({ isPlaying: false, sleep: null, currentTrack: a })
+    expect(fades()[0]?.gain.setTargetAtTime.mock.lastCall?.[0]).toBe(0.25)
+  })
+
+  it('does not, if one thinks better of it', async () => {
+    const { engine } = await playing()
+    engine.setSleep(15)
+    await vi.advanceTimersByTimeAsync(15 * MINUTE - 1000)
+    engine.setSleep(null)
+    expect(fades()[0]?.gain.setTargetAtTime.mock.lastCall?.[0]).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(engine.getState()).toMatchObject({ isPlaying: true, sleep: null })
+  })
+
+  it('stops after the track, however it would have gone on', async () => {
+    const { engine, deckOf } = await playing()
+    engine.setCrossfade(10)
+    engine.setSleep('track')
+
+    deckOf('a').reach(95)
+    await settle()
+    expect(current(engine)).toBe('a')
+    deckOf('a').finish()
+    await settle()
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: false, sleep: null })
+  })
+
+  it('stops after a track that is on repeat, which is on repeat again after that', async () => {
+    const { engine, deckOf } = await playing()
+    engine.setRepeat('one')
+    engine.setSleep('track')
+    expect(deckOf('a').loop).toBe(false)
+
+    deckOf('a').finish()
+    expect(engine.getState().isPlaying).toBe(false)
+    expect(deckOf('a').loop).toBe(true)
+  })
+})
+
+describe('the output', () => {
+  it('is the one that was chosen from the first sound on, and can be changed', async () => {
+    const { engine } = setUp()
+    engine.setOutput('headphones')
+    engine.play(a)
+    await settle()
+    expect(audioContexts[0]?.sinkId).toBe('headphones')
+
+    engine.setOutput('')
+    expect(audioContexts[0]?.sinkId).toBe('')
+  })
+})
+
 describe('the queue', () => {
   it('starts playing when something is queued on silence', async () => {
     const { engine } = setUp()

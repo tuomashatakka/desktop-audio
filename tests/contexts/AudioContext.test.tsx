@@ -4,6 +4,7 @@ import { useAudio, usePlaybackTime, useSettings } from '../../src/app/contexts'
 import { noticeStore } from '../../src/app/services/notices'
 import { audioContexts, audioElements } from '../helpers/fakeAudio'
 import { fakeData } from '../helpers/fakeData'
+import { fakeOutputs } from '../helpers/fakeOutputs'
 import { makeAlbum } from '../helpers/fixtures'
 import { renderHookWithProviders } from '../helpers/renderWithProviders'
 
@@ -77,5 +78,50 @@ describe('usePlaybackTime', () => {
     })
 
     expect(result.current).toMatchObject({ time: 12.5, hidden: 0 })
+  })
+})
+
+describe('the device to play through', () => {
+  const headphones = { id: 'id of Headphones', name: 'Headphones' }
+
+  async function playThroughHeadphones () {
+    localStorage.setItem('desktop-audio-settings', JSON.stringify({ output: headphones }))
+
+    const devices    = fakeOutputs('Headphones', 'Speakers')
+    const { result } = renderAudio()
+    await act(async () =>
+      result.current.audio.playQueue(album))
+    return { devices, result }
+  }
+
+  it('is the one that was chosen', async () => {
+    const { result } = await playThroughHeadphones()
+    expect(audioContexts[0]?.sinkId).toBe(headphones.id)
+
+    act(() =>
+      result.current.settings.setOutput(null))
+    expect(audioContexts[0]?.sinkId).toBe('')
+  })
+
+  it('leaves the room in peace when it is unplugged, and is used again once it is back', async () => {
+    const { devices, result } = await playThroughHeadphones()
+
+    await act(async () =>
+      devices.have('Speakers'))
+    expect(result.current.audio.isPlaying).toBe(false)
+    expect(audioContexts[0]?.sinkId).toBe('')
+    expect(noticeStore.getSnapshot().at(-1)?.message).toContain('“Headphones” is not connected any more')
+
+    await act(async () =>
+      devices.have('Speakers', 'Headphones'))
+    expect(audioContexts[0]?.sinkId).toBe(headphones.id)
+    expect(result.current.audio.isPlaying).toBe(false)
+  })
+
+  it('goes on when any other one is', async () => {
+    const { devices, result } = await playThroughHeadphones()
+    await act(async () =>
+      devices.have('Headphones'))
+    expect(result.current.audio.isPlaying).toBe(true)
   })
 })

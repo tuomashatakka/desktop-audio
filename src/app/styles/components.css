@@ -1602,7 +1602,8 @@
       gap:               var(--sp-2);
     }
 
-    :is(.analysis-toggle, .lyrics-toggle, .queue-toggle, .window-size-toggle, .player-close) {
+    :is(.analysis-toggle, .lyrics-toggle, .queue-toggle, .sleep-toggle, .window-size-toggle, .player-close) {
+      position:   relative;
       color:      var(--text-muted);
       transition: color var(--duration-fast) var(--ease);
 
@@ -1613,6 +1614,12 @@
 
     :is(.analysis-toggle, .lyrics-toggle)[aria-pressed='true']:not(:disabled) {
       &, &:hover {
+        color: var(--accent);
+      }
+    }
+
+    .sleep-toggle[data-active] {
+      &, &:hover:not(:disabled) {
         color: var(--accent);
       }
     }

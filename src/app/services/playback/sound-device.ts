@@ -11,9 +11,10 @@ const SILENCE = { channels: 1, bitsPerSample: 16, sampleRate: 8000, size: 1600 }
  * is a few frames. An `<audio>` element does not, and once it has played anything —
  * even this — the context costs next to nothing.
  *
+ * @param deviceId Which one; empty for whichever the system uses.
  * @returns Whether it did. A browser may not let a page play before it is clicked.
  */
-export async function wakeSoundDevice (): Promise<boolean> {
+export async function wakeSoundDevice (deviceId: string): Promise<boolean> {
   const wav = wavOf({ ...SILENCE,
     read: async (_position, length) =>
       new Uint8Array(length) })
@@ -22,6 +23,8 @@ export async function wakeSoundDevice (): Promise<boolean> {
   const audio  = new Audio(url)
   audio.volume = 0
   try {
+    if (deviceId)
+      await audio.setSinkId(deviceId)
     await audio.play()
     return true
   }

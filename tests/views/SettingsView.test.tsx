@@ -1,6 +1,7 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { SettingsView } from '../../src/app/views/SettingsView'
 import { describe, it, expect } from 'vitest'
+import { fakeOutputs } from '../helpers/fakeOutputs'
 import { chooseFiles, textFile } from '../helpers/fileDialog'
 import { renderWithProviders } from '../helpers/renderWithProviders'
 import { keybindingStore } from '../../src/app/services/keybindings'
@@ -46,6 +47,23 @@ describe('SettingsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset shortcuts' }))
     expect(nextTrack).toHaveValue('N')
+  })
+
+  it('offers what there is to play through, and keeps the choice when it is unplugged', async () => {
+    const devices = fakeOutputs('Headphones')
+    renderWithProviders(
+      <SettingsView />
+    )
+
+    const field = await screen.findByRole('combobox', { name: 'Play through' })
+    expect(within(field).getAllByRole('option')
+      .map(({ textContent }) =>
+        textContent)).toEqual([ 'System default', 'Headphones' ])
+
+    fireEvent.change(field, { target: { value: 'id of Headphones' }})
+    await act(async () =>
+      devices.have())
+    expect(field).toHaveDisplayValue('Headphones (not connected)')
   })
 
   it('takes a theme from a file, and says so when it is not one', async () => {

@@ -1,6 +1,8 @@
 /** Reused: building a formatter costs far more than running one. */
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
+const clockFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+
 /** `m:ss`, or `h:mm:ss` from an hour up; `0:00` for missing/non-finite input. */
 export function formatTime (seconds: number): string {
   if (!seconds || !Number.isFinite(seconds))
@@ -29,6 +31,11 @@ export function formatSpan (seconds: number): string {
 
 export function formatDate (timestamp: number): string {
   return dateFormat.format(timestamp)
+}
+
+/** What a clock on the wall shows then. */
+export function formatClock (timestamp: number): string {
+  return clockFormat.format(timestamp)
 }
 
 /**

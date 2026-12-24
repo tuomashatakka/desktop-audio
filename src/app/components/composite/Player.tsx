@@ -4,11 +4,13 @@ import type { PlayerMode, RepeatMode, Track } from '../../contexts'
 import { useHeightTier, useLyricsScroll, useWindowScale } from '../../hooks'
 import { useArtwork } from '../../hooks/useArtwork'
 import type { Loop } from '../../services/playback/engine'
+import { nextSleep } from '../../services/playback/sleep'
+import type { Sleep } from '../../services/playback/sleep'
 import { REPEAT_LABELS } from '../../services/settings'
 import type { BeatMarker } from '../../services/types'
 import { lineAt } from '../../utils/lyrics'
 import type { Lyrics } from '../../utils/lyrics'
-import { formatTime, isoDuration } from '../../utils/time'
+import { formatClock, formatTime, isoDuration } from '../../utils/time'
 import { Button, Icon, IconButton } from '../atomic'
 import { WaveformProgress } from '../atomic/WaveformProgress'
 import { AnalysisReadout } from './AnalysisReadout'
@@ -296,6 +298,22 @@ function PlayerInfo ({ track }: PlayerInfoProps) {
   </hgroup>
 }
 
+/** Each press goes on to the next choice, and in the end back to none. */
+function SleepButton () {
+  const { sleep, setSleep } = useAudio()
+
+  return <IconButton
+    className='sleep-toggle'
+    data-active={ sleep ? true : undefined }
+    label={ sleepText(sleep) }
+    type='button'
+    onClick={ () =>
+      setSleep(nextSleep(sleep)) }>
+    <Icon name='moon' />
+    {sleep && <span className='mode-badge' aria-hidden='true'>{sleep.after === 'track' ? '1' : sleep.after}</span>}
+  </IconButton>
+}
+
 /**
  * Switch the view, add the lyrics layer to it, resize the window, or leave.
  *
@@ -351,6 +369,10 @@ function PlayerActions ({
       </IconButton>
     </li>
 
+    <li className='sleep'>
+      <SleepButton />
+    </li>
+
     {/* No `disabled`, unlike the first two: the analysis and the lyrics need a
         track to have anything to show, and a window is resizable regardless —
         which is exactly why this is the one that survives into the bar. */}
@@ -370,6 +392,12 @@ function PlayerActions ({
       </IconButton>
     </li>
   </menu>
+}
+
+function sleepText (sleep: Sleep | null): string {
+  if (!sleep)
+    return 'Sleep timer'
+  return sleep.at === null ? 'Stops after this track' : `Fades out and stops at ${formatClock(sleep.at)}`
 }
 
 function playerAriaLabel (track: Track | null): string {
