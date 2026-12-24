@@ -492,10 +492,15 @@ test('the window can be shrunk to a mini player and brought back', async ({ runn
     await page.evaluate(() =>
       innerHeight)).toBeLessThan(400)
 
-  for (const [ width, height ] of [[ 560, 240 ], [ 400, 120 ], [ 300, 72 ]] as const) {
+  // Anything between a square and a ribbon, and nothing that is there sticks out of it.
+  for (const [ width, height ] of [[ 700, 440 ], [ 350, 440 ], [ 560, 240 ], [ 250, 285 ], [ 260, 170 ], [ 400, 120 ], [ 300, 72 ]] as const) {
     await resizeTo(app, width, height)
     await expect(player.locator('.track-title')).toBeInViewport()
-    await expect(player.locator('.window-size-toggle')).toBeInViewport()
+    await expect(player.locator('.window-size-toggle')).toBeInViewport({ ratio: 1 })
+    await expect(player.locator('.waveform-progress')).toBeInViewport({ ratio: 1 })
+    await expect(player.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 })
+    if (height > 160)
+      await expect(player.getByRole('button', { name: 'Pause' })).toBeInViewport({ ratio: 1 })
   }
 
   await player.locator('.window-size-toggle').click()

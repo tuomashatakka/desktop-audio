@@ -866,11 +866,6 @@ body::after {
     }
   }
 
-  &[data-height-tier='snug'] .player-content {
-    --content-gap: var(--sp-4);
-    padding:       var(--sp-6);
-  }
-
   /*
  * What the shell's copy of the player does with the panels it cannot show.
  *
@@ -914,13 +909,92 @@ body::after {
     display: none;
   }
 
-  /* Compact: art left, then title; controls and progress share the second row. */
-  &:is([data-height-tier='compact'], [data-height-tier='mini']) {
+  /* Only what is to be played: how the queue is gone through is for the full player. */
+  &:not([data-height-tier='normal']) .playback-controls .mode {
+    display: none;
+  }
+
+  /*
+   * A small window is the cover, the names, the waveform and three buttons — one below
+   * the other in a tall one. For a wide one see below.
+   */
+  &:is([data-height-tier='snug'], [data-height-tier='compact']) {
     .player-content {
-      display:       grid;
-      align-content: center;
-      gap:           var(--sp-2) var(--sp-4);
-      padding:       var(--sp-3) var(--sp-4);
+      --art-size:            clamp(56px, 24cqb, 160px);
+      --play-size:           clamp(36px, 12cqb, 52px);
+      --title-size:          clamp(var(--text-base), 4.6cqb, var(--text-lg));
+      display:               grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:   'art' 'info' 'progress' 'controls';
+      align-content:         center;
+      justify-items:         center;
+      gap:                   clamp(var(--sp-3), 4.5cqb, var(--sp-6));
+      padding:               var(--sp-4);
+    }
+
+    .player-art {
+      grid-area: art;
+    }
+
+    .player-info {
+      grid-area: info;
+    }
+
+    .progress-section {
+      grid-area: progress;
+    }
+
+    .playback-controls {
+      grid-area: controls;
+    }
+
+    .waveform-progress {
+      block-size: clamp(28px, 13cqb, 52px);
+    }
+
+    .time-row {
+      margin-block-start: var(--sp-1);
+    }
+
+    /* The way back to a big window, out of the way until it is looked for. */
+    .player-actions {
+      position:           absolute;
+      z-index:            var(--z-sticky);
+      inset-block-start:  var(--sp-1);
+      inset-inline-end:   var(--sp-1);
+      opacity:            0.35;
+      transition:         opacity var(--duration-fast) var(--ease);
+    }
+
+    .player-view:is(:hover, :focus-within) .player-actions {
+      opacity: 1;
+    }
+  }
+
+  &:is([data-height-tier='compact'], [data-height-tier='mini']) .track-title {
+    /* The marquee self-disables when the title fits: the distance computes to 0. */
+    container-type: inline-size;
+    text-overflow:  clip;
+
+    > span {
+      display:     inline-block;
+      white-space: nowrap;
+      animation:   title-marquee 12s var(--ease) infinite;
+    }
+  }
+
+  /* Mini: art, title, and next button; progress becomes a bottom-edge line. */
+  &[data-height-tier='mini'] {
+    .player-content {
+      --art-size:            clamp(32px, 70cqb, 72px);
+      --title-size:          var(--text-sm);
+      display:               grid;
+      grid-template-columns: auto 1fr auto auto;
+      grid-template-areas:   'art info controls size';
+      align-content:         center;
+      align-items:           center;
+      gap:                   var(--sp-2) var(--sp-4);
+      padding:               var(--sp-3) var(--sp-4);
     }
 
     .player-art {
@@ -932,65 +1006,6 @@ body::after {
       text-align: start;
     }
 
-    .progress-section {
-      grid-area: progress;
-    }
-
-    .playback-controls {
-      grid-area: controls;
-    }
-
-    .playback-controls .mode {
-      display: none;
-    }
-
-    /* The marquee self-disables when the title fits: the distance computes to 0. */
-    .track-title {
-      container-type: inline-size;
-      text-overflow:  clip;
-
-      > span {
-        display:     inline-block;
-        white-space: nowrap;
-        animation:   title-marquee 12s var(--ease) infinite;
-      }
-    }
-  }
-
-  &[data-height-tier='compact'] {
-    .player-content {
-      --art-size:            clamp(56px, 60cqb, 140px);
-      --play-size:           36px;
-      --play-glyph-size:     var(--text-lg);
-      --title-size:          var(--text-sm);
-      grid-template-columns: auto auto 1fr auto;
-      grid-template-areas:   'art info info size' 'art controls progress size';
-    }
-
-    .player-info .track-title {
-      margin-block-end: var(--sp-1);
-    }
-
-    .playback-controls {
-      gap: var(--sp-2);
-    }
-
-    .time-row {
-      margin-block-start: var(--sp-1);
-    }
-  }
-
-  /* Mini: art, title, and next button; progress becomes a bottom-edge line. */
-  &[data-height-tier='mini'] {
-    .player-content {
-      --art-size:            clamp(32px, 70cqb, 72px);
-      --title-size:          var(--text-sm);
-      grid-template-columns: auto 1fr auto auto;
-      grid-template-areas:   'art info controls size';
-      align-items:           center;
-      padding-block-end:     var(--sp-3);
-    }
-
     .player-info .track-title {
       margin: 0;
     }
@@ -1000,7 +1015,8 @@ body::after {
     }
 
     .playback-controls {
-      gap: 0;
+      grid-area: controls;
+      gap:       0;
 
       > :not(.next) {
         display: none;
@@ -1177,32 +1193,75 @@ body::after {
 }
 
 
-/*
- * The artwork stays, pinned to the inline start, all the way down.
- *
- * It used to be dropped below 260px, which is exactly the size at which a
- * cover is the fastest way to tell which track this window is — the title is
- * already marqueeing at that width. It shrinks instead, and the three text
- * blocks stack beside it.
- */
-@container player (max-width: 260px) {
-  .app-shell[data-height-tier='compact'] {
+/* Low and not wide: the names say which song this is, and take the room of the cover. */
+@container player (max-height: 330px) {
+  .app-shell:is([data-height-tier='snug'], [data-height-tier='compact']) {
     .player-content {
-      --art-size:            clamp(32px, 42cqb, 56px);
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas:   'art info size' 'art progress size' 'art controls size';
+      --title-size:        var(--text-lg);
+      grid-template-areas: 'info' 'progress' 'controls';
+      padding:             var(--sp-4) var(--sp-6);
     }
 
-    .playback-controls {
-      justify-content: center;
+    .player-art {
+      display: none;
+    }
+
+    .player-info {
+      text-align: start;
     }
   }
 }
 
 
-@container player (max-width: 260px) and (max-height: 200px) {
-  .app-shell[data-height-tier='compact'] .player-info .track-album, .time-row {
-    display: none;
+/* Wide: the cover to one side, and beside it the names over the buttons and the waveform. */
+@container player (min-aspect-ratio: 3/2) {
+  .app-shell:is([data-height-tier='snug'], [data-height-tier='compact']) {
+    .player-content {
+      --art-size:            clamp(56px, 56cqb, 260px);
+      --title-size:          clamp(var(--text-sm), 7cqb, var(--text-xl));
+      grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-rows:    auto auto;
+      grid-template-areas:   'art info info' 'art controls progress';
+      align-items:           center;
+      gap:                   clamp(var(--sp-2), 5cqb, var(--sp-6)) var(--sp-4);
+      padding:               var(--sp-4);
+    }
+
+    .player-art {
+      display: flex;
+    }
+
+    .player-info {
+      align-self: end;
+      text-align: start;
+    }
+
+    .playback-controls {
+      gap: clamp(var(--sp-2), 1.6cqi, var(--sp-6));
+    }
+
+    .waveform-progress {
+      block-size: clamp(24px, 15cqb, 64px);
+    }
+  }
+}
+
+
+/* The buttons are what goes last, and the waveform before them. */
+@container player (max-width: 380px) and (min-aspect-ratio: 3/2) {
+  .app-shell:is([data-height-tier='snug'], [data-height-tier='compact']) {
+    .player-content {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:   'art info' 'art controls' 'progress progress';
+    }
+
+    .playback-controls {
+      justify-self: start;
+    }
+
+    .time-row {
+      display: none;
+    }
   }
 }
 
