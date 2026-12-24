@@ -602,6 +602,40 @@ test('keeps group headings in view, and one\'s place when regrouping', async ({ 
     (await top()).title).toBe(title)
 })
 
+test('has rows wherever the list is, also when what was above it has just gone', async ({ running: { page }, sandbox }) => {
+  // Enough of them that they are not arranged in the same go as the folders disappear.
+  const nested = path.join(sandbox.root, 'nested')
+  await fillWithTracks(nested, 2400)
+  await configure(page, nested)
+  await expect(page.locator('.library-status')).toContainText('2,400 tracks', { timeout: 30_000 })
+  if (!await page.locator('.app-shell[data-sidebar-open]').count())
+    await page.locator('.menu-toggle').click()
+  await page.getByRole('treeitem', { name: 'nested' }).click()
+
+  const list = page.locator('.track-scroll')
+  await expect(page.locator('.folder-entry').first()).toBeVisible()
+  await page.getByRole('columnheader', { name: 'Artist' }).click()
+  // To where the last of the subfolders is at the top, and only then on.
+  await list.evaluate(element =>
+    new Promise(resolve => {
+      element.addEventListener('scroll', () =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(resolve)), { once: true })
+      element.scrollTop = 1000
+    }))
+  await page.locator('.toolbar-controls label', { hasText: 'Album' }).click()
+  await expect(page.locator('.folder-entry')).toHaveCount(0)
+
+  // As far down as can be seen there is a row, a heading, or the gap between two groups.
+  await expect.poll(async () =>
+    await list.evaluate(element => {
+      const { left, bottom } = element.getBoundingClientRect()
+      return [ 30, 60, 90, 120, 150, 180 ].filter(distance =>
+        !document.elementFromPoint(left + 200, bottom - distance)
+          ?.closest('.track-row, .track-group-heading')).length
+    })).toBeLessThan(2)
+})
+
 // What is far away is not in the page until it has been scrolled to.
 test('goes to the ends of long lists from the keyboard', async ({ running: { page }, sandbox }) => {
   const crowded = path.join(sandbox.root, 'folders')

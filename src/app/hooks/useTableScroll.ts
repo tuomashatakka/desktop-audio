@@ -18,10 +18,10 @@ export type RevealAt = 'nearest' | 'centre'
 export function useTableScroll ({ groups, places, layout, metrics }: TableLayout, contents: string) {
   const { rowHeight, headingHeight } = metrics
 
-  const scrollRef            = useRef<HTMLDivElement>(null)
-  const headRef              = useRef<HTMLElement>(null)
-  const bodyRef              = useRef<HTMLElement>(null)
-  const { from, to, offset } = useScrollWindow(scrollRef, bodyRef)
+  const scrollRef                 = useRef<HTMLDivElement>(null)
+  const headRef                   = useRef<HTMLElement>(null)
+  const bodyRef                   = useRef<HTMLElement>(null)
+  const { from, to, ...position } = useScrollWindow(scrollRef, bodyRef)
 
   const headHeight = () =>
     headRef.current?.offsetHeight ?? 0
@@ -32,7 +32,7 @@ export function useTableScroll ({ groups, places, layout, metrics }: TableLayout
     return place && layout.rowTop(place.section, place.row) - headingHeight - headHeight()
   }
 
-  useScrollAnchor(scrollRef, bodyRef, offset, {
+  useScrollAnchor(scrollRef, bodyRef, position, {
     contents,
     layout,
     at: top => {

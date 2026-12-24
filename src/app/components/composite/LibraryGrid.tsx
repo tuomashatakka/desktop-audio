@@ -179,8 +179,8 @@ export function LibraryGrid ({ tracks, query, grouping, density, onOpen, onPlay,
       gap:           GAP,
     }), [ count, width, density, fontScale ])
 
-  const { from, to, offset } = useScrollWindow(scrollRef, listRef)
-  useScrollAnchor(scrollRef, listRef, offset, {
+  const { from, to, ...position } = useScrollWindow(scrollRef, listRef)
+  useScrollAnchor(scrollRef, listRef, position, {
     layout,
     contents: JSON.stringify([ query, sort, grouping ]),
     at:       top => {

@@ -8,6 +8,7 @@
  */
 import { useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
+import type { ScrollWindow } from './useScrollWindow'
 
 
 /** A list, as far as finding one's place in it goes. Offsets are its own. */
@@ -41,31 +42,27 @@ export function keepPlace (was: Anchored, now: Anchored, offset: number): number
 /**
  * @param offset How far into `content` the scroller is, as of the last scroll —
  *   by the time a new layout can be looked at, the browser has clamped it.
+ * @param measure Called once everything is where it is going to be.
  */
 export function useScrollAnchor (
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
-  offset: RefObject<number>,
+  { offset, measure }: Pick<ScrollWindow, 'offset' | 'measure'>,
   now: Anchored
 ): void {
   const last = useRef(now)
-
 
   useLayoutEffect(() => {
     const was    = last.current
     last.current = now
 
     const element = scroller.current
-    if (!element || offset.current <= 0)
-      return
-
-    if (was.contents !== now.contents)
-      element.scrollTop = 0
-    else if (was.layout !== now.layout)
-      element.scrollTop = (content.current?.offsetTop ?? 0) + keepPlace(was, now, offset.current)
-    else
-      return
-
-    offset.current = element.scrollTop - (content.current?.offsetTop ?? 0)
+    if (element && offset.current > 0) {
+      if (was.contents !== now.contents)
+        element.scrollTop = 0
+      else if (was.layout !== now.layout)
+        element.scrollTop = (content.current?.offsetTop ?? 0) + keepPlace(was, now, offset.current)
+    }
+    measure()
   })
 }

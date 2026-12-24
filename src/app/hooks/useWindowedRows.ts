@@ -29,7 +29,7 @@ export function useWindowedRows (
   list: RefObject<HTMLElement | null>,
   count: number
 ) {
-  const { from, to }          = useScrollWindow(scroller, list)
+  const { from, to, measure } = useScrollWindow(scroller, list)
   const [ height, setHeight ] = useState(FALLBACK_ROW_PX)
   const start                 = clamp(Math.floor(from / height), count)
   const end                   = clamp(Math.ceil(to / height), count)
@@ -39,6 +39,7 @@ export function useWindowedRows (
     const row = list.current?.firstElementChild
     if (row instanceof HTMLElement && row.offsetHeight > 0)
       setHeight(row.offsetHeight)
+    measure()
   })
 
   /** Scroll as little as it takes to have the row at `index` in view. */
