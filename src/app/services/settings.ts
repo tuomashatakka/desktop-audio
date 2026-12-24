@@ -159,8 +159,10 @@ const ACCEPT: Partial<Record<keyof Settings, (value: unknown) => unknown>> = {
     normalizeDsp(value as DspSettings | undefined),
   eqPresets: value =>
     Array.isArray(value)
-      ? value.flatMap(({ name, gains }: Partial<EqPreset> = {}) =>
-        typeof name === 'string' && name !== '' && Array.isArray(gains) ? [{ name, gains: normalizeEqGains(gains) }] : [])
+      ? value.flatMap((preset: Partial<EqPreset> | null) =>
+        preset?.name && typeof preset.name === 'string' && Array.isArray(preset.gains)
+          ? [{ name: preset.name, gains: normalizeEqGains(preset.gains) }]
+          : [])
       : undefined,
   customTheme: value =>
     value ? normalizeCustomTheme(value as CustomTheme) : null,

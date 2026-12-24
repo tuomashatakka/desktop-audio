@@ -54,7 +54,6 @@ interface SettingsActions {
   readonly setEvenVolume:       (even: boolean) => void
   readonly setOutput:           (output: OutputDevice | null) => void
   readonly setCarryOn:          (carryOn: boolean) => void
-  readonly setEqPresets:        (presets: readonly EqPreset[]) => void
   readonly setMiniOnTop:        (onTop: boolean) => void
   readonly setCompactSize:      (size: WindowSize) => void
   readonly setExpandedSize:     (size: WindowSize) => void
@@ -73,6 +72,9 @@ interface SettingsActions {
    * caller cannot store a gain array of the wrong length.
    */
   readonly updateDsp: (change: (dsp: DspSettings) => DspSettings) => void
+
+  /** As above, so that taking back what was deleted leaves alone what was saved since. */
+  readonly updateEqPresets: (change: (presets: readonly EqPreset[]) => readonly EqPreset[]) => void
 
   readonly setShowSubfolders:    (show: boolean) => void
   readonly setShowBeatMarkers:   (show: boolean) => void
@@ -163,7 +165,6 @@ function createActions (update: Update): SettingsActions {
     setEvenVolume:       setter('evenVolume'),
     setOutput:           setter('output'),
     setCarryOn:          setter('carryOn'),
-    setEqPresets:        setter('eqPresets'),
     setMiniOnTop:        setter('miniOnTop'),
     setCompactSize:      setter('compactSize'),
     setExpandedSize:     setter('expandedSize'),
@@ -182,6 +183,9 @@ function createActions (update: Update): SettingsActions {
     updateDsp:      change =>
       update(current =>
         ({ ...current, dsp: normalizeDsp(change(current.dsp)) })),
+    updateEqPresets: change =>
+      update(current =>
+        ({ ...current, eqPresets: change(current.eqPresets) })),
 
     setShowSubfolders:    setter('showSubfolders'),
     setShowBeatMarkers:   setter('showBeatMarkers'),

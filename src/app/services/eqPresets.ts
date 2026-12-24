@@ -59,3 +59,13 @@ export function isSameCurve (a: readonly number[], b: readonly number[]): boolea
   return a.every((gain, i) =>
     gain === b[i])
 }
+
+export const withoutPreset = (name: string) =>
+  (presets: readonly EqPreset[]): readonly EqPreset[] =>
+    presets.filter(preset =>
+      preset.name !== name)
+
+/** In the place of one that went by the same name, if there was one. */
+export const withPreset = (preset: EqPreset) =>
+  (presets: readonly EqPreset[]): readonly EqPreset[] =>
+    [ ...withoutPreset(preset.name)(presets), preset ]

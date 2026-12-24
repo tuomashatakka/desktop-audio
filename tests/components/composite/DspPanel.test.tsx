@@ -13,7 +13,7 @@ let dsp: DspSettings = DEFAULT_DSP
 /** Only the two hooks are replaced; the DSP combinators stay real. */
 vi.mock('../../../src/app/contexts', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/app/contexts')>(),
-  useSettings: () => ({ dsp, updateDsp, eqPresets: [], setEqPresets: vi.fn() }),
+  useSettings: () => ({ dsp, updateDsp, eqPresets: [], updateEqPresets: vi.fn() }),
   useAudio:    () => ({ reductionOf }),
 }))
 

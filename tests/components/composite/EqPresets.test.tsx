@@ -76,8 +76,12 @@ describe('EqPresets', () => {
     press('Delete “Mine”')
     expect(settings.eqPresets).toEqual([])
 
+    // Taking it back leaves alone what was saved since.
+    draw()
+    save('Later')
     act(() =>
       noticeStore.getSnapshot().at(-1)?.action?.onSelect())
-    expect(settings.eqPresets).toHaveLength(1)
+    expect(settings.eqPresets.map(({ name }) =>
+      name)).toEqual([ 'Later', 'Mine' ])
   })
 })

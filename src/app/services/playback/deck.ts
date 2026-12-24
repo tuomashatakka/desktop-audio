@@ -64,11 +64,15 @@ export class Deck {
    * Open a track. Resolves `false` when something else was loaded meanwhile —
    * skipping through a list issues loads faster than they finish, and the last
    * one asked for has to win whatever order they come back in.
+   *
+   * @param position Where to start — unless one goes somewhere else while it opens.
    */
-  async load (trackId: string, open: OpenMedia): Promise<boolean> {
+  async load (trackId: string, open: OpenMedia, position = 0): Promise<boolean> {
     this.release()
     this.trackId     = trackId
     this.evenOut(0)
+    if (position > 0)
+      this.seek(position)
 
     const generation = this.generation
 

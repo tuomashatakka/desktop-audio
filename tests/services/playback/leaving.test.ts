@@ -250,6 +250,72 @@ describe('a long track', () => {
     expect(engine.getTime()).toBe(5000)
   })
 
+  it('keeps its place when its file fails, or it is stopped for the night', async () => {
+    const { engine, deckOf, open } = setUpBook()
+    await open(book)
+    deckOf('book').reach(5000)
+
+    // Letting go of the file has the element report where it is by then: nowhere.
+    const deck = deckOf('book')
+    deck.fire('error')
+    deck.currentTime = 0
+    deck.fire('timeupdate')
+    await settle()
+    expect(engine.getTime()).toBe(5000)
+
+    engine.resume()
+    await settle()
+    expect(engine.getTime()).toBe(5000)
+    engine.setSleep('track')
+    engine.stop()
+    await open(book)
+    expect(engine.getTime()).toBe(5000)
+  })
+
+  it('keeps last session\'s place when something is started before it is put back', async () => {
+    const { engine, open } = setUpBook()
+    await open(a)
+    engine.restore({ tracks: [ b, book ], index: 1, position: 700 })
+    expect(engine.getState().currentTrack).toBe(a)
+
+    await open(book)
+    expect(engine.getTime()).toBe(700)
+  })
+
+  it('has just begun when it goes on from the middle, as far as "previous" is concerned', async () => {
+    const { engine, deckOf, open } = setUpBook()
+    await open(book)
+    deckOf('book').reach(5000)
+
+    engine.playQueue([ a, book ], 1)
+    await settle()
+    expect(engine.getTime()).toBe(5000)
+    engine.previous()
+    expect(current(engine)).toBe('a')
+    engine.next()
+    await settle()
+    expect(engine.getTime()).toBe(5000)
+  })
+
+  it('goes where one asked for while it was still opening', async () => {
+    const opening = Promise.withResolvers<ReturnType<typeof handle>>()
+    const marks   = new Bookmarks()
+    marks.leave(book, 5000)
+
+    const engine = new PlaybackEngine({ openMedia: async () =>
+      await opening.promise,
+    bookmarks: marks })
+    engine.play(book)
+    engine.seek(8000)
+    opening.resolve(handle('book'))
+    await settle()
+
+    const deck = audioElements.find(({ src }) =>
+      src === 'book')
+    deck?.become(book.duration)
+    expect(deck?.currentTime).toBe(8000)
+  })
+
   it('goes on in turn, when the queue gets to it', async () => {
     const { engine, deckOf, open } = setUpBook()
     await open(book)

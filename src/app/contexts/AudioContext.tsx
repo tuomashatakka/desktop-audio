@@ -24,6 +24,9 @@ import { useOptionalSettings } from './SettingsContext'
 const EngineContext = createContext<PlaybackEngine | null>(null)
 const AudioContext  = createContext<AudioContextValue | null>(null)
 
+/** Long enough to think better of where a track goes on from. */
+const OFFER_LASTS_MS = 10_000
+
 /** The engine's transport, passed through as it is. */
 type Transport = Pick<
   PlaybackEngine,
@@ -37,6 +40,22 @@ interface AudioContextValue extends PlaybackState, Transport {}
 
 interface AudioProviderProps {
   readonly children: ReactNode
+}
+
+/** Settles once another track is on, or this one has been for a while. */
+function untilLeft (engine: PlaybackEngine, trackId: string): Promise<void> {
+  return new Promise(resolve => {
+    const done = () => {
+      stop()
+      clearTimeout(timer)
+      resolve()
+    }
+    const stop = engine.subscribe(() => {
+      if (engine.getState().currentTrack?.id !== trackId)
+        done()
+    })
+    const timer = setTimeout(done, OFFER_LASTS_MS)
+  })
 }
 
 function useEngine (): PlaybackEngine {
@@ -54,8 +73,10 @@ function useEngine (): PlaybackEngine {
         notify({ tone: 'error', message: `Could not play “${track.title}” — ${reason}` }),
       onGiveUp: failures =>
         notify({ tone: 'error', message: `Stopped after ${failures} tracks in a row that would not play` }),
-      onCarryOn: ({ title }, position) =>
+      onCarryOn: ({ id, title }, position) =>
         notify({
+          // Of this track, so not to be offered over any other.
+          until:   untilLeft(engine, id),
           message: `“${title}” goes on at ${formatTime(position)}, where you left it`,
           action:  { label:    'Start over',
             onSelect: () =>

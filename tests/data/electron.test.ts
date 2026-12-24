@@ -47,8 +47,10 @@ describe('IpcDataSource', () => {
     const { ipc } = fakeBridge()
     const source  = new IpcDataSource(ipc)
 
-    expect((await source.openMedia('/music/100% #1? é.mp3')).url)
-      .toBe('media://track/%2Fmusic%2F100%25%20%231%3F%20%C3%A9.mp3')
+    const [ one, again ] = [ await source.openMedia('/music/100% #1? é.mp3'), await source.openMedia('/music/100% #1? é.mp3') ]
+    expect(one.url.split('#')[0]).toBe('media://track/%2Fmusic%2F100%25%20%231%3F%20%C3%A9.mp3')
+    // Or one that was missing once would not be asked for again.
+    expect(again.url).not.toBe(one.url)
     expect(source.artworkUrl('abc')).toBe('media://artwork/abc')
   })
 

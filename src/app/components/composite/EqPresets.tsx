@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSettings, withEqCurve } from '../../contexts'
-import { EQ_PRESETS, isSameCurve } from '../../services/eqPresets'
+import { EQ_PRESETS, isSameCurve, withoutPreset, withPreset } from '../../services/eqPresets'
 import type { EqPreset } from '../../services/eqPresets'
 import { notify } from '../../services/notices'
 import { Icon, IconButton, PromptDialog } from '../atomic'
@@ -15,8 +15,8 @@ const optionsOf = (presets: readonly EqPreset[], prefix = '') =>
 
 /** Which curve this is, others to put in its place, and a way to keep it for later. */
 export function EqPresets () {
-  const { dsp, updateDsp, eqPresets, setEqPresets } = useSettings()
-  const [ isNaming, setIsNaming ]                   = useState(false)
+  const { dsp, updateDsp, eqPresets, updateEqPresets } = useSettings()
+  const [ isNaming, setIsNaming ]                      = useState(false)
 
   const { gains } = dsp.eq
   const matches   = (preset: EqPreset) =>
@@ -36,17 +36,16 @@ export function EqPresets () {
   }
 
   const keep = (name: string) =>
-    setEqPresets([ ...eqPresets.filter(preset =>
-      preset.name !== name), { name, gains }])
+    updateEqPresets(withPreset({ name, gains }))
 
-  const remove = ({ name }: EqPreset) => {
-    setEqPresets(eqPresets.filter(preset =>
-      preset.name !== name))
+  const remove = (preset: EqPreset) => {
+    const { name } = preset
+    updateEqPresets(withoutPreset(name))
     notify({
       message: `Deleted “${name}”`,
       action:  { label:    'Undo',
         onSelect: () =>
-          setEqPresets(eqPresets) },
+          updateEqPresets(withPreset(preset)) },
     })
   }
 

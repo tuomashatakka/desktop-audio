@@ -132,6 +132,9 @@ export class PlaybackEngine {
   /** What the time is of. The current track may be the next one already, for a moment. */
   private underway: Track | null = null
 
+  /** Where in it playing began. */
+  private begunAt = 0
+
   private readonly sleepTimer = new SleepTimer({
     onFade: seconds => {
       if (this.state.isPlaying)
@@ -222,8 +225,8 @@ export class PlaybackEngine {
     this.state.isPlaying ? this.pause() : this.resume()
 
   readonly stop = (): void => {
-    this.endWithTrack()
     this.leaveTrack()
+    this.endWithTrack()
     clearTimeout(this.handoverTimer)
     this.active.release()
     this.standby.release()
@@ -243,6 +246,7 @@ export class PlaybackEngine {
     if (loop && loop.end !== null && (target < loop.start || target > loop.end))
       this.publish({ loop: null })
     this.active.seek(target)
+    this.begunAt = 0
     this.listening.jumpTo(target)
     this.publishTime(target)
     this.jumped.emit()
@@ -307,7 +311,8 @@ export class PlaybackEngine {
 
   readonly previous = (): void => {
     this.failures = 0
-    if (this.time > RESTART_AFTER_S || !this.advance(-1))
+    // What went on from the middle has only just begun, however far in it is.
+    if (this.time > this.begunAt + RESTART_AFTER_S || !this.advance(-1))
       this.seek(0)
   }
 
@@ -393,16 +398,19 @@ export class PlaybackEngine {
 
   /** Put a previous session's queue back, paused where it was. */
   readonly restore = ({ tracks, index, position }: PlaybackSession): void => {
-    if (this.state.currentTrack || tracks.length === 0)
-      return
-
-    this.queue  = createQueue(tracks, index, this.shuffle)
-
-    const track = currentOf(this.queue)
+    const track = tracks[index]
     if (!track)
       return
 
+    // Something has been started since. All there is to keep then is where one was.
+    if (this.state.currentTrack) {
+      this.options.bookmarks?.leave(track, position)
+      return
+    }
+
+    this.queue    = createQueue(tracks, index, this.shuffle)
     this.underway = track
+    this.begunAt  = position
     this.listening.resume(position, track.duration)
     this.publishTime(position)
     this.publish({
@@ -412,11 +420,7 @@ export class PlaybackEngine {
       duration:     track.duration,
     })
 
-    this.active.load(track.id, this.options.openMedia)
-      .then(loaded => {
-        if (loaded)
-          this.active.seek(position)
-      })
+    this.active.load(track.id, this.options.openMedia, position)
       .catch(() =>
         this.active.release())
   }
@@ -642,6 +646,10 @@ export class PlaybackEngine {
   }
 
   private tick (): void {
+    // Letting go of a file has its element report that it is back at the beginning.
+    if (this.active.trackId === null)
+      return
+
     const { audio, position }   = this.active
     const { loop, rate, sleep } = this.state
     this.publishTime(position)
@@ -763,6 +771,7 @@ export class PlaybackEngine {
     const place   = this.options.bookmarks?.placeIn(track) ?? 0
     this.queue    = { ...this.queue, index }
     this.underway = track
+    this.begunAt  = place
     this.listening.resume(place, track.duration)
     this.publishTime(place)
     this.publish({
@@ -809,11 +818,8 @@ export class PlaybackEngine {
     this.active.setLevel(1)
 
     try {
-      if (!await this.active.load(track.id, this.options.openMedia))
-        return
-      this.active.rewindTo(place)
       // Pausing while a file is still opening has to stick.
-      if (this.state.isPlaying)
+      if (await this.active.load(track.id, this.options.openMedia, place) && this.state.isPlaying)
         await this.start()
     }
     catch (error) {
@@ -855,6 +861,8 @@ export class PlaybackEngine {
     // Asked before letting go of the file, which may be what makes it readable.
     void reasonFor(currentTrack, error, url).then(reason =>
       this.options.onFailure?.(currentTrack, reason))
+    // Not lost for not being there just now.
+    this.leaveTrack()
     this.active.release()
     this.publish({ isPlaying: false, isLoading: false })
 

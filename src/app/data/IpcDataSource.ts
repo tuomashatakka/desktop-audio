@@ -22,6 +22,7 @@ const MORE_FILES  = 200
 
 export class IpcDataSource implements DataSource {
   private readonly ipc: ElectronAPI
+  private opened = 0
 
   constructor (ipc: ElectronAPI | undefined = window.electronAPI) {
     if (!ipc)
@@ -55,8 +56,9 @@ export class IpcDataSource implements DataSource {
     return disposable(this.ipc.onLibraryEvent(listener))
   }
 
+  /** Numbered, as Chromium does not ask again for what was not there once. */
   async openMedia (trackId: string): Promise<MediaHandle> {
-    return { url: `media://track/${encodeURIComponent(trackId)}`, dispose: noop }
+    return { url: `media://track/${encodeURIComponent(trackId)}#${this.opened++}`, dispose: noop }
   }
 
   artworkUrl (artId: string): string {
