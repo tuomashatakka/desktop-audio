@@ -12,6 +12,7 @@ import { readdir, realpath, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { isAudioFile, isHidden } from '../shared/audio-files'
 import { coverAmong } from '../shared/cover-files'
+import { answering, NoAnswer } from './answering'
 
 
 export interface Walk {
@@ -19,6 +20,12 @@ export interface Walk {
 
   /** What could not be read. Complete once `files` is exhausted. */
   readonly unreadable: readonly string[]
+
+  /** Of those, the drives that would not say anything at all. */
+  readonly silent: ReadonlySet<string>
+
+  /** The topmost folder on the drive that something is on, or that of the library it is in. */
+  readonly driveOf: (location: string) => string
 
   /** The cover in each folder that could, known by the time its files are. */
   readonly covers: ReadonlyMap<string, string | null>
@@ -47,7 +54,8 @@ export function isWithin (child: string, folder: string): boolean {
 async function kindOf (entry: Dirent, fullPath: string): Promise<Kind> {
   // A link to a drive that is not there leads nowhere, which says nothing about the drive.
   const target = entry.isSymbolicLink()
-    ? await stat(fullPath).catch(() =>
+    ? await answering(fullPath, () =>
+      stat(fullPath)).catch(() =>
       null)
     : entry
 
@@ -58,15 +66,24 @@ async function kindOf (entry: Dirent, fullPath: string): Promise<Kind> {
   return target.isFile() ? 'file' : 'other'
 }
 
-/** Which drive a folder is on, or none if it is not there. */
-const deviceOf = async (folder: string): Promise<number | undefined> =>
-  (await stat(folder).catch(() =>
-    undefined))?.dev
-
 export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots = roots, knownMounts = new Map() }: WalkOptions): Walk {
   const unreadable: string[] = []
   const covers               = new Map<string, string | null>()
   const mounts               = new Map<string, boolean>()
+  const silent               = new Set<string>()
+
+  const driveOf = (location: string): string =>
+    [ ...knownMounts, ...mounts ].flatMap(([ folder, isMount ]) =>
+      isMount && isWithin(location, folder) ? [ folder ] : [])
+      .concat(roots.filter(root =>
+        isWithin(location, root)))
+      .reduce((innermost, folder) =>
+        folder.length > innermost.length ? folder : innermost, '')
+
+  /** Which drive a folder is on, as the system counts them. */
+  const deviceOf = async (folder: string, drive = driveOf(folder)): Promise<number> =>
+    (await answering(drive, () =>
+      stat(folder))).dev
 
   /** Real paths already entered, so a symlink loop ends instead of recursing. */
   const entered = new Set<string>()
@@ -78,26 +95,36 @@ export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots
   const isVacant = (dir: string, { length }: readonly Dirent[], isMount: boolean): boolean =>
     length === 0 && !isMount && (knownMounts.get(dir) ?? libraryRoots.includes(dir))
 
-  async function* walk (dir: string, parentDevice: number | undefined): AsyncGenerator<string> {
-    if (signal.aborted)
-      return
-
-    let entries: Dirent[]
-    let device: number | undefined
+  /** What is in a folder, unless it could not be read or has been looked into already. */
+  const look = async (dir: string): Promise<{ entries: Dirent[]; device: number } | null> => {
+    const drive = driveOf(dir)
     try {
-      const real = await realpath(dir)
+      const real = await answering(drive, () =>
+        realpath(dir))
       if (entered.has(real))
-        return
-      entered.add(real)
-      entries = await readdir(dir, { withFileTypes: true })
-      device  = await deviceOf(dir)
-    }
-    catch {
-      unreadable.push(dir)
-      return
-    }
+        return null
 
-    const isMount = device !== parentDevice
+      entered.add(real)
+
+      const entries = await answering(drive, () =>
+        readdir(dir, { withFileTypes: true }))
+      return { entries, device: await deviceOf(dir) }
+    }
+    catch (error) {
+      if (error instanceof NoAnswer)
+        silent.add(error.folder)
+      unreadable.push(error instanceof NoAnswer ? error.folder : dir)
+      return null
+    }
+  }
+
+  async function* walk (dir: string, parentDevice: number | undefined): AsyncGenerator<string> {
+    const found = signal.aborted ? null : await look(dir)
+    if (!found)
+      return
+
+    const { entries, device } = found
+    const isMount             = device !== parentDevice
     if (isVacant(dir, entries, isMount)) {
       unreadable.push(dir)
       return
@@ -127,7 +154,8 @@ export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots
 
   async function* walkAll (): AsyncGenerator<string> {
     for (const root of roots)
-      yield* walk(root, await deviceOf(path.dirname(root)))
+      yield* walk(root, await deviceOf(path.dirname(root), root).catch(() =>
+        undefined))
 
     // A drive that goes may take the folder it was at along, and then nothing is left there
     // that could not be read.
@@ -137,5 +165,5 @@ export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots
         unreadable.push(folder)
   }
 
-  return { files: walkAll(), unreadable, covers, mounts }
+  return { files: walkAll(), unreadable, silent, driveOf, covers, mounts }
 }

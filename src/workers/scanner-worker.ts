@@ -18,6 +18,7 @@ import { watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { answering, NoAnswer } from './answering'
 import { createArtworkStore, parseDataUrl } from './artwork-store'
 import { forEachConcurrent } from '../shared/concurrency'
 import { messageOf } from '../shared/errors'
@@ -28,6 +29,7 @@ import type { FileTags } from './file-tags'
 import { createFolderArt, readFolderCover } from './folder-art'
 import type { FolderArt } from './folder-art'
 import { isWithin, walkAudioFiles } from './library-walk'
+import type { Walk } from './library-walk'
 import { push, serve } from './rpc'
 import { isAudioFile } from '../shared/audio-files'
 import { isCoverFile } from '../shared/cover-files'
@@ -195,16 +197,25 @@ async function moveLegacyArtwork (signal: AbortSignal): Promise<void> {
   db.exec('VACUUM')
 }
 
-/** A picture that cannot be read is as good as none. */
-const artBeside = async (file: string, folderArt: FolderArt): Promise<string | null> =>
-  await folderArt.of(path.dirname(file)).catch(() =>
-    null)
+/** Whether nothing can be said about a file, for want of looking where it is. */
+const isUnreadable = ({ unreadable }: Walk, file: string): boolean =>
+  unreadable.some(folder =>
+    isWithin(file, folder))
+
+/** A picture that cannot be read is as good as none, but for one that may be there yet. */
+const artBeside = async (file: string, folderArt: FolderArt, { driveOf }: Walk): Promise<string | null> =>
+  await answering(driveOf(file), () =>
+    folderArt.of(path.dirname(file))).catch((error: unknown) => {
+    if (error instanceof NoAnswer)
+      throw error
+    return null
+  })
 
 /**
  * Tracks that were there before, and whose folder has another cover than it had, or a first
  * one, or none any more. Their files have not changed, so nothing else would notice.
  */
-async function updateFolderArt (roots: readonly string[], folderArt: FolderArt, isUnreadable: (file: string) => boolean, signal: AbortSignal): Promise<void> {
+async function updateFolderArt (roots: readonly string[], walk: Walk, folderArt: FolderArt, signal: AbortSignal): Promise<void> {
   const db    = library()
   const scope = rootScopeClause(roots)
 
@@ -226,10 +237,12 @@ async function updateFolderArt (roots: readonly string[], folderArt: FolderArt, 
   }
 
   await forEachConcurrent(rows, PARSE_CONCURRENCY, async ({ path: file, artId: before }) => {
-    if (signal.aborted || isUnreadable(file))
+    if (signal.aborted || isUnreadable(walk, file))
       return
 
-    const artId = await artBeside(file, folderArt)
+    // What cannot be told now stays as it is.
+    const artId = await artBeside(file, folderArt, walk).catch(() =>
+      before)
     if (artId === before)
       return
 
@@ -244,7 +257,7 @@ async function updateFolderArt (roots: readonly string[], folderArt: FolderArt, 
 
 /** Everything found on this pass that the database did not already say. */
 async function parseChanges (
-  files: AsyncIterable<string>,
+  walk: Walk,
   known: ReadonlyMap<string, number>,
   folderArt: FolderArt,
   signal: AbortSignal
@@ -260,14 +273,16 @@ async function parseChanges (
       push({ type: 'patch', tracks: store(parsed.splice(0)), removed: []})
   }
 
-  await forEachConcurrent(files, PARSE_CONCURRENCY, async file => {
+  await forEachConcurrent(walk.files, PARSE_CONCURRENCY, async file => {
     // Two roots can overlap, and then both walks find the same file.
     if (signal.aborted || seen.has(file))
       return
     seen.add(file)
 
     try {
-      const { mtimeMs, size } = await stat(file)
+      const drive             = walk.driveOf(file)
+      const { mtimeMs, size } = await answering(drive, () =>
+        stat(file))
 
       // Rounded, because older builds stored the fraction and SQLite's INTEGER
       // affinity keeps it — an exact comparison would re-parse, and so
@@ -279,13 +294,14 @@ async function parseChanges (
           settleEdit(file, mtimeMs, previous)
       }
       else if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs)) {
-        const read = await readFileTags(file)
+        const read = await answering(drive, () =>
+          readFileTags(file))
         parsed.push({
           ...read,
           path:      file,
           size,
           mtimeMs:   Math.round(mtimeMs),
-          folderArt: read.picture ? null : await artBeside(file, folderArt),
+          folderArt: read.picture ? null : await artBeside(file, folderArt, walk),
           known:     previous,
         })
       }
@@ -328,24 +344,20 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
   const known     = knownFiles(roots)
   const walk      = walkAudioFiles(roots, { signal, libraryRoots, knownMounts: knownMounts() })
   const folderArt = createFolderArt(library(), walk.covers)
-  const seen      = await parseChanges(walk.files, known, folderArt, signal)
+  const seen      = await parseChanges(walk, known, folderArt, signal)
 
   if (signal.aborted)
     return
 
-  const isUnreadable = (file: string) =>
-    walk.unreadable.some(folder =>
-      isWithin(file, folder))
-
   // Only a file whose folder was actually read can be missing from it.
   const removed = [ ...known.keys() ].filter(file =>
-    !seen.has(file) && !isUnreadable(file))
+    !seen.has(file) && !isUnreadable(walk, file))
 
   if (removed.length > 0) {
     forget(removed)
     push({ type: 'patch', tracks: [], removed })
   }
-  await updateFolderArt(roots, folderArt, isUnreadable, signal)
+  await updateFolderArt(roots, walk, folderArt, signal)
   if (signal.aborted)
     return
 
@@ -355,6 +367,8 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
   artwork.pruneFolders()
   artwork.prune()
 
+  for (const folder of walk.silent)
+    push({ type: 'error', message: `${folder} does not answer, and was left out. What is on it stays in the library` })
   log(`scanned ${seen.size} files · ${removed.length} removed · ${walk.unreadable.length} unreadable · ${Date.now() - startedAt}ms`)
   push({ type: 'scan-done', totalCount: seen.size })
 }
@@ -382,17 +396,23 @@ function enqueueScan (roots: readonly string[]): Promise<void> {
   return run
 }
 
+const watchedRootOf = (location: string): string | undefined =>
+  [ ...watchers.keys() ].find(root =>
+    isWithin(location, root))
+
 /** The closest folder to `folder` that still exists, no higher than its root. */
 async function existingFolder (folder: string): Promise<string | null> {
-  const root = [ ...watchers.keys() ].find(candidate =>
-    isWithin(folder, candidate))
+  const root = watchedRootOf(folder)
 
   for (let candidate = folder; root && isWithin(candidate, root); candidate = path.dirname(candidate))
     try {
-      await access(candidate)
+      await answering(root, () =>
+        access(candidate))
       return candidate
     }
-    catch {
+    catch (error) {
+      if (error instanceof NoAnswer)
+        return null
       // Deleted, so the change belongs to whatever contained it.
     }
 
@@ -404,7 +424,8 @@ async function existingFolder (folder: string): Promise<string | null> {
  * be one, and only the disk can tell — or, once it has gone, what was known to be in it.
  */
 async function folderOfSuspect (location: string): Promise<string | null> {
-  const stats = await stat(location).catch(() =>
+  const stats = await answering(watchedRootOf(location) ?? location, () =>
+    stat(location)).catch(() =>
     null)
   const scope = rootScopeClause([ location ])
   const isOne = stats
@@ -466,35 +487,42 @@ function noticeChange (root: string, name: string | null): void {
   }, WATCH_DEBOUNCE_MS)
 }
 
+async function watchFolder (root: string): Promise<void> {
+  // A folder that cannot be watched — missing, on a network share, past the
+  // system's watch limit — is still scanned on launch and on request.
+  const stop = (error: unknown) => {
+    log(`not watching ${root} — ${messageOf(error)}`)
+    watchers.get(root)?.close()
+    watchers.delete(root)
+  }
+
+  try {
+    // To watch one it is gone through on this very thread, which would not come back from a
+    // drive that has nothing to say.
+    await answering(root, () =>
+      stat(root))
+    if (watchers.has(root) || !libraryRoots.includes(root))
+      return
+
+    const watcher = watch(root, { recursive: true }, (_event, name) =>
+      noticeChange(root, name))
+    watchers.set(root, watcher.on('error', stop))
+  }
+  catch (error) {
+    stop(error)
+  }
+}
+
 /** Watch exactly `roots` — dropping watchers for folders no longer configured. */
-function watchFolders (roots: readonly string[]): void {
+async function watchFolders (roots: readonly string[]): Promise<void> {
   for (const [ root, watcher ] of watchers)
     if (!roots.includes(root)) {
       watcher.close()
       watchers.delete(root)
     }
 
-  for (const root of roots) {
-    if (watchers.has(root))
-      continue
-
-    // A folder that cannot be watched — missing, on a network share, past the
-    // system's watch limit — is still scanned on launch and on request.
-    const stop = (error: unknown) => {
-      log(`not watching ${root} — ${messageOf(error)}`)
-      watchers.get(root)?.close()
-      watchers.delete(root)
-    }
-
-    try {
-      const watcher = watch(root, { recursive: true }, (_event, name) =>
-        noticeChange(root, name))
-      watchers.set(root, watcher.on('error', stop))
-    }
-    catch (error) {
-      stop(error)
-    }
-  }
+  await Promise.all(roots.filter(root =>
+    !watchers.has(root)).map(watchFolder))
 }
 
 /** The audio files behind a path: itself, or all of a folder in order. Nothing, if there is nothing there. */
@@ -548,7 +576,7 @@ serve({
     libraryRoots = roots
 
     const scan   = enqueueScan(roots)
-    watchFolders(roots)
+    void watchFolders(roots)
     await scan
   },
 

@@ -91,6 +91,8 @@ A drive on the network that stops answering keeps whoever reads from it for good
 many more threads for files than Node has by itself (`main/file-threads`), or it would keep
 everybody else as well, and quitting leaves without what does not end. The page can hang too:
 its window closes without it after a moment, and it can be started over (`main/frozen-page`).
+A scan asks everything by way of `answering`, which gives up on a drive after half a minute and
+does not ask it again before it has said something: it is left out, and the rest is scanned.
 
 One edit is one request, however many tracks it is of: `updateTracks` and `setArtwork`
 take ids. A message per track froze the page for a large selection, and sent a cover
