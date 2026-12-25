@@ -138,11 +138,30 @@ describe('filterGainsFor', () => {
         expect(Math.abs(response[i]! - 12), `${Math.round(hz)} Hz`).toBeLessThan(0.7)
   })
 
-  it('has nothing to do for a flat line, and leaves a rate alone that has no room for the top', () => {
+  it('has nothing to do for a flat line', () => {
     const flat = gainsWith({})
     expect(filterGainsFor(flat)).toBe(flat)
+  })
 
-    const drawn = gainsWith({ 3: 6 })
-    expect(filterGainsFor(drawn, 16_000)).toBe(drawn)
+  // A headset in the middle of a call.
+  it('is as true for a device that has no room for the top bands, and leaves those out', () => {
+    for (const rate of [ 8000, 16_000, 22_050, 32_000 ]) {
+      const filters = filterGainsFor(SHAPES['everything up']!, rate)
+      const heard   = AXIS.filter(hz =>
+        hz < rate / 2)
+      const response = eqResponseDb(filters, heard, rate)
+      expect(Math.max(...response), `${rate}`).toBeLessThan(12.7)
+      expect(response[heard.findIndex(hz =>
+        hz > 200)], `${rate}`).toBeCloseTo(12, 0)
+      expect(filters.at(-1)).toBe(0)
+    }
+  })
+
+  // The handles are there, and so is the pointer that drags them.
+  it('has the outermost bands reach their height at the ends of the graph', () => {
+    const [ low ] = eqResponseDb(filterGainsFor(gainsWith({ 0: 10 })), [ 20 ])
+    const [ top ] = eqResponseDb(filterGainsFor(gainsWith({ 15: 10 })), [ 20_000 ])
+    expect(low).toBeCloseTo(10, 1)
+    expect(top).toBeCloseTo(10, 1)
   })
 })

@@ -16,20 +16,13 @@
  * would give the same answer but only once a graph exists, which would make the
  * panel undrawable before playback and untestable in jsdom.
  */
-import { BAND_Q, EQ_BANDS, centreOf } from './eqBands'
+import { BAND_Q, EQ_BANDS, centreOf, settledAt } from './eqBands'
 
 
 const FLAT: Coefficients = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 }
 
 /** What Chromium opens an output at, where nobody says otherwise. */
 const USUAL_RATE = 48_000
-
-/** Below this the top bands are all squeezed under one ceiling, and cannot be told apart. */
-const LEAST_RATE = 40_000
-
-/** Where the curve is to be as high as it was drawn. */
-const DRAWN_AT = EQ_BANDS.map(({ hz, settled = hz }) =>
-  settled)
 
 /**
  * What a filter does elsewhere is all but in proportion to its gain, in decibels. How much
@@ -156,24 +149,33 @@ export function eqResponseDb (
  * @param drawn One height per {@link EQ_BANDS} band, in dB.
  */
 export function filterGainsFor (drawn: readonly number[], sampleRate = USUAL_RATE): readonly number[] {
-  if (sampleRate < LEAST_RATE || drawn.every(height =>
+  if (drawn.every(height =>
     height === 0))
     return drawn
 
-  let gains = drawn
+  // What is past the end of what the device can play is not a filter there is.
+  const bands = EQ_BANDS.flatMap((band, i) =>
+    centreOf(band, sampleRate) < (band.corner ?? band.hz) ? [] : [ i ])
+  const wanted = bands.map(band =>
+    drawn[band] ?? 0)
+  const angles = bands.map(band =>
+    Math.min(Math.PI, 2 * Math.PI * settledAt(EQ_BANDS[band]!) / sampleRate))
+
+  let gains: readonly number[] = wanted
   for (let round = 0; round < ROUNDS; round++) {
-    const reach = gains.map((gain, band) => {
+    const reach = gains.map((gain, i) => {
       const probe = Math.abs(gain) < PROBE_DB ? PROBE_DB : gain
-      const alone = coefficientsFor(band, probe, sampleRate)
-      return DRAWN_AT.map(hz =>
-        magnitudeDb(alone, 2 * Math.PI * hz / sampleRate) / probe)
+      const alone = coefficientsFor(bands[i]!, probe, sampleRate)
+      return angles.map(angle =>
+        magnitudeDb(alone, angle) / probe)
     })
 
-    gains = solve(DRAWN_AT.map((_, at) =>
+    gains = solve(wanted.map((height, at) =>
       [ ...reach.map(band =>
-        band[at] ?? 0), drawn[at] ?? 0 ]))
+        band[at] ?? 0), height ]))
   }
-  return gains
+  return drawn.map((_, band) =>
+    gains[bands.indexOf(band)] ?? 0)
 }
 
 /** Gaussian elimination, on rows that have the right-hand side as their last column. */

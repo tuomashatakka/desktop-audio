@@ -32,6 +32,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { DSP_RANGES, EQ_BANDS } from '../../contexts'
 import { useFrameLoop } from '../../hooks/useFrameLoop'
+import { settledAt } from '../../services/eqBands'
 import { HALF, MAX_HZ, MIN_HZ, SCALE, VIEW_H, VIEW_W, clamp, gainY, xOf } from '../../services/eqGraph'
 import { axisFrequency, eqResponseDb, filterGainsFor } from '../../services/eqResponse'
 import { SpectrumLine } from '../../services/spectrumLine'
@@ -48,9 +49,8 @@ const SAMPLE_HZ = Array.from({ length: SAMPLES }, (_, i) =>
 
 const SAMPLE_X = SAMPLE_HZ.map(xOf)
 
-/** Band centres on the same axis, so a pointer lands where it looks like it does. */
-const BAND_HZ = EQ_BANDS.map(band =>
-  band.hz)
+/** Where the bands are on the same axis, so that a pointer lands where it looks like it does. */
+const BAND_HZ = EQ_BANDS.map(settledAt)
 
 const BAND_X = BAND_HZ.map(xOf)
 

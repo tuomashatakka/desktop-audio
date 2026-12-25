@@ -113,8 +113,10 @@ function ChordStrip ({ chords, animate }: ChordStripProps) {
 
   return <figure className='chord-strip'>
     <figcaption className='readout-label'>Chord</figcaption>
+    {/* Said when it changes. The list itself only ever moves up by one. */}
+    <p className='sr-only' role='status'>{strip[0]?.label}</p>
 
-    <ol aria-live='polite'>
+    <ol>
       {strip.map(({ start, label }, i) =>
         <li key={ start } className='chord' aria-current={ i === 0 || undefined }>{label}</li>
       )}

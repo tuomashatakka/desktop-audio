@@ -626,13 +626,15 @@ body::after {
    */
   .player-overlay &[data-mode='analysis'] {
     .player-content {
+      --foot-gap: clamp(0px, 14cqb - 4rem, var(--sp-12));
+
       display:               grid;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows:    auto auto 1fr auto auto;
-      grid-template-areas:   'info' 'readout' '.' 'controls' 'progress';
-      gap:                   var(--sp-6);
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      grid-template-rows:    auto auto minmax(0, 1fr) auto auto;
+      grid-template-areas:   'info info info' 'readout readout readout' '. . .' 'practice controls volume' 'progress progress progress';
+      gap:                   clamp(var(--sp-2), 7cqb - 1.75rem, var(--sp-6)) var(--sp-4);
       justify-items:         start;
-      padding:               clamp(var(--sp-8), 23cqb, 16rem) clamp(var(--sp-6), 18cqi, 20rem) var(--sp-6);
+      padding:               clamp(var(--sp-6), 46cqb - 12rem, 16rem) clamp(var(--sp-6), 18cqi, 20rem) var(--sp-6);
     }
 
     .player-art {
@@ -666,8 +668,7 @@ body::after {
 
     .playback-controls {
       grid-area:        controls;
-      justify-self:     center;
-      margin-block-end: clamp(var(--sp-2), 6cqb, var(--sp-12));
+      margin-block-end: var(--foot-gap);
     }
 
     .progress-section {
@@ -678,12 +679,16 @@ body::after {
     :is(.player-practice, .player-volume) {
       position:         relative;
       inset:            auto;
-      grid-area:        controls;
       align-self:       center;
-      margin-block-end: clamp(var(--sp-2), 6cqb, var(--sp-12));
+      margin-block-end: var(--foot-gap);
+    }
+
+    .player-practice {
+      grid-area: practice;
     }
 
     .player-volume {
+      grid-area:    volume;
       justify-self: end;
     }
   }
@@ -1374,6 +1379,39 @@ body::after {
     .player-volume {
       display: none;
     }
+  }
+}
+
+
+/*
+ * What the analysis view gives up as it gets smaller, the names, the transport and the seek
+ * bar never being among it. In rem, for what has to fit is type, and that comes in sizes;
+ * and in pixels where it is sliders as well, which do not.
+ */
+@container player (max-width: 62rem) or (max-width: 992px) {
+  .player-overlay .player-view[data-mode='analysis'] .player-content {
+    padding-inline: var(--sp-6);
+  }
+}
+
+
+@container player (max-width: 46rem) or (max-width: 736px) {
+  .player-overlay .player-view[data-mode='analysis'] :is(.player-practice, .player-volume) {
+    display: none;
+  }
+}
+
+
+@container player (max-height: 29rem) {
+  .player-overlay .player-view[data-mode='analysis'] .track-meta {
+    display: none;
+  }
+}
+
+
+@container player (max-height: 23rem) {
+  .player-overlay .player-view[data-mode='analysis'] .analysis-readout {
+    display: none;
   }
 }
 

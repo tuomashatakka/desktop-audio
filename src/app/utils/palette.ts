@@ -60,20 +60,20 @@ const LIGHTS: readonly Stop[] = [
 ]
 
 /**
- * And on a light page, where it is ink. There is no dark yellow that is not olive: what is
+ * And on a light page, where it is ink, and light type can be read on it as well. There is no dark yellow that is not olive: what is
  * on the one side of it turns to gold, and on the other to green, with nothing in between.
  */
 const INKS: readonly Stop[] = [
   { at: 0, l: 0.55, c: 0.19 },
   { at: 22, l: 0.56, c: 0.2 },
-  { at: 45, h: 42, l: 0.6, c: 0.165 },
-  { at: 70, h: 55, l: 0.62, c: 0.145 },
-  { at: 102, h: 66, l: 0.63, c: 0.13 },
-  { at: 102, h: 138, l: 0.56, c: 0.13 },
-  { at: 145, h: 148, l: 0.56, c: 0.135 },
-  { at: 172, l: 0.56, c: 0.1 },
-  { at: 198, l: 0.55, c: 0.095 },
-  { at: 232, l: 0.54, c: 0.12 },
+  { at: 45, h: 40, l: 0.555, c: 0.16 },
+  { at: 70, h: 48, l: 0.55, c: 0.14 },
+  { at: 102, h: 56, l: 0.545, c: 0.125 },
+  { at: 102, h: 140, l: 0.52, c: 0.13 },
+  { at: 145, h: 150, l: 0.52, c: 0.125 },
+  { at: 172, l: 0.52, c: 0.095 },
+  { at: 198, l: 0.525, c: 0.095 },
+  { at: 232, l: 0.53, c: 0.12 },
   { at: 262, l: 0.52, c: 0.16 },
   { at: 290, l: 0.52, c: 0.17 },
   { at: 322, l: 0.54, c: 0.18 },

@@ -179,4 +179,11 @@ describe('AnalysisReadout', () => {
     renderReadout({ state: { analysis: null, status: 'error', error: 'the audio is empty' }})
     expect(screen.getByRole('status')).toHaveTextContent(/the audio is empty/)
   })
+
+  it('says which chord is sounding, and not which are coming', () => {
+    const { seek } = renderReadout({ at: 1 })
+    expect(screen.getByRole('status')).toHaveTextContent(/^Am$/)
+    seek(6)
+    expect(screen.getByRole('status')).toHaveTextContent(/^F$/)
+  })
 })

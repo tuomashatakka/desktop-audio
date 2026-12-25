@@ -54,7 +54,10 @@ describe('the accent', () => {
     for (const { h, palette } of everyCover()) {
       const { onDark, onLight } = palette?.accent ?? { onDark: '', onLight: '' }
       expect(contrastRatio(parseColor(onDark)!, DARK_PAGE), `${h} on dark`).toBeGreaterThan(4.5)
-      expect(contrastRatio(parseColor(onLight)!, LIGHT_PAGE), `${h} on light`).toBeGreaterThan(3)
+      expect(contrastRatio(parseColor(onLight)!, LIGHT_PAGE), `${h} on light`).toBeGreaterThan(4)
+
+      // What is written on it: see `--accent-contrast`.
+      expect(contrastRatio(parseColor(onLight)!, [ 244, 244, 248 ]), `on ${h}`).toBeGreaterThan(4.5)
 
       // As much colour as reads as one, and no more than is comfortable.
       expect(read(onDark).c, `${h}`).toBeGreaterThan(0.06)

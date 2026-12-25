@@ -7,17 +7,14 @@
  * every other step, so they are the numbers printed on real hardware rather
  * than ones we invented — 2/3 of an octave apart.
  *
- * **The two shelves are cornered at the band edge, not at a centre.** A shelf's
- * `frequency` is the middle of its transition, so a lowshelf cornered at 20 Hz
- * only reaches full gain somewhere below 15 Hz and its fader does nothing you
- * can hear. Cornering it at √(20 × 31.5) ≈ 25 Hz puts the whole shelf under the
- * first peaking band, which is the range it is meant to own. Likewise
- * √(12500 × 20000) ≈ 15.8 kHz at the top, but that one is cornered a little lower
- * still: so close to the end of what a sample rate can hold there is not much slope
- * left for it to be drawn on.
+ * **A shelf is halfway up at its corner**, so it is cornered inside of where it is to
+ * have its full height: at the very ends of what one can hear, which is where the
+ * graph ends too and has the handles for them. What it is named after is the edge of
+ * the first band that is not a shelf, √(20 × 31.5) ≈ 25 Hz and √(12500 × 20000) ≈
+ * 15.8 kHz.
  */
 export const EQ_BANDS: readonly EqBand[] = [
-  { label: '25', hz: 25, type: 'lowshelf', settled: 14 },
+  { label: '25', hz: 25, type: 'lowshelf', corner: 30, settled: 20 },
   { label: '31', hz: 31.5, type: 'peaking' },
   { label: '50', hz: 50, type: 'peaking' },
   { label: '80', hz: 80, type: 'peaking' },
@@ -62,13 +59,16 @@ export interface EqBand {
   readonly hz:    number
   readonly type:  BiquadFilterType
 
-  /** Where the filter is, if not at `hz`, which is where it is on the graph. */
+  /** Where the filter is, if not at `hz`. */
   readonly corner?: number
 
-  /** Where it is as high as it was set. Halfway up is what a shelf is at its corner. */
+  /** Where it is as high as it was set, and on the graph, if not at `hz`. */
   readonly settled?: number
 }
 
 /** Where a band's filter really is, at a given rate. */
 export const centreOf = ({ hz, corner = hz }: EqBand, sampleRate: number): number =>
   Math.min(corner, sampleRate * NYQUIST_MARGIN)
+
+export const settledAt = ({ hz, settled = hz }: EqBand): number =>
+  settled

@@ -677,3 +677,21 @@ test('stays responsive while thousands of files are scanned', async ({ running: 
   expect(inPage).toBeLessThan(MAX_STALL_MS)
   expect(inMain).toBeLessThan(MAX_STALL_MS)
 })
+
+test('has everything of the analysis view in reach, at any size of the window', async ({ running: { app, page }}) => {
+  await play(page, 'First')
+  await page.keyboard.press('ControlOrMeta+p')
+
+  const player = page.locator('.player-overlay')
+  await player.getByRole('button', { name: 'Show audio analysis' }).click()
+
+  for (const [ width, height ] of [[ 1200, 800 ], [ 900, 700 ], [ 800, 600 ], [ 700, 480 ], [ 420, 520 ], [ 640, 340 ]] as const) {
+    await resizeTo(app, width, height)
+    await expect(player.locator('.track-title')).toBeInViewport({ ratio: 1 })
+    await expect(player.locator('.waveform-progress')).toBeInViewport({ ratio: 1 })
+
+    // A trial click fails where something else would be hit.
+    for (const name of [ /^Shuffle/, 'Previous', 'Pause', 'Next', /^Repeat/ ])
+      await player.getByRole('button', { name }).click({ trial: true })
+  }
+})

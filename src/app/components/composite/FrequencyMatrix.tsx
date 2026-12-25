@@ -180,8 +180,9 @@ function Matrix ({ analyzer, open, live = true, isPlaying = false, showNotes = f
     aria-hidden={ open ? undefined : true }>
     <canvas ref={ canvasRef } />
 
-    {/* A term and its value: the note, and the frequency it was read from. */}
-    <dl className='matrix-peaks' aria-live='polite' aria-atomic='true'>
+    {/* A term and its value: the note, and the frequency it was read from. There to be
+        read, but never read out: they change several times a second. */}
+    <dl className='matrix-peaks'>
       {open && showNotes && peaks.map(({ note, hz, x, y, lane, fade }) =>
         <div
           key={ note }
