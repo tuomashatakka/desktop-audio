@@ -7,7 +7,7 @@
  * more without a strong GPU. Out of focus is out of focus at any size, though:
  * this blurs a thumbnail, once, and lets the browser stretch it.
  */
-import { paletteOf } from '../utils/palette'
+import { calm, paletteOf } from '../utils/palette'
 import type { ArtPalette } from '../utils/palette'
 
 
@@ -48,6 +48,16 @@ function sample (canvas: OffscreenCanvas): Uint8ClampedArray | undefined {
   return canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data
 }
 
+function calmed (canvas: OffscreenCanvas): OffscreenCanvas {
+  const context = canvas.getContext('2d')
+  const picture = context?.getImageData(0, 0, canvas.width, canvas.height)
+  if (picture) {
+    calm(picture.data)
+    context?.putImageData(picture, 0, 0)
+  }
+  return canvas
+}
+
 /** Decoded and scaled down off the page's thread; what is left here is tiny. */
 export async function readCover (url: string): Promise<CoverScene> {
   const file  = await (await fetch(url)).blob()
@@ -55,7 +65,7 @@ export async function readCover (url: string): Promise<CoverScene> {
 
   try {
     const pixels   = sample(draw(image, SAMPLE_SIZE))
-    const backdrop = draw(image, BACKDROP_SIZE, OVERSCAN, `blur(${BLUR_PX}px) saturate(${SATURATION})`)
+    const backdrop = calmed(draw(image, BACKDROP_SIZE, OVERSCAN, `blur(${BLUR_PX}px) saturate(${SATURATION})`))
 
     return {
       palette:  pixels ? paletteOf(pixels) : null,

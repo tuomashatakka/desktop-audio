@@ -485,7 +485,7 @@ body[data-art-tick='b'] .app-root::before {
  * layer, above the mesh. Mixed in there, as a blend would be with what is behind it.
  */
 body::before,
-.overlay-dialog:not([data-variant='full']),
+.overlay-dialog::before,
 .popover-panel {
   --mesh-a1: calc(var(--ambient-a1) * var(--mesh-strength, 1));
   --mesh-a2: calc(var(--ambient-a2) * var(--mesh-strength, 1));
@@ -503,8 +503,31 @@ body::before,
 }
 
 
-.overlay-dialog {
+/*
+ * On a layer of its own, painted at an eighth of the size and stretched, as the window's is
+ * and for the same reason: gradients that big took the painter longer than the dialog has to
+ * open in, with the page waiting, and again for whatever moved on top of them.
+ */
+.overlay-dialog::before {
   --mesh-strength: var(--ambient-strength);
+
+  content:          '';
+  display:          var(--ambient-display);
+  position:         absolute;
+  inset:            0 auto auto 0;
+  z-index:          -1;
+  inline-size:      12.5%;
+  block-size:       12.5%;
+  scale:            8;
+  transform-origin: 0 0;
+  will-change:      transform;
+  pointer-events:   none;
+}
+
+
+/* It has colours of its own, edge to edge. */
+.overlay-dialog[data-variant='full']::before {
+  display: none;
 }
 
 
@@ -516,6 +539,7 @@ body::before,
 
 body::before {
   content:  '';
+  display:  var(--ambient-display);
   position: fixed;
 
   /*
@@ -578,6 +602,7 @@ body[data-playing]::before {
 
 body::after {
   content:           '';
+  display:           var(--ambient-display);
   position:          fixed;
   inset:             0;
   z-index:           var(--z-ambient);

@@ -443,6 +443,7 @@
     /* The window's own, as it is where nothing lies on top of it. */
     --surface-fill: var(--bg);
 
+    isolation:       isolate;
     max-inline-size: none;
     max-block-size:  none;
     margin:          auto;
@@ -523,7 +524,7 @@
     &::backdrop {
       background:      var(--overlay);
       opacity:         0;
-      backdrop-filter: blur(var(--overlay-blur));
+      backdrop-filter: var(--overlay-blur);
       transition:
         opacity var(--duration) var(--ease),
         overlay var(--duration) allow-discrete,
@@ -753,7 +754,7 @@
       }
 
       &[aria-pressed='true'] {
-        color:      var(--accent);
+        color:      var(--accent-text);
         background: var(--accent-muted);
       }
     }
@@ -1205,7 +1206,7 @@
       }
 
       &.active {
-        color:      var(--accent);
+        color:      var(--accent-text);
         background: var(--accent-muted);
       }
     }
@@ -1268,7 +1269,7 @@
     }
 
     &.active {
-      color:      var(--accent);
+      color:      var(--accent-text);
       background: var(--accent-muted);
     }
 
@@ -1340,7 +1341,7 @@
       background: var(--accent-muted);
 
       .folder-name {
-        color: var(--accent);
+        color: var(--accent-text);
       }
     }
 
@@ -2154,8 +2155,11 @@
     }
 
     &[data-off] {
-      opacity: 0.4;
-      cursor:  default;
+      cursor: default;
+
+      :is(.eq-line, .eq-spectrum, .eq-bands) {
+        opacity: 0.4;
+      }
     }
   }
 

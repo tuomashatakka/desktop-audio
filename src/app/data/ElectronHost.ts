@@ -20,6 +20,9 @@ export class ElectronHost implements HostBridge {
   readonly onFilesOpened = (listener: (paths: readonly string[]) => void): () => void =>
     this.ipc.onFilesOpened(listener)
 
+  readonly hasGpu = async (): Promise<boolean> =>
+    await this.ipc.hasGpu()
+
   constructor (ipc: ElectronAPI | undefined = window.electronAPI) {
     if (!ipc)
       throw new Error('ElectronHost needs the Electron preload bridge')

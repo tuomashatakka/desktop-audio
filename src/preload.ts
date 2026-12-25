@@ -87,6 +87,8 @@ const api: ElectronAPI = {
 
   getVersion: () =>
     ipcRenderer.invoke('app:version'),
+  hasGpu: () =>
+    ipcRenderer.invoke('app:has-gpu'),
 }
 
 contextBridge.exposeInMainWorld('electronAPI', api)

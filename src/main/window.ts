@@ -38,6 +38,11 @@ const SHOW_FALLBACK_MS = 4000
 /** Dying again this soon after being reloaded is not bad luck. */
 const CRASH_LOOP_MS = 10_000
 
+/** Said a moment after the start, and before that nothing is known about the graphics card. */
+const graphicsKnown = new Promise<void>(resolve =>
+  app.once('gpu-info-update', () =>
+    resolve()))
+
 /** Chromium's "load was cancelled by us", not a failure worth retrying. */
 const ERR_ABORTED = -3
 
@@ -209,6 +214,11 @@ export function handleWindowControls (): void {
 
   ipcMain.on('window:close', event =>
     windowOf(event)?.close())
+
+  ipcMain.handle('app:has-gpu', async () => {
+    await graphicsKnown
+    return app.getGPUFeatureStatus().gpu_compositing.startsWith('enabled')
+  })
 
   ipcMain.handle('window:is-maximized', event =>
     windowOf(event)?.isMaximized() ?? false)

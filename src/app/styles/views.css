@@ -861,7 +861,7 @@
   &:has([id='settings-analysis']:target) a[href='#settings-analysis'],
   &:has([id='settings-hotkeys']:target) a[href='#settings-hotkeys'],
   &:has([id='settings-about']:target) a[href='#settings-about'] {
-    color:      var(--accent);
+    color:      var(--accent-text);
     background: var(--accent-muted);
   }
 }

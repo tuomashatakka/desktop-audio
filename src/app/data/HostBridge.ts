@@ -32,6 +32,9 @@ export interface HostBridge {
   /** Hears of files opened with the app from outside of it; returns how to stop. */
   readonly onFilesOpened?: (listener: (paths: readonly string[]) => void) => () => void
 
+  /** Whether a graphics card draws the window, or the processor has to; absent where nobody can tell. */
+  readonly hasGpu?: () => Promise<boolean>
+
   getMusicDir (): Promise<string | null>
   getVersion (): Promise<string>
 }

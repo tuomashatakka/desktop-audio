@@ -201,6 +201,14 @@ All CSS custom properties and all theme-dependent selectors (`:root`,
 this, and that no `var()` names a property nothing defines. When adding a new token, add it to `tokens.css` — never to a component
 or layout file.
 
+### Invariant: What Is Blended Over the Whole Window Can Be Left Out
+
+Without a graphics card, blending or blurring at the size of the window is most of what a frame
+costs: nine tenths of it, on the audio page. `usePlainEffects` asks the main process, and
+`[data-effects='plain']` in `tokens.css` turns it off. A new effect of that kind goes by one of
+those tokens (`--ambient-display`, `--overlay-blur`). And big gradients are painted small, on a
+layer of their own, and stretched, or the page waits for the painter: see `body::before`.
+
 ### Invariant: One Writer for `--accent`
 
 `useAppearance` is the sole writer of `--accent` on `document.documentElement`.
@@ -213,7 +221,8 @@ ordering.
 `utils/palette` reads off a cover which hue it is about and how colourful it is, and nothing
 else. How light and how strong that hue is shown is decided there, by hand, in OKLCH: `LIGHTS`
 for an accent on a dark page, `INKS` on a light one, `WASH` for the tint behind it all. A
-cover without colour gives no accent, and the page keeps its own. If a cover looks bad, it is
+cover without colour gives no accent, and the page keeps its own. The blurred cover behind it
+all is the one thing that is a picture still, and `calm` takes the neon out of that. If a cover looks bad, it is
 one of those tables that is to change; the tests hold them to it for every hue there is.
 
 The `--art-*` palette goes on `body` and **does not inherit**. An inherited

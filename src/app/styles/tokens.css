@@ -96,6 +96,9 @@
     --accent-alt:      var(--mono-violet);
     --accent-contrast: var(--mono-fg-inverse);
     --accent-muted:    color-mix(in srgb, var(--accent) 14%, transparent);
+
+    /* An accent to be read, where what is behind it is tinted with it as well. */
+    --accent-text:     color-mix(in oklab, var(--accent) 76%, var(--text));
     --success:         var(--mono-success);
     --warning:         var(--mono-warning);
     --danger:          var(--mono-crimson);
@@ -111,7 +114,7 @@
      * rather than painting it out.
      */
     --overlay:      rgb(0 0 0 / 38%);
-    --overlay-blur: 8px;
+    --overlay-blur: blur(8px);
     --shell-wash:   rgb(255 255 255 / 6%);
 
     /* The contrast floor over cover art in the player. See `.album-art-bg`. */
@@ -222,6 +225,7 @@
     --wf-played:   var(--accent);
 
     /* ─── ambient album-art wash ───────────────────────────────────────── */
+    --ambient-display:   block;
     --ambient-blend:     screen;
     --ambient-strength:  0.75;
     --ambient-a1:        38%;
@@ -299,7 +303,7 @@
     --ambient-a2:        28%;
     --ambient-a3:        24%;
     --art-cover-opacity: 0.18;
-    --art-backdrop:      1;
+    --art-backdrop:      0.8;
     --grain-opacity:     0.035;
     --grain-blend:       multiply;
     --vignette:          radial-gradient(ellipse 78% 72% at 50% 46%, transparent 45%, rgb(0 0 0 / 12%) 100%);
@@ -326,6 +330,18 @@
   }
 
   /*
+   * No graphics card, so the processor has to put every frame together: nothing is blended
+   * or blurred over the whole window then. The cover behind it all makes up for the tint,
+   * being painted but once. See `usePlainEffects`.
+   */
+  [data-effects='plain'] {
+    --ambient-display:   none;
+    --overlay:           rgb(0 0 0 / 60%);
+    --overlay-blur:      none;
+    --art-cover-opacity: 0.3;
+  }
+
+  /*
    * Flatten motion at the token level as well as with the blanket rule in
    * components.css. Rules that read a duration token directly — the player's
     * `--player-h` growth, the sidebar's flex basis — need the token itself to
@@ -345,6 +361,7 @@
   /* Who reads the art palette, none of which inherits; see `@property` above. */
   body::before,
   .overlay-dialog,
+  .overlay-dialog::before,
   .popover-panel {
     --art-vibrant: inherit;
     --art-muted:   inherit;

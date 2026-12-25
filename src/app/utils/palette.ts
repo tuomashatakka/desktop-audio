@@ -104,6 +104,9 @@ const MUD = 100
 /** What a second hue has to have going for it to be the accent on a wash of the first. */
 const SPOT = { share: 0.02, chroma: 0.11, apart: 80 } as const
 
+/** As colourful as a backdrop may be before it is held back, and how much of the rest it keeps. */
+const CALM = { chroma: 0.3, beyond: 0.3 } as const
+
 /** How a hue is best shown, and as which one if not itself. */
 interface Stop {
   readonly at: number
@@ -264,6 +267,25 @@ export function paletteOf (pixels: Uint8ClampedArray): ArtPalette | null {
     dark:    wash(WASH_STEPS.dark),
     light:   wash(WASH_STEPS.light),
     lum,
+  }
+}
+
+/**
+ * Takes the glare out of a picture that is to lie behind things, in place: what is quiet
+ * stays as it is, and what is neon becomes a tint of the same hue, as light as it was.
+ */
+export function calm (pixels: Uint8ClampedArray): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [ r = 0, g = 0, b = 0 ] = [ pixels[i], pixels[i + 1], pixels[i + 2] ]
+
+    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255
+    if (chroma <= CALM.chroma)
+      continue
+
+    const kept = (CALM.chroma + (chroma - CALM.chroma) * CALM.beyond) / chroma
+    const grey = r * 0.299 + g * 0.587 + b * 0.114
+    for (const [ k, channel ] of [ r, g, b ].entries())
+      pixels[i + k] = grey + (channel - grey) * kept
   }
 }
 

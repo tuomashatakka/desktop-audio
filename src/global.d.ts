@@ -55,6 +55,7 @@ interface ElectronAPI {
   readonly setWindowSize:  (width: number, height: number) => void
   readonly setOnTop:       (onTop: boolean) => void
   readonly getVersion:     () => Promise<string>
+  readonly hasGpu:         () => Promise<boolean>
 }
 
 declare global {

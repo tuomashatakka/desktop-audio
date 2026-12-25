@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { contrastRatio, parseColor } from '../../src/app/utils/color'
 import type { Rgb } from '../../src/app/utils/color'
 import { hueBetween, toOklch, toRgb } from '../../src/app/utils/oklch'
-import { flatPalette, paletteOf } from '../../src/app/utils/palette'
+import { calm, flatPalette, paletteOf } from '../../src/app/utils/palette'
 import type { ArtPalette } from '../../src/app/utils/palette'
 
 
@@ -124,5 +124,27 @@ describe('paletteOf', () => {
   it.each([[ 0, 0 ], [ 255, 1 ]])('says how bright a cover of %d is', (value, lum) => {
     expect(paletteOf(cover(() =>
       [ value, value, value ]))?.lum).toBeCloseTo(lum, 1)
+  })
+})
+
+describe('calm', () => {
+  const calmed = (rgb: Rgb) => {
+    const pixels = Uint8ClampedArray.from([ ...rgb, 255 ])
+    calm(pixels)
+    return [ pixels[0]!, pixels[1]!, pixels[2]! ] as const
+  }
+
+  it('leaves alone what is quiet', () => {
+    expect(calmed([ 90, 70, 60 ])).toEqual([ 90, 70, 60 ])
+    expect(calmed([ 255, 255, 255 ])).toEqual([ 255, 255, 255 ])
+  })
+
+  it('makes a tint of what is neon, of the same hue', () => {
+    for (const neon of [[ 0, 255, 120 ], [ 255, 0, 200 ], [ 190, 255, 0 ]] as const) {
+      const tint = calmed(neon)
+      expect(Math.max(...tint) - Math.min(...tint)).toBeLessThan(0.52 * 255)
+      expect(tint.indexOf(Math.max(...tint))).toBe(neon.indexOf(255))
+      expect(Math.abs(hueBetween(toOklch(neon).h, toOklch(tint).h))).toBeLessThan(15)
+    }
   })
 })
