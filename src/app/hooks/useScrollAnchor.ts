@@ -10,6 +10,7 @@
  */
 import { useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
+import { byVisit } from '../services/trail'
 import type { ScrollWindow } from './useScrollWindow'
 
 
@@ -17,7 +18,7 @@ import type { ScrollWindow } from './useScrollWindow'
 const NOWHERE: Place = { keys: [], within: 0 }
 
 /** Where the lists that are gone were left, by visit. */
-const left = new Map<number, Bookmark>()
+const left = byVisit<Bookmark>()
 
 /** A list, as far as finding one's place in it goes. Offsets are its own. */
 export interface Anchored {
@@ -27,6 +28,9 @@ export interface Anchored {
 
   /** Names what is listed and in which order; a new name starts at the top. */
   readonly contents: string
+
+  /** Whether what is listed is known yet, and how tall that is. */
+  readonly isReady: boolean
 
   /** Changes whenever anything in the list moves. */
   readonly layout: unknown
@@ -56,7 +60,7 @@ interface Bookmark extends Place {
 
 /** Whether this is a list that is come back to. */
 export const wasLeft = (visit: number | undefined): boolean =>
-  visit !== undefined && left.has(visit)
+  left.get(visit) !== undefined
 
 /** What is at an offset, to be found again whatever becomes of the list. */
 function placeAt (list: Anchored, offset: number): Place {
@@ -123,10 +127,10 @@ export function useScrollAnchor (
       shift()
   })
 
-  // What was above the list is there from the start, and the list once it is arranged.
+  // Only once the list is arranged is the page as tall as it was, whatever of it was showing.
   useLayoutEffect(() => {
     const back = returning.current
-    if (!scroller.current || !back || back.keys.length > 0 && now.at(0).length === 0)
+    if (!scroller.current || !back || !now.isReady)
       return
 
     returning.current          = undefined

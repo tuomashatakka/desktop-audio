@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { useUI, useLibrary, useAudio, useSettings, isGridDensity } from '../contexts'
-import type { GroupScope, Playlist, Track } from '../contexts'
+import type { GroupScope, Playlist, Scope, Track } from '../contexts'
 import { useSearched } from '../hooks/useSearched'
 import { useSmartList } from '../hooks/useSmartList'
 import { useTrackMenu } from '../hooks/useTrackMenu'
@@ -38,9 +38,13 @@ function placeIn (tracks: readonly Track[], folder: string | null, group: GroupS
 }
 
 /** Why the list in front of the user is empty, in its own words. */
-function emptyHint (searching: boolean, list: OwnList | null, playlist: Playlist | undefined): string {
+function emptyHint (searching: boolean, { selectedList: list, selectedGroup, selectedFolderPath }: Scope, playlist: Playlist | undefined): string {
   if (searching)
     return 'Nothing here matches that search'
+  if (selectedGroup)
+    return `Nothing is filed under “${selectedGroup.label}” any more`
+  if (selectedFolderPath)
+    return 'There is no music in this folder'
   if (list)
     return OWN_LISTS[list].empty
   return playlist
@@ -140,7 +144,7 @@ function useFolderRows (isOwnList: boolean) {
  */
 export function LibraryView () {
   const {
-    visitId, selectedList, selectedGroup, selectFolder, selectGroup, selectPlaylist,
+    trail, visitId, selectedList, selectedGroup, selectFolder, selectGroup, selectPlaylist,
     density, grouping, openOverlay,
   }                                                      = useUI()
   const { addPlaylist, hydrated, scanning, searchQuery } = useLibrary()
@@ -225,7 +229,7 @@ export function LibraryView () {
     if (tracks.length === 0 && folders.length === 0 && !isPending && !(isLoading && naturalOrder === null))
       return <p className='status-message'>
         No tracks found
-        <small>{emptyHint(searchQuery.trim() !== '', selectedList, playlist)}</small>
+        <small>{emptyHint(searchQuery.trim() !== '', trail.here.place, playlist)}</small>
       </p>
 
     return collection

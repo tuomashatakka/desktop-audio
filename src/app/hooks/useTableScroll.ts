@@ -20,7 +20,7 @@ export type RevealAt = 'nearest' | 'centre'
  *   top. `above` changes with what is above the tracks. See `useScrollAnchor`.
  */
 export function useTableScroll (
-  { name, groups, placeOf, layout, metrics }: TableLayout,
+  { name, isReady, groups, placeOf, layout, metrics }: TableLayout,
   { contents, above, visit }: Pick<Anchored, 'contents' | 'above' | 'visit'>
 ) {
   const { rowHeight, headingHeight } = metrics
@@ -44,6 +44,7 @@ export function useTableScroll (
     layout,
     above,
     visit,
+    isReady,
     at: top => {
       const line    = top + headHeight()
       const section = layout.sectionsIn(line, line + 1).start

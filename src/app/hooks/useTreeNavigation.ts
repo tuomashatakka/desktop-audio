@@ -135,6 +135,10 @@ export function useTreeNavigation ({ visible, onSelect, onToggle, reveal }: Tree
   }, [ visible, moveTo, openOrDescend, closeOrClimb, select ])
 
   const onKeyDown = useCallback((event: React.KeyboardEvent) => {
+    // With Alt the arrows go back and forward, and that is not the tree's business.
+    if (event.altKey || event.ctrlKey || event.metaKey)
+      return
+
     const index = current === null
       ? -1
       : visible.findIndex(entry =>

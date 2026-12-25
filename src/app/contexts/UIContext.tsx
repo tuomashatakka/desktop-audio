@@ -141,7 +141,7 @@ interface ViewPreferences {
 export type SectionName = 'playback' | 'collections' | 'folders' | 'playlists'
 
 /** Which part of the library is showing: what going back and forward is between. */
-interface Scope {
+export interface Scope {
   readonly selectedFolderPath: string | null
   readonly selectedPlaylistId: string | null
   readonly selectedList:       OwnList | null
@@ -192,12 +192,15 @@ interface UIActions {
    */
   readonly selectGroup: (scope: GroupScope | null) => void
 
+  /** Everything of a group, wherever in the library it is and wherever one is oneself. */
+  readonly goToGroup: (scope: GroupScope) => void
+
   /**
-   * To where one was before, and from there again. With something open over the library,
-   * going back is to close it.
+   * To where one was before, and from there again. For whoever knows what is still there
+   * to go to, which is `useHistory`.
    */
-  readonly goBack:    () => void
-  readonly goForward: () => void
+  readonly goBack:    (isThere: (place: Scope) => boolean) => void
+  readonly goForward: (isThere: (place: Scope) => boolean) => void
 
   /** Open the tag editor on these tracks. */
   readonly editTracks:      (trackIds: readonly string[]) => void
@@ -213,9 +216,8 @@ interface UIActions {
 interface UIContextValue extends ViewState, ViewPreferences, UIActions, ColumnConfigApi {
 
   /** Tells this stay in this part of the library from any other. */
-  readonly visitId:      number
-  readonly canGoBack:    boolean
-  readonly canGoForward: boolean
+  readonly visitId: number
+  readonly trail:   Trail<Scope>
 }
 
 /**
@@ -314,11 +316,15 @@ export function UIProvider ({ children, value }: UIProviderProps) {
         go({ ...NO_SCOPE, selectedList: list }),
       selectGroup: scope =>
         go({ selectedPlaylistId: null, selectedList: null, selectedGroup: scope }),
+      goToGroup: scope =>
+        go({ ...NO_SCOPE, selectedGroup: scope }),
 
-      goBack: () =>
-        setTrail(goBack),
-      goForward: () =>
-        setTrail(goForward),
+      goBack: isThere =>
+        setTrail(current =>
+          goBack(current, isThere)),
+      goForward: isThere =>
+        setTrail(current =>
+          goForward(current, isThere)),
 
       editTracks: editingTrackIds =>
         show({ editingTrackIds, overlay: 'tag-editor' }),
@@ -356,9 +362,8 @@ export function UIProvider ({ children, value }: UIProviderProps) {
       ...preferences,
       ...columnConfig,
       ...actions,
-      visitId:      trail.here.id,
-      canGoBack:    trail.past.length > 0,
-      canGoForward: trail.future.length > 0,
+      trail,
+      visitId: trail.here.id,
       ...value,
     }), [ state, trail, preferences, columnConfig, actions, value ])
 

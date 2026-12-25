@@ -137,4 +137,19 @@ describe('useKeyboardShortcuts', () => {
     await press('ArrowLeft', { altKey: true })
     expect(app.ui).toMatchObject({ overlay: null, selectedList: 'queue' })
   })
+
+  it('goes nowhere behind a question that is still open', async () => {
+    await renderApp()
+    act(() =>
+      app.ui.selectFolder('/music'))
+
+    const question = document.body.appendChild(document.createElement('dialog'))
+    question.setAttribute('open', '')
+    fireEvent.mouseUp(window, { button: 3 })
+    expect(app.ui.selectedFolderPath).toBe('/music')
+
+    question.remove()
+    fireEvent.mouseUp(window, { button: 3 })
+    expect(app.ui.selectedFolderPath).toBeNull()
+  })
 })

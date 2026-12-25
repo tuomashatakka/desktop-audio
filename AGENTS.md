@@ -331,7 +331,9 @@ system.
 sounding chord with the ghosts of the next two, key and tempo down the start; the mesh
 standing free on the other side, its newest line at the back and at full strength, older
 ones coming forward, wider and fainter; names over the ridges (`showNoteNames`); the
-transport centred under both. The seek bar is at the foot of the page.
+transport centred under both. The seek bar is at the foot of the page. As the window gets
+smaller it gives things up in turn, by thresholds in `rem`: it is type that has to fit, and
+that comes in sizes.
 
 The mesh is a canvas painted by `useFrameLoop`; its maths is `services/waterfall`,
 its labels `services/peakLabels`.
@@ -453,13 +455,16 @@ gesture to wait for; `afterPointerRelease` shows it immediately.
 
 Which part of the library is showing — a folder, a playlist, an own list, a group within
 one — is the end of a `Trail` (`services/trail`) that `UIProvider` keeps. `selectFolder` and
-its like go somewhere new; the carets in the title bar, `Alt` with the arrow keys and the side
-buttons of a mouse go back and forward. An overlay is not a place on it: going back closes it.
+its like go somewhere new, and each is one step: what changes two things at once has an action
+of its own (`goToGroup`). The carets in the title bar, `Alt` with the arrow keys and the side
+buttons of a mouse go back and forward by way of `useHistory`, which passes by what has been
+deleted since. An overlay is not a place on it: going back closes it. A widget that has a use
+for the arrow keys leaves them alone when `Alt` is held.
 
 Every stay has a number, `visitId`, and the list on screen is keyed by it: a new stay is a new
 list, from the top. Whatever should still be so when one comes back is remembered under that
 number — `useScrollAnchor` does it for the scroll position, by what was there and not by
-pixels, and `useTableLayout` for the groups that were closed.
+pixels, and `useTableLayout` for the groups that were closed. Both keep it in a `byVisit`.
 
 ---
 

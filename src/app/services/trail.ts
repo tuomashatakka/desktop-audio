@@ -18,6 +18,11 @@ export interface Visit<Place> {
   readonly place: Place
 }
 
+type IsThere<Place> = (place: Place) => boolean
+
+const always = () =>
+  true
+
 const isSame = <Place extends object>(a: Place, b: Place): boolean =>
   JSON.stringify(a) === JSON.stringify(b)
 
@@ -35,12 +40,55 @@ export function visit<Place extends object> (trail: Trail<Place>, place: Place):
   return { past: [ ...past, here ].slice(-LONGEST), here: { id: newest + 1, place }, future: []}
 }
 
-export function goBack<Place> (trail: Trail<Place>): Trail<Place> {
-  const here = trail.past.at(-1)
-  return here ? { past: trail.past.slice(0, -1), here, future: [ trail.here, ...trail.future ]} : trail
+/**
+ * Whatever has gone in the meantime — a playlist that was deleted — is passed by, and
+ * forgotten: that includes where one is, which is then not to be come forward to.
+ */
+export function goBack<Place> (trail: Trail<Place>, isThere: IsThere<Place> = always): Trail<Place> {
+  const { past, here, future } = trail
+  const left                   = past.filter(({ place }) =>
+    isThere(place))
+  const next = left.pop()
+  return next
+    ? { past:   left,
+      here:   next,
+      future: [ here, ...future ].filter(({ place }) =>
+        isThere(place)) }
+    : trail
 }
 
-export function goForward<Place> (trail: Trail<Place>): Trail<Place> {
-  const [ here, ...future ] = trail.future
-  return here ? { past: [ ...trail.past, trail.here ], here, future } : trail
+export function goForward<Place> (trail: Trail<Place>, isThere: IsThere<Place> = always): Trail<Place> {
+  const { past, here, future } = trail
+  const [ next, ...ahead ]     = future.filter(({ place }) =>
+    isThere(place))
+  return next
+    ? { past: [ ...past, here ].filter(({ place }) =>
+      isThere(place)),
+    here:   next,
+    future: ahead }
+    : trail
+}
+
+/** Something to remember by visit, for about as long as there is a way back to it. */
+export function byVisit<T> () {
+  const remembered = new Map<number, T>()
+
+  return {
+    get: (visit: number | undefined): T | undefined =>
+      visit === undefined ? undefined : remembered.get(visit),
+
+    set (visit: number | undefined, value: T): void {
+      if (visit === undefined)
+        return
+
+      // The one that was touched last is the last to go.
+      remembered.delete(visit)
+      remembered.set(visit, value)
+      for (const oldest of remembered.keys())
+        if (remembered.size > LONGEST)
+          remembered.delete(oldest)
+        else
+          break
+    },
+  }
 }

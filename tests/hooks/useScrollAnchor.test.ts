@@ -10,6 +10,7 @@ const LETTERS = [ 'a', 'b', 'c', 'd' ]
 const list = (keys: readonly string[], height: number): Anchored =>
   ({
     contents: '',
+    isReady:  true,
     layout:   {},
     at:       offset =>
       [ keys[Math.floor(offset / height)] ?? '', 'group' ],
@@ -54,7 +55,7 @@ describe('coming back to a list', () => {
   it('waits for the list to be put together', () => {
     show({ ...list(LETTERS, 10), visit: 3 }, 20).unmount()
 
-    const nothing                = { ...list([], 10), visit: 3, at: () => []}
+    const nothing                = { ...list([], 10), visit: 3, isReady: false }
     const { scroller, rerender } = show(nothing, 0)
     expect(scroller.scrollTop).toBe(0)
 

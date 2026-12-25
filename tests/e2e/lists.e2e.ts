@@ -211,6 +211,30 @@ test('comes back to where one was', async ({ running: { page }, sandbox }) => {
   await expect.poll(top).toBe(0)
 })
 
+// Those are above a list that is only put together a moment after they are there.
+test('comes back to where one was among the folders, however long the list below', async ({ running: { page }, sandbox }) => {
+  const nested = path.join(sandbox.root, 'nested')
+  await fillWithTracks(nested, 2400, 60)
+  await configure(page, nested)
+  await expect(page.locator('.library-status')).toContainText('2,400 tracks', { timeout: 30_000 })
+  await openSidebar(page)
+  await page.getByRole('treeitem', { name: 'nested' }).click()
+
+  const folders = page.locator('.folder-entry')
+  await expect(folders.first()).toBeVisible()
+  await page.locator('.track-scroll').evaluate(element =>
+    element.scrollTo(0, 700))
+
+  // By where it is, for Playwright would scroll to what it is to click.
+  const box = await folders.filter({ hasText: /^Artist 30/ }).boundingBox()
+  await page.mouse.dblclick(box!.x + 100, box!.y + box!.height / 2)
+  await expect(page.locator('.breadcrumbs')).toContainText('Artist 30')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect.poll(async () =>
+    await page.locator('.track-scroll').evaluate(element =>
+      element.scrollTop)).toBe(700)
+})
+
 test('has the sections of the sidebar where they were dragged', async ({ running: { page }}) => {
   await openSidebar(page)
 

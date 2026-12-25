@@ -186,6 +186,7 @@ export function LibraryGrid ({ visit, tracks, query, grouping, density, onOpen, 
   useScrollAnchor(scrollRef, listRef, position, {
     visit,
     layout,
+    isReady:  arrangement !== null,
     contents: JSON.stringify([ query, sort, grouping ]),
     at:       top => {
       const index = layout.cardsIn(top, top + 1).start
@@ -206,7 +207,7 @@ export function LibraryGrid ({ visit, tracks, query, grouping, density, onOpen, 
     const step  = steps(layout.columns)[event.key]
     const index = Number((event.target as HTMLElement).closest('li')?.dataset.index)
     const next  = index + (step ?? NaN)
-    if (!(next >= 0 && next < count))
+    if (event.altKey || !(next >= 0 && next < count))
       return
 
     event.preventDefault()

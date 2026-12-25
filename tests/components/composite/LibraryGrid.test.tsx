@@ -86,6 +86,10 @@ describe('LibraryGrid', () => {
     press('ArrowUp')
     press('ArrowUp')
     expect(card(1)).toHaveFocus()
+
+    // With Alt it is a way back through the library, and none of the grid's.
+    expect(fireEvent.keyDown(card(1), { key: 'ArrowLeft', altKey: true })).toBe(true)
+    expect(card(1)).toHaveFocus()
   })
 
   it('hands a card\'s tracks to the menu: one, or the whole bucket', () => {

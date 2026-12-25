@@ -10,6 +10,7 @@ const MARGIN = 700
 
 const LIST: Anchored = {
   contents: '',
+  isReady:  true,
   layout:   {},
   at:       () =>
     [],

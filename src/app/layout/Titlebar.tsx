@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useUI } from '../contexts'
 import { useHost } from '../data'
 import { Icon, IconButton } from '../components/atomic'
+import { useHistory } from '../hooks/useHistory'
 
 
 type TitlebarProps = { readonly children?: ReactNode }
@@ -15,8 +16,9 @@ type TitlebarProps = { readonly children?: ReactNode }
  * sidebar where the rest of the library navigation is.
  */
 export function Titlebar ({ children }: TitlebarProps) {
-  const { sidebarOpen, toggleSidebar, canGoBack, canGoForward, goBack, goForward } = useUI()
-  const host                                                                       = useHost()
+  const { sidebarOpen, toggleSidebar }                 = useUI()
+  const { canGoBack, canGoForward, goBack, goForward } = useHistory()
+  const host                                           = useHost()
 
   return <>
     <button

@@ -39,7 +39,7 @@ const describe = (tracks: readonly Track[]) =>
 export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tracks: readonly Track[]) => readonly MenuEntry[] {
   const { playQueue, enqueue, enqueueNext }                         = useAudio()
   const { playlists, addTracksToPlaylist, trackById, updateTracks } = useLibrary()
-  const { selectFolder, selectGroup, editTracks }                   = useUI()
+  const { goToGroup, editTracks }                                   = useUI()
   const { writeTagsToFiles }                                        = useSettings()
   const { revealFile }                                              = useHost()
 
@@ -53,10 +53,8 @@ export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tr
       trackById.has(id))
 
     const goTo = (grouping: 'album' | 'artist', label: string) => {
-      if (!only)
-        return
-      selectFolder(null)
-      selectGroup({ grouping, key: bucketKey(only, grouping), label })
+      if (only)
+        goToGroup({ grouping, key: bucketKey(only, grouping), label })
     }
 
     const queueing: readonly MenuEntry[] = [
@@ -164,7 +162,7 @@ export function useTrackMenu ({ onNewPlaylist, removal }: TrackMenuOptions): (tr
       section.length > 0).flatMap((section, i) =>
       i > 0 ? [ null, ...section ] : section)
   }, [
-    playQueue, enqueue, enqueueNext, playlists, addTracksToPlaylist, trackById, selectFolder, selectGroup,
+    playQueue, enqueue, enqueueNext, playlists, addTracksToPlaylist, trackById, goToGroup,
     editTracks, revealFile, onNewPlaylist, removal, updateTracks, writeTagsToFiles,
   ])
 }

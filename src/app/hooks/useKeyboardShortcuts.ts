@@ -4,6 +4,7 @@ import type { KeybindingAction } from '../../keybindings'
 import { useAudio, useLibrary, useSettings, useUI } from '../contexts'
 import { RATE_STEP } from '../services/playback/engine'
 import { listen } from '../utils/events'
+import { useHistory } from './useHistory'
 import { useKeybindings } from './useKeybindings'
 import { useLatestHandlers } from './useLatestHandlers'
 
@@ -66,6 +67,10 @@ function shouldIgnoreEvent (event: KeyboardEvent, action: KeybindingAction): boo
     action === 'play-pause' && isNativeActivationTarget(event.target)
 }
 
+/** Whether there is a question over the library, which does not go on behind it. */
+const isAsking = (): boolean =>
+  document.querySelector('dialog[open]') !== null
+
 function focusSearch (): void {
   document.querySelector<HTMLInputElement>('.titlebar-search input')?.select()
 }
@@ -75,11 +80,12 @@ function focusSearch (): void {
  * through `navigator.mediaSession` — see `useMediaSession`.
  */
 export function useKeyboardShortcuts (): void {
-  const { currentTrack, toggle, seekBy, next, previous, rate, setRate, markLoop }                          = useAudio()
-  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }                                        = useSettings()
-  const { overlay, openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks, goBack, goForward } = useUI()
-  const { trackById }                                                                                      = useLibrary()
-  const { bindings }                                                                                       = useKeybindings()
+  const { currentTrack, toggle, seekBy, next, previous, rate, setRate, markLoop }       = useAudio()
+  const { volume, muted, setVolume, setMuted, shuffle, setShuffle }                     = useSettings()
+  const { overlay, openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks } = useUI()
+  const { goBack, goForward }                                                           = useHistory()
+  const { trackById }                                                                   = useLibrary()
+  const { bindings }                                                                    = useKeybindings()
 
   const actions = useLatestHandlers<Record<KeybindingAction, () => void>>({
     'next-track':     next,
@@ -122,10 +128,16 @@ export function useKeyboardShortcuts (): void {
     },
     'toggle-sidebar': toggleSidebar,
     // What is over the library is where one is, and closing it the way back from there.
-    'go-back':        () =>
-      overlay ? closeOverlay() : goBack(),
-    'go-forward': () =>
-      overlay || goForward(),
+    'go-back':        () => {
+      if (overlay)
+        closeOverlay()
+      else if (!isAsking())
+        goBack()
+    },
+    'go-forward': () => {
+      if (!overlay && !isAsking())
+        goForward()
+    },
   })
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Binds a `keydown` listener on `window`.

@@ -290,4 +290,13 @@ describe('a very long tree', () => {
     expect(names()).not.toContain('0')
     expect(Number(focusedName())).toBeGreaterThan(200)
   })
+
+  it('leaves the arrows with Alt to whoever goes back and forward', () => {
+    render(
+      <Harness />
+    )
+    item(/^Music/).focus()
+    expect(fireEvent.keyDown(item(/^Music/), { key: 'ArrowLeft', altKey: true })).toBe(true)
+    expect(names()).toHaveLength(3)
+  })
 })

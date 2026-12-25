@@ -3,7 +3,7 @@ export {
   MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH,
   clampSidebarWidth, isGridDensity, rowDensityOf,
   type PlayerMode, type Density, type GridDensity, type RowDensity, type Grouping, type BucketGrouping, type GroupScope,
-  type SortOrder, type SectionName,
+  type SortOrder, type SectionName, type Scope,
 } from './UIContext'
 
 export { SettingsProvider, useSettings } from './SettingsContext'

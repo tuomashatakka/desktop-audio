@@ -7,6 +7,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { rowDensityOf, useUI } from '../contexts'
 import type { Density, Grouping, RowDensity, Track } from '../contexts'
+import { byVisit } from '../services/trail'
 import type { GroupBlock } from '../utils/grouping'
 import { lastAtOrAbove, layoutTracks } from '../utils/trackLayout'
 import type { LayoutMetrics, TrackLayout } from '../utils/trackLayout'
@@ -18,7 +19,7 @@ import { TITLE_ORDER, useSortOrder } from './useSortOrder'
 const ROW_HEIGHTS: Readonly<Record<RowDensity, number>> = { compact: 28, normal: 40, relaxed: 64 }
 
 /** The groups that were closed, by visit. */
-const closed = new Map<number | undefined, ReadonlySet<string>>()
+const closed = byVisit<ReadonlySet<string>>()
 
 /** One object, or everything that follows from it would be worked out on every render. */
 const NOTHING_YET: Omit<Arrangement, 'grouping'> = { name: '', groups: [], tracks: [], starts: [], indexOf: new Map() }
@@ -94,7 +95,7 @@ function usePlaces ({ groups, tracks, starts, indexOf }: Arrangement, collapsed:
 function useCollapsed (groups: readonly GroupBlock[], visit: number | undefined) {
   const [ collapsed, setCollapsed ] = useState<ReadonlySet<string>>(() =>
     closed.get(visit) ?? new Set())
-  if (visit !== undefined)
+  if (collapsed !== closed.get(visit))
     closed.set(visit, collapsed)
 
   const toggle = useCallback((key: string, all: boolean) =>

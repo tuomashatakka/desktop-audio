@@ -46,6 +46,8 @@ describe('Titlebar', () => {
   })
 
   it('has a way back, for as long as there is somewhere to go back to', () => {
+    localStorage.setItem('desktop-audio-settings', JSON.stringify({ libraryPaths: [ '/music' ]}))
+
     function Elsewhere () {
       const { selectFolder } = useUI()
       return <button

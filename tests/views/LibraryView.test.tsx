@@ -128,6 +128,21 @@ describe('narrowing', () => {
     expect(showing()).toEqual([])
   })
 
+  it('to an artist from the menu, which is one step to come back from', async () => {
+    await renderLibrary()
+    act(() =>
+      app.ui.selectFolder('/music/rock'))
+    fireEvent.contextMenu(row('One'))
+    await act(async () =>
+      choose('Go to artist'))
+    expect(app.ui).toMatchObject({ selectedFolderPath: null, selectedGroup: { grouping: 'artist', label: 'X' }})
+
+    act(() =>
+      app.ui.goBack(() =>
+        true))
+    expect(app.ui).toMatchObject({ selectedFolderPath: '/music/rock', selectedGroup: null })
+  })
+
   it('puts what a search found first, not the folders it was found in', async () => {
     await renderLibrary()
 
