@@ -233,11 +233,12 @@ describe('looking for covers beside the music', { timeout: 4 * SLOW_MS }, () => 
     query('SELECT count(*) AS n FROM tracks JOIN artwork ON artwork.id = tracks.art_id')[0]?.n
 
   it('does not go over what somebody chooses meanwhile, nor lose a cover to that', async () => {
+    const { worker, scanning, last } = await crowd(150)
+    // Not before: looking at the library over and over takes for ever with these, on Windows.
     vi.useFakeTimers({ toFake: [ 'setTimeout' ], shouldAdvanceTime: true, advanceTimeDelta: 5 })
     try {
-      const { worker, scanning, last } = await crowd(150)
-      const writer                     = await openWriter()
-      const { artId }                  = await writer.call<ArtworkOutcome>('set-artwork', { trackIds: [ last ], picture: { mime: 'image/png', data: COVER }, toFile: false })
+      const writer    = await openWriter()
+      const { artId } = await writer.call<ArtworkOutcome>('set-artwork', { trackIds: [ last ], picture: { mime: 'image/png', data: COVER }, toFile: false })
       // Which has the covers nothing uses dropped, a little later.
       vi.advanceTimersByTime(6000)
       await scanning
