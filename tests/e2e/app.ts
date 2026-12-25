@@ -97,9 +97,10 @@ async function start (sandbox: Sandbox, files: readonly string[] = []): Promise<
 /** Point the app at `folder`, the way an earlier session would have left it. */
 export async function configure (page: Page, folder: string, settings: Partial<Settings> = {}): Promise<void> {
   // A first run writes its settings a moment after it starts, over anything
-  // that was put there before it had.
+  // that was put there before it had. Not asked for with every frame, as is the custom: a
+  // window that something else is in front of may not have any.
   await page.waitForFunction(() =>
-    localStorage.getItem('desktop-audio-settings') !== null)
+    localStorage.getItem('desktop-audio-settings') !== null, null, { polling: 100 })
   await page.evaluate(stored =>
     localStorage.setItem('desktop-audio-settings', stored), JSON.stringify({ libraryPaths: [ folder ], ...settings }))
   await page.reload()
