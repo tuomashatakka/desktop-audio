@@ -177,6 +177,9 @@ without having to out-specify anything. Put a component's base rules in
 
 ### What Opens Over the Window Looks Like It
 
+Whether a dialog is open is for its owner to say, `Escape` included: one that closed by itself
+would be news to them, and what is asked for until they have heard of it lost.
+
 A dialog is `Overlay` with a `title`, which gives it the window's own title bar; what is below
 that is `.overlay-body`, and the only thing to scroll. Its background is the window's, with the
 same ambient mesh painted into it (`layout.css`), for it is in the top layer and above the real

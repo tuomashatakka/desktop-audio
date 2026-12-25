@@ -74,9 +74,18 @@ export function Overlay ({
       aria-labelledby={ title === undefined ? undefined : titleId }
       data-variant={ variant }
       closedby='any'
+      onCancel={ event => {
+        // Escape, or a click beside it. Whether it closes is up to whoever has it open: were it
+        // to close by itself, that would be news to them, and what is asked for in the meantime lost.
+        if (event.target !== event.currentTarget)
+          return
+        event.preventDefault()
+        onClose()
+      } }
       onClose={ event => {
-        // React has it bubble, out of the portal of any dialog that was opened from here.
-        if (open && event.target === event.currentTarget)
+        // React has it bubble, out of the portal of any dialog that was opened from here. And it
+        // comes late: this one may have been opened again by now.
+        if (open && event.target === event.currentTarget && !event.currentTarget.open)
           onClose()
       } }>
       <SurfaceContext value={ dialog }>

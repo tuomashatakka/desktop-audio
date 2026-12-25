@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Overlay, PromptDialog } from '../../../src/app/components/atomic'
 
@@ -54,7 +54,8 @@ describe('PromptDialog', () => {
       </Overlay>
     )
 
-    fireEvent(screen.getByRole('dialog', { name: 'Inner' }), new Event('close'))
+    act(() =>
+      (screen.getByRole('dialog', { name: 'Inner' }) as HTMLDialogElement).close())
     expect(onClose).toHaveBeenCalledOnce()
     expect(onOuter).not.toHaveBeenCalled()
   })

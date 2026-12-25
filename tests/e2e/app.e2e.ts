@@ -721,6 +721,31 @@ test('has everything of the analysis view in reach, at any size of the window', 
   }
 })
 
+// What is asked for in the very moment that a dialog goes is not to be mistaken for asking
+// for what is there already.
+test('opens the player again in the moment that it closes', async ({ running: { page }}) => {
+  const player = page.locator('.player-overlay')
+  await play(page, 'First')
+  await page.keyboard.press('ControlOrMeta+p')
+  await expect(player).toHaveAttribute('open')
+  await atRest(player)
+
+  await player.evaluate(async (dialog, isMac) => {
+    await new Promise<void>(resolve => {
+      new MutationObserver((_, observer) => {
+        observer.disconnect()
+        document.body.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'p', code: 'KeyP', ctrlKey: !isMac, metaKey: isMac, bubbles: true, cancelable: true,
+        }))
+        resolve()
+      }).observe(dialog, { attributeFilter: [ 'open' ]});
+      (dialog as HTMLDialogElement).requestClose()
+    })
+  }, process.platform === 'darwin')
+  await page.waitForTimeout(300)
+  await expect(player).toHaveAttribute('open')
+})
+
 test('is gone at once when it is quit as soon as it has started', async ({ sandbox }) => {
   // There a signal ends it on the spot, whatever it would have done by itself.
   test.skip(process.platform === 'win32')
