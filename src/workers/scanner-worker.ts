@@ -391,21 +391,17 @@ function forgetMissing (roots: readonly string[], walk: Walk, known: ReadonlyMap
   return removed.length
 }
 
-/** Tidies up behind an app that went away while it was writing, and says what became of that. */
+/**
+ * Tidies up behind an app that went away while it was writing, and says what became of that.
+ *
+ * Only what is ours is removed: it takes the place of a file at once or not at all, and the file
+ * is as it was. `music-metadata` writes into a file that has several names, and until it is done
+ * the only copy that is complete is the one that it leaves behind.
+ */
 async function settleUnfinished ({ unfinished, driveOf }: Walk, settled: readonly string[]): Promise<void> {
-  const writing = library().prepare(`SELECT path FROM tracks WHERE ${MTIME_COLUMN} = ?`)
-    .all(BEING_WRITTEN) as { path: string }[]
-
-  // What is not called what only we call it may be somebody else's.
-  const isLeft = (left: string) =>
-    isOurs(left)
-      ? !writing.some(({ path: file }) =>
-        wasToBe(left, file))
-      : settled.some(file =>
-        wasToBe(left, file))
-
   for (const left of unfinished)
-    if (isLeft(left))
+    if (isOurs(left) && settled.some(file =>
+      wasToBe(left, file)))
       await answering(driveOf(left), () =>
         rm(left, { force: true })).catch((error: unknown) =>
         log(`could not remove ${left} — ${messageOf(error)}`))

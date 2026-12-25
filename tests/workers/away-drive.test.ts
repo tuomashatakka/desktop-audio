@@ -145,7 +145,8 @@ describe('an app that went away while it was writing', () => {
     const { worker } = await openScanner(2)
     await worker.call('scan', [ place.music ])
     expect(worker.pushes).toContainEqual({ type: 'error', message: expect.stringContaining('before 2 files could be written') })
-    expect((await readdir(place.music)).sort()).toEqual([ '.somebody.4711.mabc123.x7f3k2.tmp', '1.mp3', '2.mp3' ])
+    // The one that is not ours may be the only copy there is that is complete.
+    expect((await readdir(place.music)).sort()).toEqual([ theirs, '.somebody.4711.mabc123.x7f3k2.tmp', '1.mp3', '2.mp3' ].sort())
 
     // Once is enough.
     worker.pushes.length = 0
