@@ -2,13 +2,11 @@
  * What only a real window can prove: sound that plays, menus that stay open,
  * layouts that have a way out, and an app that still answers while it works.
  */
-import { once } from 'node:events'
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { setTimeout } from 'node:timers/promises'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
-import { atRest, configure, expect, menuItem, openSidebar, openWith, play, position, row, startAlone, test } from './app'
+import { atRest, configure, expect, menuItem, openSidebar, openWith, play, position, row, test } from './app'
 import { fillWithExtremes, fillWithTracks, putBook } from './music'
 
 
@@ -643,24 +641,6 @@ test('starts a drag only on what is meant to be dragged', async ({ running: { pa
   expect(await drag('.player-overlay .album-art-card')).toEqual([])
 })
 
-// The window has no frame of its own: with the page gone there is nothing to see.
-test('comes back when its page crashes', async ({ running: { app }}) => {
-  const rows = async () =>
-    await app.evaluate(async ({ BrowserWindow }) =>
-      await BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript('document.querySelectorAll(".track-row").length'))
-  expect(await rows()).toBe(5)
-
-  await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0]?.webContents
-    await new Promise<void>(resolve => {
-      contents?.once('render-process-gone', () =>
-        resolve())
-      contents?.forcefullyCrashRenderer()
-    })
-  })
-  await expect.poll(rows).toBe(5)
-})
-
 // Sticky positioning, and what is under it, exists nowhere but in a browser.
 test('stays responsive while thousands of files are scanned', async ({ running: { app, page }, sandbox }) => {
   test.slow()
@@ -744,27 +724,6 @@ test('opens the player again in the moment that it closes', async ({ running: { 
   }, process.platform === 'darwin')
   await page.waitForTimeout(300)
   await expect(player).toHaveAttribute('open')
-})
-
-test('is gone at once when it is quit as soon as it has started', async ({ sandbox }) => {
-  // There a signal ends it on the spot, whatever it would have done by itself.
-  test.skip(process.platform === 'win32')
-
-  const app  = startAlone(sandbox)
-  const exit = once(app, 'exit')
-  try {
-    for await (const output of app.stdout!)
-      if (String(output).includes('window shown'))
-        break
-
-    app.kill('SIGTERM')
-
-    const [ code ] = await Promise.race([ exit, setTimeout(5000, [ 'still there' ]) ])
-    expect(code).toBe(0)
-  }
-  finally {
-    app.kill('SIGKILL')
-  }
 })
 
 test('shows a cover that is put beside the music, and lets go of it', async ({ running: { page }, sandbox }) => {

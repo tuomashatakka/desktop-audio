@@ -33,8 +33,8 @@ export interface Library {
   /** What `media://` is served from. */
   readonly media: MediaSources
 
-  /** Stops the workers, once nothing is being written any more. */
-  readonly close: () => Promise<void>
+  /** Stops the workers, once nothing is being written any more. Resolves with whether they have. */
+  readonly close: () => Promise<boolean>
 }
 
 /**
@@ -164,7 +164,10 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     close: async () => {
       // Reading can be dropped; what is being written cannot. The analyzer and ffmpeg are
       // processes of their own, which outlive a worker that is merely terminated.
-      await Promise.all([ scanner.terminate(), reader.terminate(), wav.finish('stop'), analysis.finish('stop'), writer.finish() ])
+      const stopped = await Promise.all([
+        scanner.terminate(), reader.terminate(), wav.finish('stop'), analysis.finish('stop'), writer.finish(),
+      ])
+      return stopped.every(Boolean)
     },
   }
 }

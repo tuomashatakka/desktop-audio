@@ -6,6 +6,7 @@ import path from 'node:path'
 import { app, BrowserWindow, ipcMain, nativeImage } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import icon from '../../assets/icon-256.png?inline'
+import { handleFrozenPage } from './frozen-page'
 import { log } from './log'
 import { loadWindowState, trackWindowState } from './window-state'
 
@@ -180,9 +181,7 @@ export async function createMainWindow (): Promise<BrowserWindow> {
   win.webContents.setWindowOpenHandler(() =>
     ({ action: 'deny' }))
 
-  win.on('unresponsive', () =>
-    log.warn('renderer is unresponsive'))
-
+  handleFrozenPage(win)
   loadRenderer(win, revealWhenReady(win))
   return win
 }

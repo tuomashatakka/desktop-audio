@@ -15,6 +15,9 @@ import { log } from './log'
 /** Far longer than one file takes to write, on any disk that still works. */
 const LONGEST_SILENCE_MS = 10_000
 
+/** How long a worker may take to stop. One whose drive does not answer never does. */
+const STOP_MS = 2000
+
 /** Worker entry points, built as `<name>.cjs` beside the main bundle. */
 export type WorkerName = 'scanner-worker' | 'db-reader' | 'db-writer' | 'analysis-worker' | 'wav-worker'
 
@@ -31,15 +34,15 @@ export interface WorkerClient {
   /** Ask for something; `onEvent` receives whatever is streamed before the reply. */
   readonly call: <T = void>(type: string, payload?: unknown, onEvent?: EventHandler) => Promise<T>
 
-  /** Stop at once; whoever is still waiting is told so. */
-  readonly terminate: () => Promise<void>
+  /** Stop at once; whoever is still waiting is told so. Resolves with whether it has. */
+  readonly terminate: () => Promise<boolean>
 
   /**
    * Stop, once everything asked for so far is done — or nothing has been heard for
    * so long that something must be stuck. `last` is one more thing to ask of a
    * worker that is running, such as to hurry up.
    */
-  readonly finish: (last?: string) => Promise<void>
+  readonly finish: (last?: string) => Promise<boolean>
 }
 
 interface WorkerClientOptions {
@@ -109,7 +112,24 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
   }
 
   const terminate = async () => {
-    await worker?.terminate()
+    if (!worker)
+      return true
+
+    let hasStopped = false
+    let patience: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      worker.terminate().then(() => {
+        hasStopped = true
+      }),
+      new Promise(resolve => {
+        patience = setTimeout(resolve, STOP_MS)
+      }),
+    ])
+    clearTimeout(patience)
+
+    if (!hasStopped)
+      log.warn(`${name} does not stop`)
+    return hasStopped
   }
 
   const call = async <T>(type: string, payload: unknown = null, onEvent?: EventHandler) =>
@@ -141,7 +161,7 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
           onSign()
         })
       clearTimeout(silence)
-      await terminate()
+      return await terminate()
     },
   }
 }

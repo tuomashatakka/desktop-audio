@@ -87,6 +87,11 @@ Quitting closes the windows at once and then waits, unseen, for `db-writer` to f
 (`src/main/quit.ts`): an edit saved a moment before must not be lost. It waits for as long
 as the worker is heard from, so a handler that takes long has to `emit` on its way.
 
+A drive on the network that stops answering keeps whoever reads from it for good. So there are
+many more threads for files than Node has by itself (`main/file-threads`), or it would keep
+everybody else as well, and quitting leaves without what does not end. The page can hang too:
+its window closes without it after a moment, and it can be started over (`main/frozen-page`).
+
 One edit is one request, however many tracks it is of: `updateTracks` and `setArtwork`
 take ids. A message per track froze the page for a large selection, and sent a cover
 across as many times as there were tracks to put it on. Only past some thousands is it

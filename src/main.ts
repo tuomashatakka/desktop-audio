@@ -11,6 +11,7 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import started from 'electron-squirrel-startup'
+import { provideFileThreads } from './main/file-threads'
 import { openLibrary } from './main/library'
 import { log } from './main/log'
 import { handleMediaRequests, registerMediaScheme } from './main/media-protocol'
@@ -63,6 +64,8 @@ function installMenu (): void {
 }
 
 async function start (): Promise<void> {
+  provideFileThreads()
+
   const userData = app.getPath('userData')
   app.setName(DISPLAY_NAME)
   app.setPath('userData', userData)
@@ -81,8 +84,10 @@ async function start (): Promise<void> {
 
   const library = await openLibrary(send)
 
-  finishBeforeQuit(() =>
-    Promise.all([ library.close(), windowStateSaved() ]))
+  finishBeforeQuit(async () => {
+    const [ hasStopped ] = await Promise.all([ library.close(), windowStateSaved() ])
+    return hasStopped
+  })
 
   handleMediaRequests(library.media)
   handleFileRequests()

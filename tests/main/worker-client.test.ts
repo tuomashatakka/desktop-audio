@@ -121,6 +121,23 @@ describe('createWorkerClient', () => {
     vi.useRealTimers()
   })
 
+  it('says so when a worker does not stop, and does not wait for it', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const client = createWorkerClient('scanner-worker', { workerData: () =>
+      ({}) })
+    expect(await client.terminate()).toBe(true)
+
+    client.call('scan').catch(() => {})
+    vi.mocked(newest().terminate).mockReturnValue(new Promise(() => {}))
+
+    const stopped = client.terminate()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await stopped).toBe(false)
+    vi.useRealTimers()
+  })
+
   it('has a last word with a worker that is running, and starts none for it', async () => {
     const client = createWorkerClient('analysis-worker', { workerData: () =>
       ({}) })
