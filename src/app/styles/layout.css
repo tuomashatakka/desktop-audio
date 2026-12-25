@@ -657,7 +657,8 @@ body::after {
    */
   .player-overlay &[data-mode='analysis'] {
     .player-content {
-      --foot-gap: clamp(0px, 14cqb - 4rem, var(--sp-12));
+      --foot-gap:           clamp(0px, 14cqb - 4rem, var(--sp-12));
+      --content-pad-inline: clamp(var(--sp-6), 18cqi, 20rem);
 
       display:               grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -665,7 +666,7 @@ body::after {
       grid-template-areas:   'info info info' 'readout readout readout' '. . .' 'practice controls volume' 'progress progress progress';
       gap:                   clamp(var(--sp-2), 7cqb - 1.75rem, var(--sp-6)) var(--sp-4);
       justify-items:         start;
-      padding:               clamp(var(--sp-6), 46cqb - 12rem, 16rem) clamp(var(--sp-6), 18cqi, 20rem) var(--sp-6);
+      padding:               clamp(var(--sp-6), 46cqb - 12rem, 16rem) var(--content-pad-inline) var(--sp-6);
     }
 
     .player-art {
@@ -727,10 +728,11 @@ body::after {
   /*
    * Lyrics are a layer rather than a view, so nothing is replaced: the column
    * steps aside instead. The nudge is on `.player-content`, so the artwork,
-   * the mesh and the transport all move as one thing.
+   * the mesh and the transport all move as one thing — but no further than there
+   * is air beside it, or the seek bar would begin outside the window.
    */
   &[data-lyrics] .player-content {
-    translate: calc(-1 * var(--lyrics-nudge)) 0;
+    translate: calc(-1 * clamp(0px, var(--content-pad-inline) - var(--sp-3), var(--lyrics-nudge))) 0;
   }
 }
 
@@ -833,7 +835,9 @@ body::after {
      * about, and a container never matches a query about itself.
      */
     .player-view[data-mode='default'] .player-content {
-      padding: calc(var(--art-banner-h) - var(--sp-8)) var(--sp-6) var(--sp-6);
+      --content-pad-inline: var(--sp-6);
+
+      padding: calc(var(--art-banner-h) - var(--sp-8)) var(--content-pad-inline) var(--sp-6);
     }
 
     .player-art {
@@ -1421,7 +1425,7 @@ body::after {
  */
 @container player (max-width: 62rem) or (max-width: 992px) {
   .player-overlay .player-view[data-mode='analysis'] .player-content {
-    padding-inline: var(--sp-6);
+    --content-pad-inline: var(--sp-6);
   }
 }
 

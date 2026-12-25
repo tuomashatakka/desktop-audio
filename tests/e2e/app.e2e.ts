@@ -701,6 +701,25 @@ test('has everything of the analysis view in reach, at any size of the window', 
   }
 })
 
+test('has the seek bar and the title on the window with the lyrics beside them, in either view', async ({ running: { app, page }}) => {
+  await play(page, 'First')
+  await page.keyboard.press('ControlOrMeta+p')
+
+  const player = page.locator('.player-overlay')
+  await player.getByRole('button', { name: 'Show lyrics' }).click()
+
+  for (const view of [ 'album art', 'audio analysis' ]) {
+    if (view === 'audio analysis')
+      await player.getByRole('button', { name: 'Show audio analysis' }).click()
+    for (const [ width, height ] of [[ 1300, 800 ], [ 900, 700 ], [ 700, 600 ], [ 500, 640 ]] as const) {
+      await resizeTo(app, width, height)
+      await atRest(player)
+      for (const part of [ '.track-title span', '.progress-section', '.playback-controls' ])
+        await expect(player.locator(part).first(), `${part}, ${view}, ${width}×${height}`).toBeInViewport({ ratio: 0.99 })
+    }
+  }
+})
+
 // What is asked for in the very moment that a dialog goes is not to be mistaken for asking
 // for what is there already.
 test('opens the player again in the moment that it closes', async ({ running: { page }}) => {
