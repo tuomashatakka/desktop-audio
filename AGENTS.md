@@ -320,7 +320,7 @@ does not load the cascade, so **no component test can catch this class of bug**;
 
 | | |
 |---|---|
-| `lyricsOpen` | hangs off the trailing edge; `.player-content` translates to meet it |
+| `lyricsOpen` | hangs off the trailing edge; `.player-content` translates to meet it, as far as there is air beside it. It ends where the seek bar or the transport begins (`anchor()`), for its lines are clicked |
 
 Audio processing is **not** here. It is its own overlay (`openOverlay('dsp')` →
 `DspView`), because sixteen faders, six knobs and a transport that has to stay

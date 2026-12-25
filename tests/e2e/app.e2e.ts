@@ -716,6 +716,18 @@ test('has the seek bar and the title on the window with the lyrics beside them, 
       await atRest(player)
       for (const part of [ '.track-title span', '.progress-section', '.playback-controls' ])
         await expect(player.locator(part).first(), `${part}, ${view}, ${width}×${height}`).toBeInViewport({ ratio: 0.99 })
+
+      // The lines are there to be clicked, and are over what else there is.
+      const isTaken = await player.evaluate(dialog =>
+        Array.from(dialog.querySelectorAll('.waveform-input, .playback-controls button, .player-volume :is(input, button), .player-actions button'))
+          .filter(control =>
+            control.checkVisibility())
+          .some(control => {
+            const { left, top, width: across, height: down } = control.getBoundingClientRect()
+            return [ 0.05, 0.5, 0.95 ].some(share =>
+              document.elementFromPoint(left + across * share, top + down / 2)?.closest('.player-lyrics'))
+          }))
+      expect(isTaken, `${view}, ${width}×${height}`).toBe(false)
     }
   }
 })

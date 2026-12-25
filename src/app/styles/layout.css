@@ -641,6 +641,9 @@ body::after {
   background:      var(--bg);
   container:       player / size;
 
+  /* There are two players, and each has its own. */
+  anchor-scope: --player-seek-bar, --player-transport;
+
   /*
    * The analysis view is an editorial page, not a denser artwork view: type down the
    * start, the spectrum standing free beside it, and the transport centred under both.
@@ -787,11 +790,13 @@ body::after {
    * under the type block, and the transport closes the page.
    */
   .progress-section {
-    order: 2;
+    order:       2;
+    anchor-name: --player-seek-bar;
   }
 
   .playback-controls {
-    order: 3;
+    order:       3;
+    anchor-name: --player-transport;
   }
 }
 
@@ -846,6 +851,11 @@ body::after {
       inset:       0 0 auto;
       inline-size: 100%;
       block-size:  var(--art-banner-h);
+    }
+
+    /* The lyrics are laid over it here, and dark type on a dark cover is not to be read. */
+    .player-view[data-lyrics][data-mode='default'] .player-art {
+      opacity: 0.2;
     }
 
     .album-art-card {

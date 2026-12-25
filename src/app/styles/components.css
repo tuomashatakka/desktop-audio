@@ -1989,17 +1989,24 @@
    * Always mounted, shown by `data-open` — `display` transitions with
    * `allow-discrete` and `@starting-style` supplies the pre-open frame, so it
    * leaves the same way it arrives. Same pairing as `Overlay`.
+   *
+   * It has the room between the actions and the seek bar or the transport, whichever is
+   * higher: its lines are there to be clicked, and would be instead of what is under them.
    */
   .player-lyrics {
-    --lyrics-fade: var(--sp-12);
+    --lyrics-fade: clamp(var(--sp-4), 7cqb, var(--sp-12));
 
     position:         absolute;
     z-index:          var(--z-sticky);
     inset-inline-end: var(--lyrics-inset-inline);
-    inset-block-end:  var(--lyrics-inset-block);
+    inset-block:      calc(var(--sp-8) * 2) var(--lyrics-inset-block);
+    inset-block-end:  max(anchor(--player-seek-bar top), anchor(--player-transport top));
+    align-self:       end;
+    margin-block-end: var(--sp-2);
     display:          none;
     inline-size:      min(40ch, 34vi);
     max-block-size:   62vb;
+    max-block-size:   stretch;
     overflow:         auto;
     font-size:        var(--text-sm);
     text-align:       end;
