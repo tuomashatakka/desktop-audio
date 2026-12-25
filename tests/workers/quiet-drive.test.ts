@@ -97,7 +97,8 @@ describe('a drive that does not answer', () => {
     await patiently(worker.call('scan', [ file('NAS') ]))
 
     const { asked } = drive
-    expect(asked).toBeLessThan(5)
+    // By the scan, and by whoever looks into what has changed of late.
+    expect(asked).toBeLessThan(20)
 
     // Each would keep a thread, and there are not that many.
     for (let i = 0; i < 10; i++)
@@ -110,6 +111,31 @@ describe('a drive that does not answer', () => {
     await put('NAS/new.mp3')
     await vi.waitFor(async () =>
       expect(titles((await scan(file('NAS'))).tracks)).toEqual([ path.join('NAS', 'new.mp3') ]))
+  })
+
+  it('is not asked for everything at once that has changed on it', async () => {
+    for (let i = 0; i < 60; i++)
+      await put(`NAS/${i}/1.mp3`)
+
+    const { worker, scan } = await openScanner()
+    await scan(file('NAS'))
+
+    for (let i = 0; i < 60; i++)
+      await put(`NAS/${i}/2.mp3`)
+    // Heard of by now, and about to be looked into.
+    await new Promise(resolve => {
+      setTimeout(resolve, 300)
+    })
+    goQuiet()
+    vi.advanceTimersByTime(2000)
+    await vi.waitFor(() =>
+      expect(drive.asked).toBeGreaterThan(0))
+    await new Promise(resolve => {
+      setTimeout(resolve, 200)
+    })
+    expect(drive.asked).toBeLessThan(10)
+    expect(worker.pushes.filter(({ type }) =>
+      type === 'error')).toEqual([])
   })
 
   it('does not take the folder that it is mounted in along', async () => {

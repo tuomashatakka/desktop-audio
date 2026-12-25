@@ -450,10 +450,15 @@ async function rescanDirty (): Promise<void> {
       dirty.push(suspect)
   })
 
-  const changed = await Promise.all([ ...new Set(dirty) ].map(existingFolder))
+  // Not all at once, however many there are: a drive that does not answer keeps each of them.
+  const existing = new Set<string>()
+  await forEachConcurrent(new Set(dirty), PARSE_CONCURRENCY, async location => {
+    const folder = await existingFolder(location)
+    if (folder !== null)
+      existing.add(folder)
+  })
 
-  const folders = [ ...new Set(changed.filter(folder =>
-    folder !== null)) ]
+  const folders = [ ...existing ]
   const topmost = folders.filter(folder =>
     !folders.some(other =>
       other !== folder && isWithin(folder, other)))
