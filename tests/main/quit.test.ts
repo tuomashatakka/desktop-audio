@@ -4,10 +4,15 @@ import { finishBeforeQuit } from '../../src/main/quit'
 
 
 const { app, flushStorageData, spawn } = vi.hoisted(() =>
-  ({ app:              { quit: vi.fn(), on: vi.fn(), relaunch: vi.fn(), releaseSingleInstanceLock: vi.fn() },
-    flushStorageData: vi.fn(),
-    spawn:            vi.fn(() =>
-      ({ unref: vi.fn() })) }))
+  ({ app: { quit:                      vi.fn(),
+    on:                        vi.fn(),
+    relaunch:                  vi.fn(),
+    releaseSingleInstanceLock: vi.fn(),
+    getAppPath:                () =>
+      '/app' },
+  flushStorageData: vi.fn(),
+  spawn:            vi.fn(() =>
+    ({ unref: vi.fn() })) }))
 
 vi.mock('node:child_process', () =>
   ({ spawn }))
@@ -152,11 +157,12 @@ describe('finishBeforeQuit', () => {
     attempt(events)
     await vi.waitFor(() =>
       expect(closing.wait).toHaveBeenCalled())
-    comeBack(open)
+    comeBack(open, [ '/music/a.mp3' ])
     closing.end(true)
     await vi.waitFor(() =>
       expect(app.quit).toHaveBeenCalledOnce())
     expect(open).not.toHaveBeenCalled()
-    expect(app.relaunch).toHaveBeenCalledOnce()
+    // With what it was wanted for, which nobody could be told any more.
+    expect(app.relaunch).toHaveBeenCalledExactlyOnceWith({ args: expect.arrayContaining([ '/music/a.mp3' ]) })
   })
 })
