@@ -35,5 +35,9 @@ export function setUp (openMedia = async (id: string) =>
 export const settle = () =>
   vi.advanceTimersByTimeAsync(0)
 
+/** Lets a deck go quiet as well, which is how it stops, jumps or is left. */
+export const hush = () =>
+  vi.advanceTimersByTimeAsync(50)
+
 export const current = (engine: PlaybackEngine) =>
   engine.getState().currentTrack?.id ?? null

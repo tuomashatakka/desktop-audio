@@ -375,6 +375,12 @@ Each deck has a **trim** ahead of its fader, for `evenVolume`. The gain comes fr
 stored beside the bars. `useWaveform` looks at the next track too, so that it starts at the
 right level instead of finding it.
 
+Whatever happens in the middle of a wave — a pause, a jump, a track that is left — goes through
+the deck's `Gate`, which is shut for as long as it takes, or it is heard as a click. So the
+element does what it was told some 30 ms later: `Deck.position` and the state say where things
+are *going*, and an A–B loop asks that much ahead (`lead`). Never call `audio.pause()` or set
+`currentTime` from outside `Deck`. A track is left on one deck while the next opens on the other.
+
 The device to play through is a setting, and `useOutput` only hands it to the engine while
 it is there. When it goes, playback pauses rather than carrying on through the speakers.
 

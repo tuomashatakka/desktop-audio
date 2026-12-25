@@ -13,7 +13,8 @@ export const audioElements: FakeAudio[] = []
 export const audioContexts: FakeAudioContext[] = []
 
 interface FakeGain {
-  readonly gain: ReturnType<typeof fakeParam>
+  readonly gain:    ReturnType<typeof fakeParam>
+  readonly connect: ReturnType<typeof vi.fn>
 }
 
 export class FakeAudio extends EventTarget {
@@ -96,6 +97,7 @@ export class FakeAudioContext {
   state = 'running'
   readonly currentTime = 0
   readonly sampleRate = 44_100
+  readonly baseLatency = 0.01
   readonly destination = {}
   readonly gains: FakeGain[] = []
   sinkId:         string

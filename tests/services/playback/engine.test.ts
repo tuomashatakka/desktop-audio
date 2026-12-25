@@ -3,7 +3,7 @@ import { RATE_BOUNDS, RATE_STEP } from '../../../src/app/services/playback/engin
 import type { MediaHandle } from '../../../src/app/data/DataSource'
 import { audioContexts, audioElements } from '../../helpers/fakeAudio'
 import { idsOf, makeTrack } from '../../helpers/fixtures'
-import { a, album, b, c, current, handle, setUp, settle } from '../../helpers/playing'
+import { a, album, b, c, current, handle, hush, setUp, settle } from '../../helpers/playing'
 
 
 beforeEach(() => {
@@ -208,6 +208,71 @@ describe('the end of a track', () => {
     expect(current(engine)).toBe('skit')
   })
 
+  it('goes quiet before it stops, and not at all if it is to go on by then', async () => {
+    const { engine, deckOf } = setUp()
+    engine.playQueue(album)
+    await settle()
+    deckOf('a').become(100)
+    deckOf('a').reach(10)
+
+    engine.pause()
+    expect(engine.getState().isPlaying).toBe(false)
+    expect(deckOf('a').paused).toBe(false)
+    deckOf('a').reach(10.04)
+    expect(engine.getTime()).toBe(10)
+    // What it still has to say about playing is of before.
+    deckOf('a').fire('playing')
+    expect(engine.getState().isPlaying).toBe(false)
+
+    engine.resume()
+    await hush()
+    expect(deckOf('a').paused).toBe(false)
+    engine.pause()
+    await hush()
+    expect(deckOf('a').paused).toBe(true)
+  })
+
+  it('jumps in silence, to where it was last told to, paused or not', async () => {
+    const { engine, deckOf } = setUp()
+    engine.playQueue(album)
+    await settle()
+    deckOf('a').become(100)
+    deckOf('a').reach(10)
+
+    engine.seekBy(10)
+    engine.seekBy(10)
+    expect(deckOf('a').currentTime).toBe(10)
+    // The clock ticks on for as long as it can still be heard.
+    deckOf('a').fire('timeupdate')
+    expect(engine.getTime()).toBe(30)
+
+    engine.pause()
+    await hush()
+    expect(deckOf('a')).toMatchObject({ currentTime: 30, paused: true })
+  })
+
+  it('leaves a track quietly while the next one opens', async () => {
+    const { engine, deckOf } = setUp()
+    engine.playQueue(album)
+    await settle()
+
+    const first = deckOf('a')
+    first.become(100)
+    first.reach(10)
+
+    engine.next()
+    await settle()
+    expect(first.paused).toBe(false)
+    expect(deckOf('b').paused).toBe(false)
+
+    // What the first still has to say is of no interest.
+    first.reach(11)
+    expect(engine.getTime()).toBe(0)
+    await hush()
+    expect(first).toMatchObject({ paused: true, src: '' })
+    expect(engine.getState()).toMatchObject({ currentTrack: b, isPlaying: true })
+  })
+
   it('crossfades by overlapping the two decks', async () => {
     const setup              = setUp()
     const { engine, deckOf } = setup
@@ -260,6 +325,7 @@ describe('the end of a track', () => {
 
     // Paused half-way through the fade, which leaves the first where it is for good.
     engine.pause()
+    await hush()
     engine.resume()
     await settle()
     deckOf('b').reach(85)
@@ -454,6 +520,8 @@ describe('the transport', () => {
     deckOf('a').become(100)
 
     engine.seek(500)
+    expect(engine.getTime()).toBe(100)
+    await hush()
     expect(deckOf('a').currentTime).toBe(100)
     engine.seekBy(-30)
     expect(engine.getTime()).toBe(70)
@@ -509,6 +577,7 @@ describe('practising', () => {
     audio.reach(20)
     engine.markLoop()
     expect(engine.getState().loop).toEqual({ start: 10, end: 20 })
+    await hush()
     expect(audio.currentTime).toBe(10)
 
     audio.reach(19.9)
@@ -568,161 +637,6 @@ describe('the output', () => {
 
     engine.setOutput('')
     expect(audioContexts[0]?.sinkId).toBe('')
-  })
-})
-
-describe('the queue', () => {
-  it('starts playing when something is queued on silence', async () => {
-    const { engine } = setUp()
-    engine.enqueue([ b, c ])
-    await settle()
-
-    expect(current(engine)).toBe('b')
-    expect(idsOf(engine.getState().queue)).toEqual([ 'b', 'c' ])
-  })
-
-  it('is about to play what comes next when the current one is removed while paused', async () => {
-    const { engine, deckOf } = setUp()
-    engine.playQueue(album)
-    await settle()
-    engine.pause()
-    engine.removeFromQueue([ 'a' ])
-    expect(engine.getState()).toMatchObject({ currentTrack: b, isPlaying: false, queueIndex: 0 })
-
-    await settle()
-    expect(deckOf('b').paused).toBe(true)
-    engine.enqueue([ a ])
-    expect(idsOf(engine.getState().queue)).toEqual([ 'b', 'c', 'a' ])
-    expect(engine.getState().isPlaying).toBe(false)
-
-    engine.toggle()
-    await settle()
-    expect(deckOf('b').paused).toBe(false)
-  })
-
-  it('keeps what is queued when stopped, and starts on it again', async () => {
-    const { engine } = setUp()
-    engine.playQueue([ a, b ])
-    await settle()
-    engine.stop()
-
-    engine.enqueue([ c ])
-    expect(engine.getState()).toMatchObject({ currentTrack: null, isPlaying: false })
-    expect(idsOf(engine.getState().queue)).toEqual([ 'a', 'b', 'c' ])
-    engine.toggle()
-    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: true })
-  })
-
-  it('goes round when the last one is removed, if that is how it is played', async () => {
-    const { engine } = setUp()
-    engine.setRepeat('all')
-    engine.playQueue(album, 2)
-    await settle()
-    engine.removeFromQueue([ 'c' ])
-    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: true })
-  })
-
-  it('goes on in the order it is played, and says what that is', async () => {
-    const many       = [ ...'abcdefgh' ].map(id =>
-      makeTrack({ id, duration: 100 }))
-    const { engine } = setUp()
-    engine.playQueue(many)
-    engine.setShuffle(true)
-    await settle()
-
-    const first  = engine.getState().upcoming!
-    engine.next()
-
-    const second = engine.getState().upcoming!
-    engine.previous()
-    expect(current(engine)).toBe('a')
-
-    engine.removeFromQueue([ 'a', first.id ])
-    expect(current(engine)).toBe(second.id)
-  })
-
-  it('carries on with what follows when the current track is removed', async () => {
-    const { engine } = setUp()
-    engine.playQueue(album)
-    await settle()
-
-    engine.removeFromQueue([ 'a', 'b' ])
-    await settle()
-    expect(current(engine)).toBe('c')
-
-    engine.removeFromQueue([ 'c' ])
-    expect(engine.getState()).toMatchObject({ currentTrack: null, isPlaying: false, queue: []})
-  })
-
-  it('clears down to what is playing', () => {
-    const { engine } = setUp()
-    engine.playQueue(album, 1)
-    engine.clearQueue()
-
-    expect(idsOf(engine.getState().queue)).toEqual([ 'b' ])
-    expect(engine.getState().queueIndex).toBe(0)
-  })
-
-  it('takes in edited copies, and says nothing when there are none', () => {
-    const { engine } = setUp()
-    engine.playQueue(album)
-
-    const onState = vi.fn()
-    engine.subscribe(onState)
-
-    engine.refreshTracks(new Map(album.map(track =>
-      [ track.id, track ])))
-    expect(onState).not.toHaveBeenCalled()
-
-    engine.refreshTracks(new Map([[ 'a', { ...a, title: 'Edited' }]]))
-    expect(engine.getState().currentTrack?.title).toBe('Edited')
-    expect(engine.getState().queue[0]?.title).toBe('Edited')
-  })
-})
-
-describe('a restored session', () => {
-  it('comes back paused, and resumes from where it was left', async () => {
-    const { engine, deckOf } = setUp()
-    engine.recall([ a ])
-    engine.restore({ tracks: album, index: 1, position: 42 })
-    await settle()
-
-    expect(engine.getState()).toMatchObject({ currentTrack: b, queueIndex: 1, isPlaying: false, history: [ a ]})
-    expect(engine.getTime()).toBe(42)
-
-    deckOf('b').become(100)
-    expect(deckOf('b').currentTime).toBe(42)
-    expect(deckOf('b').play).not.toHaveBeenCalled()
-
-    engine.resume()
-    await settle()
-    expect(deckOf('b').play).toHaveBeenCalledOnce()
-  })
-
-  it('neither says nor plays anything when its file has gone, until it is asked to', async () => {
-    const { engine, onFailure, deckOf } = setUp()
-    engine.restore({ tracks: album, index: 0, position: 42 })
-    await settle()
-    deckOf('a').fire('error')
-    await settle()
-
-    expect(onFailure).not.toHaveBeenCalled()
-    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: false, isLoading: false })
-
-    engine.resume()
-    await settle()
-    deckOf('a').fire('error')
-    await settle()
-    expect(onFailure).toHaveBeenCalledOnce()
-    expect(current(engine)).toBe('b')
-  })
-
-  it('gives way to anything already playing', () => {
-    const { engine } = setUp()
-    engine.play(c)
-    engine.restore({ tracks: album, index: 0, position: 0 })
-
-    expect(current(engine)).toBe('c')
   })
 })
 

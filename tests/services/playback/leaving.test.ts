@@ -5,7 +5,7 @@ import { PlaybackEngine } from '../../../src/app/services/playback/engine'
 import { audioContexts, audioElements } from '../../helpers/fakeAudio'
 import type { FakeAudio } from '../../helpers/fakeAudio'
 import { makeTrack } from '../../helpers/fixtures'
-import { a, album, b, current, handle, setUp, settle } from '../../helpers/playing'
+import { a, album, b, current, handle, hush, setUp, settle } from '../../helpers/playing'
 
 
 beforeEach(() => {
@@ -21,7 +21,8 @@ describe('turning in', () => {
 
   /** The gain everything goes through last, if it was made to go down. */
   const fades = () =>
-    (audioContexts[0]?.gains ?? []).filter(({ gain }) =>
+    (audioContexts[0]?.gains ?? []).filter(({ gain, connect }) =>
+      connect.mock.lastCall?.[0] === audioContexts[0]?.destination &&
       gain.linearRampToValueAtTime.mock.lastCall?.[0] === 0)
 
   /** Every level that gain was set to outright, in order. */
@@ -232,6 +233,7 @@ describe('a long track', () => {
     expect(deckOf('book').currentTime).toBe(5000)
 
     engine.previous()
+    await hush()
     expect(deckOf('book').currentTime).toBe(0)
   })
 
@@ -322,7 +324,7 @@ describe('a long track', () => {
     deckOf('book').reach(5000)
 
     engine.playQueue([ a, book ])
-    await settle()
+    await hush()
     deckOf('a').become(100)
     deckOf('a').reach(90)
     await settle()

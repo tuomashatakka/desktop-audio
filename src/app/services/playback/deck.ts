@@ -1,10 +1,11 @@
 /**
  * One media element, evened out and faded.
  *
- *     element ─ trim ─ fader ─ …
+ *     element ─ trim ─ fader ─ gate ─ …
  *
- * The trim is the track's own and stays put for as long as it plays; the fader
- * belongs to the handover from one track to the next.
+ * The trim is the track's own and stays put for as long as it plays; the fader belongs to
+ * the handover from one track to the next; the gate is shut for a moment around whatever
+ * would otherwise end with a click: a pause, a jump, a track that is left in the middle.
  *
  * The engine has two and alternates between them, which is what lets the next
  * track be open and buffered before the current one has finished — the gap
@@ -12,6 +13,8 @@
  * to load a file.
  */
 import type { MediaHandle } from '../../data/DataSource'
+import { Gate } from './gate'
+import { slide } from './slide'
 
 
 /** `HTMLMediaElement.HAVE_FUTURE_DATA`: enough to start without stalling. */
@@ -26,9 +29,13 @@ export class Deck {
   private media: MediaHandle | null = null
   private fader: GainNode | null = null
   private trim:  GainNode | null = null
+  private gate:  Gate | null = null
 
-  /** A jump asked for before the file had opened far enough to make it. */
+  /** A jump that waits: for the file to have opened far enough, or for silence. */
   private pendingSeek: number | null = null
+
+  /** What is to become of it once it is quiet. */
+  private ending: 'pause' | 'release' | null = null
 
   /** Bumped by every load, so an older one that resolves late can tell. */
   private generation = 0
@@ -45,6 +52,50 @@ export class Deck {
     // `media://` is another origin, and Web Audio is handed silence instead of
     // samples from one that was not requested with CORS.
     this.audio.crossOrigin = 'anonymous'
+
+    this.audio.addEventListener('loadedmetadata', () =>
+      this.jump())
+    // Not before there is sound to let through, or it would come in half-way up.
+    for (const type of [ 'playing', 'seeked' ])
+      this.audio.addEventListener(type, () => {
+        if (!this.audio.paused && !this.gate?.isClosing && this.pendingSeek === null)
+          this.gate?.open()
+      })
+  }
+
+  /** Do what there is to be done, by way of silence if there is anything to be heard. */
+  private turnQuietly (): void {
+    if (this.gate && this.ready && !this.audio.paused)
+      this.gate.close(() =>
+        this.turn())
+    else
+      this.turn()
+  }
+
+  private turn (): void {
+    const { ending } = this
+    this.ending      = null
+
+    if (ending === 'release') {
+      this.release()
+      return
+    }
+
+    const hasJumped = this.jump()
+    if (ending === 'pause')
+      this.audio.pause()
+    // Shut for nothing, as it turns out.
+    else if (!hasJumped && this.pendingSeek === null)
+      this.gate?.open()
+  }
+
+  private jump (): boolean {
+    if (this.pendingSeek === null || this.audio.readyState === 0)
+      return false
+
+    this.audio.currentTime = this.pendingSeek
+    this.pendingSeek       = null
+    return true
   }
 
   /** Route this deck through its own fader into `destination`. */
@@ -54,9 +105,11 @@ export class Deck {
 
     this.fader = context.createGain()
     this.trim  = context.createGain()
+    this.gate  = new Gate(context)
     context.createMediaElementSource(this.audio).connect(this.trim)
     this.trim.connect(this.fader)
-    this.fader.connect(destination)
+    this.fader.connect(this.gate.input)
+    this.gate.input.connect(destination)
     this.evenOut(0)
   }
 
@@ -117,20 +170,49 @@ export class Deck {
     return this.pendingSeek ?? this.audio.currentTime
   }
 
+  /** How long before a jump it has to be asked for, to be made in time. */
+  get lead (): number {
+    return this.gate?.lead ?? 0
+  }
+
+  /** Whether it has been told to stop, and is about to. */
+  get isEnding (): boolean {
+    return this.ending !== null
+  }
+
+  /** Start, or go on. The beginning of a track is as it was recorded; into the middle of one it slides. */
+  play (): Promise<void> {
+    this.ending = null
+
+    const isThere = this.pendingSeek === null
+    if (isThere && this.position === 0)
+      this.gate?.open(1)
+    // It was going quiet, and is not to stop any more.
+    else if (isThere && !this.audio.paused)
+      this.gate?.open()
+    // What is paused or still has a jump to make opens once there is something to be heard.
+    else if (!this.gate?.isClosing)
+      this.gate?.shut()
+    return this.audio.play()
+  }
+
+  pause (): void {
+    this.ending = 'pause'
+    this.turnQuietly()
+  }
+
+  /** Stop, and let go of the file once that cannot be heard. It is nobody's track from now on. */
+  leave (): void {
+    this.trackId = null
+    this.ending  = 'release'
+    this.turnQuietly()
+  }
+
   /** Jump, or as soon as there is something to jump within. */
   seek (time: number): void {
-    if (this.audio.readyState > 0) {
-      this.audio.currentTime = time
-      return
-    }
-
-    if (this.pendingSeek === null)
-      this.audio.addEventListener('loadedmetadata', () => {
-        if (this.pendingSeek !== null)
-          this.audio.currentTime = this.pendingSeek
-        this.pendingSeek = null
-      }, { once: true })
     this.pendingSeek = time
+    if (this.audio.readyState > 0)
+      this.turnQuietly()
   }
 
   /** Be at `time`, without the pause a jump takes where it is there already. */
@@ -152,20 +234,14 @@ export class Deck {
 
   /** Slide the fader `from` one level `to` another over `seconds`. */
   ramp (from: number, to: number, seconds: number): void {
-    if (!this.fader)
-      return
-
-    const { gain, context } = this.fader
-    const now               = context.currentTime
-
-    gain.cancelScheduledValues(now)
-    gain.setValueAtTime(from, now)
-    if (seconds > 0)
-      gain.linearRampToValueAtTime(to, now + seconds)
+    if (this.fader)
+      slide(this.fader, from, to, seconds)
   }
 
   /** Stop, and let go of the file. */
   release (): void {
+    this.gate?.shut()
+    this.ending = null
     this.generation++
     this.trackId     = null
     this.pendingSeek = null

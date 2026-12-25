@@ -193,9 +193,9 @@ export class PlaybackEngine {
 
   readonly pause = (): void => {
     clearTimeout(this.handoverTimer)
-    this.active.audio.pause()
+    this.active.pause()
     // Mid-crossfade there are two of them sounding.
-    this.standby.audio.pause()
+    this.standby.pause()
 
     // Said now rather than with the element's next event, or the position shown
     // hops a moment after everything else has come to a stop.
@@ -231,8 +231,8 @@ export class PlaybackEngine {
     this.leaveTrack()
     this.endWithTrack()
     clearTimeout(this.handoverTimer)
-    this.active.release()
-    this.standby.release()
+    this.active.leave()
+    this.standby.leave()
     this.queue = { ...this.queue, index: -1 }
     this.publishTime(0)
     this.publish({ isPlaying: false, isLoading: false, currentTrack: null, queueIndex: -1, duration: 0, loop: null })
@@ -593,6 +593,10 @@ export class PlaybackEngine {
           this.publish({ duration: deck.audio.duration })
       },
       playing: () => {
+        // Told to stop since, which it has yet to do.
+        if (deck.isEnding)
+          return
+
         this.failures = 0
         this.publish({ isPlaying: true, isLoading: false })
       },
@@ -645,11 +649,12 @@ export class PlaybackEngine {
 
     const { audio, position }   = this.active
     const { loop, rate, sleep } = this.state
-    this.publishTime(position)
 
-    // Looking for a place with nothing playing is no reason to go on to the next track.
+    // It stops a moment after it was told to, and jumps are announced as they are asked for.
+    // Nor is looking for a place in a track a reason to go on to the next one.
     if (!this.state.isPlaying)
       return
+    this.publishTime(position)
 
     // The clock timers go by stands still while the computer is asleep.
     if (isPast(sleep)) {
@@ -660,7 +665,7 @@ export class PlaybackEngine {
     clearTimeout(this.handoverTimer)
 
     if (loop && loop.end !== null) {
-      this.whenDue((loop.end - position) / rate, () =>
+      this.whenDue((loop.end - position) / rate - this.active.lead, () =>
         this.seek(loop.start))
       return
     }
@@ -733,6 +738,14 @@ export class PlaybackEngine {
     })
   }
 
+  /** Have the decks change places. @returns The one whose turn it was. */
+  private swapDecks (): Deck {
+    const outgoing = this.active
+    this.active    = this.standby
+    this.standby   = outgoing
+    return outgoing
+  }
+
   /** Make the prepared deck the playing one. `false` if none was prepared. */
   private handOver (fadeSeconds: number): boolean {
     clearTimeout(this.handoverTimer)
@@ -741,9 +754,7 @@ export class PlaybackEngine {
     if (!next || this.standby.trackId !== next.id || !this.standby.ready)
       return false
 
-    const outgoing = this.active
-    this.active    = this.standby
-    this.standby   = outgoing
+    const outgoing = this.swapDecks()
 
     // The outgoing track is left to play out its last milliseconds, or fade.
     if (fadeSeconds > 0) {
@@ -829,25 +840,20 @@ export class PlaybackEngine {
     const place = this.enter(index, track)
     this.publish({ isPlaying: true, isLoading: true })
 
-    // Already waiting on the other deck — "next" near the end of a track.
-    if (this.standby.trackId === track.id && this.standby.ready) {
-      const outgoing = this.active
-      this.active    = this.standby
-      this.standby   = outgoing
-      outgoing.release()
-      this.active.setLevel(1)
-      // It may be the one that was fading out, and all but over.
-      this.active.rewindTo(place)
-      await this.start()
-      return
-    }
+    // What was playing goes quiet on its deck while this opens on the other.
+    this.swapDecks().leave()
 
-    this.standby.release()
+    // Already waiting there, for "next" near the end of a track — unless it is still fading out.
+    const { trackId, ready, audio } = this.active
+    const isWaiting                 = trackId === track.id && ready && audio.paused
     this.active.setLevel(1)
+    if (isWaiting)
+      this.active.rewindTo(place)
 
     try {
+      const isLoaded = isWaiting || await this.active.load(track.id, this.options.openMedia, place)
       // Pausing while a file is still opening has to stick.
-      if (await this.active.load(track.id, this.options.openMedia, place) && this.state.isPlaying)
+      if (isLoaded && this.state.isPlaying)
         await this.start()
     }
     catch (error) {
@@ -856,11 +862,10 @@ export class PlaybackEngine {
   }
 
   private async start (): Promise<void> {
-    const { audio } = this.active
-    audio.loop      = this.repeatsTrack
+    this.active.audio.loop = this.repeatsTrack
 
     try {
-      await audio.play()
+      await this.active.play()
     }
     catch (error) {
       // A newer load or a pause got there first.
