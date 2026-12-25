@@ -1429,7 +1429,10 @@
     flex:       0 0 auto;
     align-self: center;
     opacity:    1;
-    translate:  0 0;
+
+    /* Not `0 0`, which is the same place but puts it over what is around it, and has its
+       shadow fall on the title. */
+    translate:  none;
 
     /* `align-self` is not an interpolable property — the *size* is what carries
        the change, and `.album-art-card` already transitions its width. */
