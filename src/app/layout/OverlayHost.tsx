@@ -18,6 +18,7 @@
 import { useUI } from '../contexts'
 import { Overlay } from '../components/atomic'
 import { PlayerWithMenu } from '../components/composite/PlayerWithMenu'
+import { useFullPlayer } from '../hooks/useFullPlayer'
 import { DspView } from '../views/DspView'
 import { SettingsView } from '../views/SettingsView'
 import { TagEditorView } from '../views/TagEditorView'
@@ -26,13 +27,14 @@ import { TagEditorView } from '../views/TagEditorView'
 /** See module docstring. */
 export function OverlayHost () {
   const { overlay, closeOverlay, editingTrackIds } = useUI()
+  const isFullPlayer                               = useFullPlayer()
 
   return <>
     {/* No `title` here, unlike the sheets below: that comes with a close button, and the
         player carries its own, grouped with the mode buttons in `.player-actions`. */}
     <Overlay
       className='player-overlay'
-      open={ overlay === 'player' }
+      open={ isFullPlayer }
       label='Now playing'
       variant='full'
       onClose={ closeOverlay }>

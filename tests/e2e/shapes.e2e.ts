@@ -117,6 +117,13 @@ test('has the seek bar and the title on the window with the lyrics beside them, 
 test('can have everything clicked that shows, in every view', async ({ running: { app, page }}) => {
   test.setTimeout(120_000)
 
+  // Everybody who plays on it is named, which once took all the room that there is.
+  const id = await row(page, 'First').getAttribute('data-track-id')
+  await page.evaluate(async track =>
+    await window.electronAPI!.updateTracks([ track ], { artist: 'Somebody & '.repeat(30), album: 'Everything '.repeat(30) }, false), id!)
+  await page.reload()
+
+
   const player = page.locator('.player-overlay')
   const press  = (key: string) => async () =>
     await page.keyboard.press(key)
@@ -137,7 +144,7 @@ test('can have everything clicked that shows, in every view', async ({ running: 
 
   for (const [ view, open ] of Object.entries(views)) {
     await open()
-    for (const [ width, height ] of [[ 1300, 800 ], [ 900, 640 ], [ 700, 600 ], [ 480, 640 ]] as const) {
+    for (const [ width, height ] of [[ 1300, 800 ], [ 900, 640 ], [ 700, 600 ], [ 480, 640 ], [ 700, 440 ], [ 350, 440 ], [ 560, 240 ], [ 250, 285 ]] as const) {
       await resizeTo(app, width, height)
       await atRest(page.locator('body'))
       await expect.poll(async () =>

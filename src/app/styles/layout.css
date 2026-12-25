@@ -865,7 +865,19 @@ body::after {
       border-radius: 0;
       background:    none;
       box-shadow:    none;
-      mask-image:    linear-gradient(#000 52%, transparent);
+
+      /* Away at the top as well, or the buttons there would have to be read off any cover. */
+      mask-image:    linear-gradient(
+        transparent,
+        rgb(0 0 0 / 12%) 12%,
+        rgb(0 0 0 / 45%) 20%,
+        rgb(0 0 0 / 85%) 28%,
+        #000 36%,
+        #000 52%,
+        rgb(0 0 0 / 85%) 60%,
+        rgb(0 0 0 / 30%) 80%,
+        transparent
+      );
     }
 
     .album-art-card img {
@@ -903,7 +915,7 @@ body::after {
  * transport off the bottom of the window rather than merely looking wrong.
  * The clamps cover 420px down to 340px and below in one curve.
  */
-@container player (max-height: 420px) {
+@container player (max-height: 440px) {
   .player-content {
     --art-size:           clamp(48px, 20cqb, 120px);
     --play-size:          clamp(var(--titlebar-h), 10cqb, 44px);

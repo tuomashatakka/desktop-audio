@@ -285,6 +285,10 @@ and the analysis layout is scoped `.player-overlay &[data-mode='analysis']`.
 
 #### Small windows go by shape
 
+What names the music gets one line each and an ellipsis: an artist can be thirty people, and
+wrapped they push the transport out. The full player is not opened over a window that is but a
+strip (`useFullPlayer`), and comes back with the room for it.
+
 Below the `normal` tier the player is the window: one thing under the other where it is tall,
 and with the cover to one side where it is wider than 3∶2 (`min-aspect-ratio`), as in
 `assets/screenshots/mini-player-*.png`. Height alone cannot tell: 700×440 and 350×440 are the

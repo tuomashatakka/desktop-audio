@@ -4,6 +4,7 @@ import { useAudio, useNowPlaying, usePlaybackTime, useSettings, useUI } from '..
 import type { PlayerMode, RepeatMode, Track } from '../../contexts'
 import { useHeightTier, useLyricsScroll, useWindowScale } from '../../hooks'
 import { useArtwork } from '../../hooks/useArtwork'
+import { useFullPlayer } from '../../hooks/useFullPlayer'
 import type { Loop } from '../../services/playback/state'
 import { nextSleep } from '../../services/playback/sleep'
 import type { Sleep } from '../../services/playback/sleep'
@@ -298,12 +299,12 @@ function PlayerVolume () {
  */
 function PlayerInfo ({ track }: PlayerInfoProps) {
   return <hgroup className='player-info'>
-    <h2 className='track-title'>
+    <h2 className='track-title' title={ track?.title }>
       <span>{track?.title ?? 'Nothing playing'}</span>
     </h2>
 
-    <p className='track-artist'>{track?.artist}</p>
-    <p className='track-album'>{track?.album}</p>
+    <p className='track-artist' title={ track?.artist }>{track?.artist}</p>
+    <p className='track-album' title={ track?.album }>{track?.album}</p>
   </hgroup>
 }
 
@@ -449,7 +450,7 @@ function playerAriaLabel (track: Track | null): string {
  */
 export function Player ({ expanded = false, onContextMenu }: PlayerProps) {
   const {
-    overlay, openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
+    openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
   }                                                                                                = useUI()
   const { currentTrack, queue, isPlaying, duration, loop, analyzer, toggle, seek, next, previous } = useAudio()
   const { scene, waveform, analysis, lyrics }                                                      = useNowPlaying()
@@ -478,7 +479,8 @@ export function Player ({ expanded = false, onContextMenu }: PlayerProps) {
   const showLyrics   = expanded && lyricsOpen
   // The overlay's copy stays mounted, and in whatever mode it was left, while
   // the overlay is closed. Nothing about it may keep drawing then.
-  const onScreen = expanded && overlay === 'player'
+  const isFullPlayer = useFullPlayer()
+  const onScreen     = expanded && isFullPlayer
 
   const markers = useMemo(() =>
     showBeatMarkers ? analysis.analysis?.beats : undefined, [ showBeatMarkers, analysis.analysis ])

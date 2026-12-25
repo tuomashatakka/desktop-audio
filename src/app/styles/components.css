@@ -1505,18 +1505,21 @@
      * the title's own size would fix the leading in px for the two lines under it.
      */
     > * {
-      margin:  0;
-      padding: 0;
+      margin:        0;
+      padding:       0;
+
+      /* One line each, however many are playing: a second one would push the transport out
+         of the bar. */
+      overflow:      hidden;
+      text-overflow: ellipsis;
+      white-space:   nowrap;
     }
 
     .track-title {
-      overflow:      hidden;
-      color:         var(--text);
-      font-size:     var(--title-size);
-      font-weight:   var(--font-semibold);
-      text-overflow: ellipsis;
-      white-space:   nowrap;
-      transition:    font-size var(--duration) var(--ease-emphasis);
+      color:       var(--text);
+      font-size:   var(--title-size);
+      font-weight: var(--font-semibold);
+      transition:  font-size var(--duration) var(--ease-emphasis);
     }
 
     .track-artist {
