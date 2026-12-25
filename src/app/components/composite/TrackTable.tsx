@@ -21,14 +21,14 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import { useUI } from '../../contexts'
-import type { Density, Grouping, Track } from '../../contexts'
+import type { Density, Grouping, Track, Sought } from '../../contexts'
 import { useLatestHandlers } from '../../hooks/useLatestHandlers'
 import { useRowDrop } from '../../hooks/useRowDrop'
 import { useRowSelection } from '../../hooks/useRowSelection'
 import type { ScrollWindow } from '../../hooks/useScrollWindow'
 import { useTableLayout } from '../../hooks/useTableLayout'
 import type { TableLayout } from '../../hooks/useTableLayout'
-import { useFollow, useTableScroll } from '../../hooks/useTableScroll'
+import { useFollow, useSought, useTableScroll } from '../../hooks/useTableScroll'
 import type { FolderRow } from '../../services/folderTree'
 import { setDragPayload } from '../../utils/dnd'
 import { afterPointerRelease, focusSoon } from '../../utils/events'
@@ -64,6 +64,10 @@ interface TrackTableProps {
   /** Given and not looked up, so that the whole table can be a moment behind as one. */
   readonly grouping: Grouping
   readonly density:  Density
+
+  /** A track to go to, if it is in the list; and to be told that it was looked for. */
+  readonly sought?:  Sought | null
+  readonly onFound?: () => void
 
   /** Which stay at this list it is, to have it scrolled as it was left when it is come back to. */
   readonly visit?: number
@@ -148,6 +152,8 @@ function Table ({
   grouping: wanted,
   naturalOrder = null,
   visit,
+  sought,
+  onFound,
 }: TrackTableProps) {
   const {
     columns, visible: visibleColumns, gridTemplate, toggleColumn, resizeColumn, reorderColumn, resetColumns, sort,
@@ -180,19 +186,22 @@ function Table ({
    */
   const showSkeleton = isLoading && (!isReady || tracks.length === 0)
 
+  const focusOn = (trackId: string) => {
+    setFocusedId(trackId)
+    focusSoon(() =>
+      scrollRef.current?.querySelector<HTMLElement>(`[data-track-id="${CSS.escape(trackId)}"]`))
+  }
+
   /** Move focus to the row at `index` of what is showing, mounting it if need be. */
   const focusRow = (index: number, event: KeyboardEvent) => {
     const track = visible[Math.max(0, Math.min(index, visible.length - 1))]
     if (!track)
       return
 
-    setFocusedId(track.id)
     reveal(track.id)
     if (event.shiftKey)
       selection.select(track.id, visibleIds, { range: true, toggle: false })
-
-    focusSoon(() =>
-      scrollRef.current?.querySelector<HTMLElement>(`[data-track-id="${CSS.escape(track.id)}"]`))
+    focusOn(track.id)
   }
 
   /** The selection, if `track` is part of it; otherwise just `track`. */
@@ -298,6 +307,7 @@ function Table ({
     onKeyDown: handleRowKey,
   } satisfies RowHandlers)
 
+  useSought(table, { sought, onFound, reveal, focus: focusOn })
   useFollow(reveal, isReady ? currentId : undefined, visit)
 
   const { dropIndex, dropHandlers } = useRowDrop({

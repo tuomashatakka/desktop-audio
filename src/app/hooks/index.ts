@@ -27,3 +27,4 @@ export * from './usePlayCounts'
 
 export * from './useMiniOnTop'
 export * from './usePlainEffects'
+export * from './useWindowTitle'

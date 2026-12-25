@@ -5,6 +5,7 @@
   flex-direction:  column;
   min-inline-size: 0;
   overflow:        hidden;
+  container:       library / inline-size;
 }
 
 
@@ -112,13 +113,6 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-
-  /* The grouping labels give way to the track list's width. */
-  @media (width <= 620px) {
-    .segmented:not([data-icon-only]) label {
-      padding-inline: var(--sp-2);
-    }
-  }
 }
 
 
@@ -128,11 +122,6 @@
   align-items:         center;
   gap:                 var(--sp-2);
   margin-inline-start: auto;
-
-  /* The two switches stop fitting beside the breadcrumb and wrap to a row. */
-  @media (width <= 720px) {
-    margin-inline-start: 0;
-  }
 }
 
 
@@ -169,6 +158,45 @@
 
   &[aria-expanded='false'] > .icon {
     rotate: 180deg;
+  }
+}
+
+
+/*
+ * No room beside the name of the place: the switches have a line of their own then, and
+ * fold away upwards, with what folds them left where it was.
+ */
+@container library (max-width: 760px) {
+  .toolbar-controls {
+    display: contents;
+  }
+
+  .layout-toggle {
+    margin-inline-start: auto;
+
+    > .icon {
+      rotate: -90deg;
+    }
+
+    &[aria-expanded='false'] > .icon {
+      rotate: 90deg;
+    }
+  }
+
+  .layout-options {
+    order:       1;
+    inline-size: 100%;
+
+    &:disabled {
+      display: none;
+    }
+  }
+}
+
+
+@container library (max-width: 480px) {
+  .library-toolbar .segmented:not([data-icon-only]) label {
+    padding-inline: var(--sp-2);
   }
 }
 

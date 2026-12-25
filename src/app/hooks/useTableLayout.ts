@@ -30,6 +30,7 @@ const GROUP_METRICS: Readonly<Record<Grouping, Omit<LayoutMetrics, 'rowHeight'>>
   // As tall as its cover, which stands beside the rows.
   album:  { headingHeight: 64, collapsedHeight: 56, leastHeight: 144, gap: 12 },
   artist: { headingHeight: 40, collapsedHeight: 40, leastHeight: 40, gap: 12 },
+  genre:  { headingHeight: 40, collapsedHeight: 40, leastHeight: 40, gap: 12 },
   path:   { headingHeight: 40, collapsedHeight: 40, leastHeight: 40, gap: 12 },
 }
 

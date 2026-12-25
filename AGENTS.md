@@ -436,7 +436,8 @@ MPRIS and routes the keys back — only while this app holds the audio.
 ## Context Menus
 
 Every menu is drawn in the page: `ContextMenu` (a `MenuList` inside `Popover`) for
-tracks, cards and playlists, a `<fieldset>` inside `Popover` for columns. A nested
+tracks, cards and playlists (`useTrackMenuHost` has the one for tracks, with the prompt it can
+end in), a `<fieldset>` inside `Popover` for columns. A nested
 `items` list replaces its parent rather than flying out beside it. `useTrackMenu`
 is the one place that says what can be done with a set of tracks.
 

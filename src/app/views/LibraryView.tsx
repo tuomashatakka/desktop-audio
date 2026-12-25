@@ -8,6 +8,7 @@ import { Button, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
 import { ContextMenu } from '../components/composite/ContextMenu'
 import type { MenuState } from '../components/composite/ContextMenu'
+import { useTrackMenuHost } from '../components/composite/TrackMenuHost'
 import { TrackTable } from '../components/composite/TrackTable'
 import { LibraryGrid } from '../components/composite/LibraryGrid'
 import { subfolderRows } from '../services/folderTree'
@@ -145,7 +146,7 @@ function useFolderRows (isOwnList: boolean) {
 export function LibraryView () {
   const {
     trail, visitId, selectedList, selectedGroup, selectFolder, selectGroup, selectPlaylist,
-    density, grouping, openOverlay,
+    density, grouping, openOverlay, sought, foundTrack,
   }                                                      = useUI()
   const { addPlaylist, hydrated, scanning, searchQuery } = useLibrary()
   const { playQueue, jumpTo, currentTrack, isPlaying }   = useAudio()
@@ -154,15 +155,7 @@ export function LibraryView () {
   const { tracks, playlist, removal, onReorder, naturalOrder, isPending } = useShownList()
   const folders                                                           = useFolderRows(naturalOrder !== null)
 
-  /** The tracks "New playlist…" was chosen for, held while the prompt is up. */
-  const [ playlistFor, setPlaylistFor ] = useState<readonly Track[] | null>(null)
-  const [ menu, setMenu ]               = useState<MenuState | null>(null)
-  const itemsFor                        = useTrackMenu({ onNewPlaylist: setPlaylistFor, removal })
-
-  const openMenu = useCallback((targets: readonly Track[], point: PopoverPoint) =>
-    setMenu({ items: itemsFor(targets), point }), [ itemsFor ])
-  const closeMenu = useCallback(() =>
-    setMenu(null), [])
+  const { openMenu, host }                                                = useTrackMenuHost(removal)
 
   const handlePlay = useCallback((list: readonly Track[], index: number) => {
     const track = list[index]
@@ -187,16 +180,19 @@ export function LibraryView () {
     ? <LibraryGrid
       key={ visitId }
       visit={ visitId }
+      sought={ sought }
       tracks={ tracks }
       query={ searchQuery }
       grouping={ grouping }
       density={ density }
+      onFound={ foundTrack }
       onOpen={ selectGroup }
       onPlay={ handlePlay }
       onContextMenu={ openMenu } />
     : <TrackTable
       key={ visitId }
       visit={ visitId }
+      sought={ sought }
       tracks={ tracks }
       query={ searchQuery }
       isLoading={ isLoading || isPending }
@@ -207,6 +203,7 @@ export function LibraryView () {
       grouping={ grouping }
       folders={ folders }
       naturalOrder={ naturalOrder }
+      onFound={ foundTrack }
       onPlay={ handlePlay }
       onContextMenu={ openMenu }
       onNavigate={ selectFolder }
@@ -242,18 +239,6 @@ export function LibraryView () {
   return <section className='library' aria-label='Library'>
     <LibraryToolbar tracks={ tracks } />
     {shown}
-    <ContextMenu menu={ menu } onClose={ closeMenu } />
-
-    {/* The new playlist starts with the tracks the menu was opened on, so what
-        was asked for is what is there when it opens. */}
-    <PromptDialog
-      open={ playlistFor !== null }
-      title='New Playlist'
-      placeholder='Playlist name...'
-      onConfirm={ name =>
-        selectPlaylist(addPlaylist(name, { trackIds: playlistFor?.map(track =>
-          track.id) })) }
-      onClose={ () =>
-        setPlaylistFor(null) } />
+    {host}
   </section>
 }

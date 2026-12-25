@@ -235,6 +235,38 @@ test('comes back to where one was among the folders, however long the list below
       element.scrollTop)).toBe(700)
 })
 
+test('goes to what is playing, wherever one has got to since', async ({ running: { page }, sandbox }) => {
+  const long = path.join(sandbox.root, 'long')
+  await fillWithTracks(long, 2400, 30)
+  await configure(page, long)
+  await expect(page.locator('.library-status')).toContainText('2,400 tracks', { timeout: 30_000 })
+
+  const search = page.locator('.titlebar-search input')
+  await search.fill('"song 1234"')
+  await expect(page.locator('.track-row')).toHaveCount(1)
+  await play(page, 'Song 1234')
+  await page.locator('.app-player').getByRole('button', { name: 'Pause' })
+    .click()
+  await search.fill('-song')
+
+  const playing = page.locator('.track-row[aria-current="true"]')
+  const show    = async () => {
+    await page.keyboard.press('ControlOrMeta+j')
+    await expect(playing).toBeInViewport({ ratio: 1 })
+    await expect(playing).toBeFocused()
+  }
+  await show()
+  await expect(search).toHaveValue('')
+
+  // In a group that is folded away, along with all the others.
+  await page.getByRole('group', { name: 'Group tracks by' }).getByText('Artist')
+    .click()
+  await page.locator('.group-toggle').first()
+    .click({ modifiers: [ 'Alt' ]})
+  await expect(page.locator('.track-row')).toHaveCount(0)
+  await show()
+})
+
 test('has the sections of the sidebar where they were dragged', async ({ running: { page }}) => {
   await openSidebar(page)
 

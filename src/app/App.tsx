@@ -2,13 +2,12 @@ import { useEffect } from 'react'
 import {
   AudioProvider, LibraryProvider, NowPlayingProvider, SettingsProvider, UIProvider, useAudio, useSettings,
 } from './contexts'
-import { Player } from './components/composite/Player'
 import { Notices } from './components/composite/Notices'
 import {
   useAmbientPalette, useAppearance, useAutoNowPlaying, useFileDrop, useInterfaceManners, useKeyboardShortcuts, useOpenedFiles,
-  usePlainEffects, usePlaybackSession, usePlayCounts, useMiniOnTop, useThemeApply,
+  usePlainEffects, usePlaybackSession, usePlayCounts, useMiniOnTop, useThemeApply, useWindowTitle,
 } from './hooks'
-import { AppLayout, LibrarySidebar, OverlayHost, Titlebar } from './layout'
+import { AppLayout, LibrarySidebar, OverlayHost, PlayerBar, Titlebar } from './layout'
 import { LibrarySearch } from './views/LibrarySearch'
 import { LibraryView } from './views/LibraryView'
 
@@ -63,6 +62,7 @@ function AppBehaviour () {
   usePlayCounts()
   useMiniOnTop()
   usePlainEffects()
+  useWindowTitle()
   useDocumentAppearance()
 
   return null
@@ -84,7 +84,7 @@ export function App () {
               }
               sidebar={ <LibrarySidebar /> }
               main={ <LibraryView /> }
-              player={ <Player /> }
+              player={ <PlayerBar /> }
               overlays={ <>
                 <OverlayHost />
                 <Notices />

@@ -20,6 +20,7 @@ adapter; `useKeyboardShortcuts` maps resolved actions onto app services.
 | `Cmd/Ctrl + Up/Down` | Change volume |
 | `L` | Toggle lyrics |
 | `Alt + Left/Right`, or a mouse's side buttons | Back or forward |
+| `Cmd/Ctrl + J` | Show what is playing in its list |
 | `Cmd/Ctrl + F` | Search |
 | `Cmd/Ctrl + ,` | Open settings |
 | `Cmd/Ctrl + L` | Open library |

@@ -146,6 +146,12 @@
 }
 
 
+/* Only there to be right-clicked. */
+.player-bar {
+  display: contents;
+}
+
+
 /* Back and forward, where a browser has them. */
 .titlebar-history {
   display:            flex;

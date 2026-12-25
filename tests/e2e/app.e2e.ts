@@ -375,7 +375,8 @@ test.describe('context menus', () => {
     await page.waitForTimeout(300)
     await menuItem(page, 'Add to playlist').click()
     await menuItem(page, 'New playlist…').click()
-    await page.getByPlaceholder('Playlist name...').fill('Mix')
+    await page.getByRole('dialog', { name: 'New Playlist' }).getByPlaceholder('Playlist name...')
+      .fill('Mix')
     await page.keyboard.press('Enter')
 
     await expect(page.getByRole('heading', { name: 'Mix' })).toBeVisible()

@@ -18,6 +18,7 @@ export const DEFAULT_KEYBINDINGS: readonly Keybinding[] = [
   { id: 'edit-tags', action: 'edit-tags', label: 'Edit tags', shortcut: 'mod+i' },
   { id: 'go-back', action: 'go-back', label: 'Back', shortcut: 'alt+arrowleft' },
   { id: 'go-forward', action: 'go-forward', label: 'Forward', shortcut: 'alt+arrowright' },
+  { id: 'go-to-playing', action: 'go-to-playing', label: 'Show what is playing in its list', shortcut: 'mod+j' },
   { id: 'open-library', action: 'open-library', label: 'Open library', shortcut: 'mod+l' },
   { id: 'open-player', action: 'open-player', label: 'Open now playing', shortcut: 'mod+p' },
   { id: 'toggle-lyrics', action: 'toggle-lyrics', label: 'Toggle lyrics', shortcut: 'l' },

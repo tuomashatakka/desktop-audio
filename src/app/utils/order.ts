@@ -6,6 +6,7 @@
  * `Track 10`, and `base` sensitivity files `Björk` with the Bs and ignores case.
  */
 import type { Track } from '../services/types'
+import { discOf } from './discs'
 
 
 const NUMERIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>([
@@ -42,7 +43,7 @@ export const compareText = (a: string, b: string): number =>
 
 /** Disc, then track, then title: the order a record plays in. */
 export const compareAlbumOrder: Comparator = (a, b) =>
-  (a.discNumber ?? 1) - (b.discNumber ?? 1) ||
+  discOf(a) - discOf(b) ||
   (a.trackNumber ?? UNNUMBERED) - (b.trackNumber ?? UNNUMBERED) ||
   compareText(a.title, b.title)
 

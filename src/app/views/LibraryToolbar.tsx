@@ -21,6 +21,7 @@ const GROUPINGS: readonly SegmentedOption<Grouping>[] = [
   { value: 'none', label: 'None' },
   { value: 'album', label: 'Album' },
   { value: 'artist', label: 'Artist' },
+  { value: 'genre', label: 'Genre' },
   { value: 'path', label: 'Folder' },
 ]
 

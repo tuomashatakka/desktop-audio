@@ -4,6 +4,7 @@ import type { KeybindingAction } from '../../keybindings'
 import { useAudio, useLibrary, useSettings, useUI } from '../contexts'
 import { RATE_STEP } from '../services/playback/engine'
 import { listen } from '../utils/events'
+import { useGoToPlaying } from './useGoToPlaying'
 import { useHistory } from './useHistory'
 import { useKeybindings } from './useKeybindings'
 import { useLatestHandlers } from './useLatestHandlers'
@@ -18,6 +19,7 @@ const EDITABLE_TARGETS = [
 
 /** Navigation and layout chords, which stay global even while typing. */
 const GLOBAL_EDITABLE_ACTIONS = new Set<KeybindingAction>([
+  'go-to-playing',
   'open-settings',
   'open-library',
   'open-player',
@@ -84,6 +86,7 @@ export function useKeyboardShortcuts (): void {
   const { volume, muted, setVolume, setMuted, shuffle, setShuffle }                     = useSettings()
   const { overlay, openOverlay, closeOverlay, toggleSidebar, toggleLyrics, editTracks } = useUI()
   const { goBack, goForward }                                                           = useHistory()
+  const goToPlaying                                                                     = useGoToPlaying()
   const { trackById }                                                                   = useLibrary()
   const { bindings }                                                                    = useKeybindings()
 
@@ -134,7 +137,8 @@ export function useKeyboardShortcuts (): void {
       else if (!isAsking())
         goBack()
     },
-    'go-forward': () => {
+    'go-to-playing': goToPlaying,
+    'go-forward':    () => {
       if (!overlay && !isAsking())
         goForward()
     },

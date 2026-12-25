@@ -262,4 +262,16 @@ describe('one DOM', () => {
       audioElements.length = 0
     }
   })
+
+  it('turns the volume with the wheel', async () => {
+    await renderPlayer({ expanded: true })
+
+    const slider = screen.getByRole('slider', { name: 'Volume' })
+    const before = Number((slider as HTMLInputElement).value)
+
+    fireEvent.wheel(slider, { deltaY: 240 })
+    expect(Number((slider as HTMLInputElement).value)).toBeCloseTo(before - 0.1)
+    fireEvent.wheel(slider, { deltaY: -120 })
+    expect(Number((slider as HTMLInputElement).value)).toBeCloseTo(before - 0.05)
+  })
 })

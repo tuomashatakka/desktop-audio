@@ -29,6 +29,7 @@ import { useStoredState } from '../hooks/useStoredState'
 import type { OwnList } from '../services/ownLists'
 import type { SortDir, SortKey } from '../utils/order'
 import { goBack, goForward, startAt, visit } from '../services/trail'
+import type { Track } from '../services/types'
 import type { Trail } from '../services/trail'
 import { moveBefore } from '../utils/list'
 import { readStored } from '../utils/storage'
@@ -39,7 +40,7 @@ const UIContext = createContext<UIContextValue | null>(null)
 const VIEW_KEY = 'desktop-audio-view'
 
 const DENSITIES: readonly Density[]  = [ 'compact', 'normal', 'relaxed', 'grid-sm', 'grid-lg' ]
-const GROUPINGS: readonly Grouping[] = [ 'none', 'album', 'artist', 'path' ]
+const GROUPINGS: readonly Grouping[] = [ 'none', 'album', 'artist', 'genre', 'path' ]
 
 /** As they are to begin with. */
 const SECTIONS: readonly SectionName[] = [ 'playback', 'collections', 'folders', 'playlists' ]
@@ -62,6 +63,7 @@ const INITIAL_VIEW: Omit<ViewState, keyof Scope> = {
   playerMode:      'default',
   lyricsOpen:      false,
   editingTrackIds: [],
+  sought:          null,
 }
 
 /** The dialogs that can sit over the library. Only one at a time. */
@@ -92,7 +94,7 @@ export type PlayerMode = 'default' | 'analysis'
 export type Density = 'compact' | 'normal' | 'relaxed' | 'grid-sm' | 'grid-lg'
 
 /** How tracks are grouped in the track table (`none` = flat list). */
-export type Grouping = 'none' | 'album' | 'artist' | 'path'
+export type Grouping = 'none' | 'album' | 'artist' | 'genre' | 'path'
 
 /** The groupings that produce buckets one can drill into. */
 export type BucketGrouping = Exclude<Grouping, 'none'>
@@ -107,6 +109,8 @@ export interface GroupScope {
   readonly key:      string
   readonly label:    string
 }
+
+export type Sought = { readonly track: Track }
 
 /** The two card-grid densities. */
 export type GridDensity = Extract<Density, 'grid-sm' | 'grid-lg'>
@@ -165,6 +169,9 @@ interface ViewState extends Scope {
 
   /** The tracks open in the tag editor; several are edited as one. */
   readonly editingTrackIds: readonly string[]
+
+  /** The track to be scrolled to. Another object each time, for it may be the same one again. */
+  readonly sought: Sought | null
 }
 
 /** The actions that change either. */
@@ -191,6 +198,13 @@ interface UIActions {
    * "52 tracks" open 147: the same album, but library-wide.
    */
   readonly selectGroup: (scope: GroupScope | null) => void
+
+  /**
+   * Have a list show a track, once it is there: the one that is showing, or else another —
+   * `null` for the whole library. It says so with `foundTrack`.
+   */
+  readonly goToTrack:  (track: Track, list?: OwnList | null) => void
+  readonly foundTrack: () => void
 
   /** Everything of a group, wherever in the library it is and wherever one is oneself. */
   readonly goToGroup: (scope: GroupScope) => void
@@ -290,9 +304,12 @@ export function UIProvider ({ children, value }: UIProviderProps) {
     const show = (change: Partial<typeof INITIAL_VIEW>) =>
       setState(current =>
         ({ ...current, ...change }))
-    const go = (change: Partial<Scope>) =>
+    const go = (change: Partial<Scope>) => {
+      // Whoever goes elsewhere has given up looking.
+      show({ sought: null })
       setTrail(current =>
         visit(current, { ...current.here.place, ...change }))
+    }
     const prefer = (change: Partial<ViewPreferences>) =>
       setPreferences(current =>
         ({ ...current, ...change }))
@@ -316,6 +333,13 @@ export function UIProvider ({ children, value }: UIProviderProps) {
         go({ ...NO_SCOPE, selectedList: list }),
       selectGroup: scope =>
         go({ selectedPlaylistId: null, selectedList: null, selectedGroup: scope }),
+      goToTrack: (track, list) => {
+        if (list !== undefined)
+          go({ ...NO_SCOPE, selectedList: list })
+        show({ sought: { track }})
+      },
+      foundTrack: () =>
+        show({ sought: null }),
       goToGroup: scope =>
         go({ ...NO_SCOPE, selectedGroup: scope }),
 

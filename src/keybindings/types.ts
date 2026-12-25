@@ -3,6 +3,7 @@ export type KeybindingAction =
   'faster' |
   'go-back' |
   'go-forward' |
+  'go-to-playing' |
   'mark-loop' |
   'mute' |
   'next-track' |

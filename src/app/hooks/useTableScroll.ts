@@ -6,14 +6,23 @@
  * heading where there is one: both stay put while the rows go under them.
  */
 import { useCallback, useEffect, useRef } from 'react'
+import type { Sought } from '../contexts'
+import { bucketKey } from '../utils/grouping'
 import { useScrollAnchor, wasLeft } from './useScrollAnchor'
 import type { Anchored } from './useScrollAnchor'
 import { useScrollWindow } from './useScrollWindow'
 import type { TableLayout } from './useTableLayout'
 
 
-/** `nearest` scrolls no further than it has to, `centre` puts it mid-window. */
+/** If it is out of view: `nearest` scrolls no further than it has to, `centre` puts it mid-window. */
 export type RevealAt = 'nearest' | 'centre'
+
+interface SoughtOptions {
+  readonly sought:  Sought | null | undefined
+  readonly onFound: (() => void) | undefined
+  readonly reveal:  (trackId: string, where: RevealAt) => void
+  readonly focus:   (trackId: string) => void
+}
 
 /**
  * @param list `contents` is what is listed, and in which order: a new one starts at the
@@ -72,9 +81,11 @@ export function useTableScroll (
     const highest = top + rowHeight - scroller.clientHeight
     const lowest  = top - headingHeight - headHeight()
 
-    scroller.scrollTop = where === 'centre'
-      ? (highest + top) / 2
-      : Math.min(lowest, Math.max(highest, scroller.scrollTop))
+    // What can be seen stays where it is.
+    if (scroller.scrollTop < highest || scroller.scrollTop > lowest)
+      scroller.scrollTop = where === 'centre'
+        ? (highest + top) / 2
+        : Math.min(lowest, Math.max(highest, scroller.scrollTop))
   }, [ placeOf, layout, rowHeight, headingHeight ])
 
   return { scrollRef, headRef, bodyRef, from, to, top, reveal }
@@ -105,4 +116,33 @@ export function useFollow (
       revealCurrent.current(trackId, 'centre')
     isReturn.current = false
   }, [ trackId ])
+}
+
+/**
+ * Goes to a track that is being looked for, opening the group it is in if need be. It may
+ * take until a search that hid it has been given up.
+ */
+export function useSought (
+  { isReady, grouping, collapsed, toggleGroup, placeOf }: TableLayout,
+  { sought, onFound, reveal, focus }: SoughtOptions
+): void {
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Scrolls to a row, once there is one; an imperative scroll no render can express.
+  useEffect(() => {
+    if (!sought || !isReady)
+      return
+
+    const { track } = sought
+    const group     = bucketKey(track, grouping)
+    if (collapsed.has(group)) {
+      toggleGroup(group, false)
+      return
+    }
+
+    if (!placeOf(track.id))
+      return
+
+    reveal(track.id, 'centre')
+    focus(track.id)
+    onFound?.()
+  }, [ sought, isReady, placeOf ])
 }

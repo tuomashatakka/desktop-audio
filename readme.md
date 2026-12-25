@@ -185,7 +185,7 @@ you scroll so the column header can pin to the top of the view.
 
 ![Library scrolled down with the column header pinned to the top](assets/screenshots/library-sticky-header.png)
 
-Tracks group by album, artist or folder, in three row densities or as a grid of
+Tracks group by album, artist, genre or folder, in three row densities or as a grid of
 covers; press the one that is on to switch it off again, and the caret beside them to put
 the lot away. The carets in the title bar — <kbd>Alt</kbd> with the arrow keys, or the side
 buttons of a mouse — go **back and forward** between the folders, albums and playlists you
@@ -203,6 +203,12 @@ that on. Deleting a playlist or removing a folder can be undone.
 **Collections** put themselves together: what was *added recently*, what is *played most*
 and what is *rated* best (right-click to give stars). A song counts as played once you have heard half of it, so
 skipping through an album does not. It is counted on your computer and stays there.
+
+**Search** takes words in any order, and more if you want it to: `"an exact phrase"`,
+`-without`, `artist:björk`, `genre:jazz`, `format:flac`, `year:1990-1999`, `rating:4+`,
+`bpm:<120`. <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>J</kbd> goes to the song that is playing,
+wherever you have got to since, and right-clicking the player at the bottom has everything
+that can be done with it.
 
 Playlists come and go as `.m3u8` files: export one from its menu, import one from the
 sidebar or by dropping it on the window. Tracks are recognised by the end of their

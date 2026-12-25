@@ -8,10 +8,10 @@
  */
 /* eslint-disable react-strict/no-style-prop -- Where a card is, and how wide, is
    runtime geometry; CSS still owns what it looks like. */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { useSettings, useUI } from '../../contexts'
-import type { GridDensity, Grouping, GroupScope, Track } from '../../contexts'
+import type { GridDensity, Grouping, GroupScope, Track, Sought } from '../../contexts'
 import { useArranged } from '../../hooks/useArranged'
 import type { Arrangement } from '../../hooks/useArranged'
 import { useElementWidth } from '../../hooks/useElementWidth'
@@ -20,7 +20,8 @@ import { useScrollWindow } from '../../hooks/useScrollWindow'
 import { TITLE_ORDER, useSortOrder } from '../../hooks/useSortOrder'
 import { setDragPayload } from '../../utils/dnd'
 import type { DragPayload } from '../../utils/dnd'
-import { afterPointerRelease } from '../../utils/events'
+import { afterPointerRelease, focusSoon } from '../../utils/events'
+import { bucketKey } from '../../utils/grouping'
 import { layoutGrid } from '../../utils/gridLayout'
 import type { GridLayout } from '../../utils/gridLayout'
 import type { GroupBlock } from '../../utils/grouping'
@@ -39,6 +40,10 @@ const GAP = 8
 const NOTHING: Pick<Arrangement, 'grouping' | 'groups' | 'tracks' | 'indexOf'> = { grouping: 'none', groups: [], tracks: [], indexOf: new Map() }
 
 interface LibraryGridProps {
+
+  /** A track to go to, or to what it is in; and to be told that it was looked for. */
+  readonly sought?:  Sought | null
+  readonly onFound?: () => void
 
   /** Which stay at this list it is, to have it scrolled as it was left when it is come back to. */
   readonly visit?: number
@@ -159,7 +164,7 @@ function GridCard ({ card, index, count, layout, onOpen, onPlay, onContextMenu }
   </li>
 }
 
-export function LibraryGrid ({ visit, tracks, query, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
+export function LibraryGrid ({ visit, sought, onFound, tracks, query, grouping, density, onOpen, onPlay, onContextMenu }: LibraryGridProps) {
   const scrollRef         = useRef<HTMLDivElement>(null)
   const listRef           = useRef<HTMLUListElement>(null)
   const { sort, setSort } = useUI()
@@ -197,6 +202,22 @@ export function LibraryGrid ({ visit, tracks, query, grouping, density, onOpen, 
       return index < 0 ? undefined : layout.position(index).y
     },
   })
+
+  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Scrolls to a card, once there is one; an imperative scroll no render can express.
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!sought || !arrangement || !scroller)
+      return
+
+    const index = indexOf(grouping === 'none' ? sought.track.id : bucketKey(sought.track, grouping))
+    if (index < 0)
+      return
+
+    scroller.scrollTop = layout.position(index).y - scroller.clientHeight / 3
+    focusSoon(() =>
+      listRef.current?.querySelector<HTMLElement>(`[data-index="${index}"] .card-open`))
+    onFound?.()
+  }, [ sought, arrangement ])
 
   const { start, end } = layout.cardsIn(from, to)
   const cards          = Array.from({ length: end - start }, (_, i) =>

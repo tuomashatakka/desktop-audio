@@ -19,6 +19,9 @@ import { PlayerPractice } from './PlayerPractice'
 
 
 /** Cycle order for the repeat button: off → whole queue → single track. */
+/** How far a wheel has to turn for the whole of the volume: twenty notches. */
+const WHEEL_PER_VOLUME = 2400
+
 const REPEAT_CYCLE: Record<RepeatMode, RepeatMode> = {
   none: 'all',
   all:  'one',
@@ -255,7 +258,10 @@ function PlayerProgress ({ trackId, duration, waveform, markers, loop, onSeek }:
 function PlayerVolume () {
   const { volume, muted, setVolume, setMuted } = useSettings()
 
-  return <fieldset className='player-volume'>
+  return <fieldset
+    className='player-volume'
+    onWheel={ event =>
+      setVolume(volume - event.deltaY / WHEEL_PER_VOLUME) }>
     <legend className='sr-only'>Volume</legend>
 
     <IconButton

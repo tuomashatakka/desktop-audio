@@ -9,6 +9,7 @@
 import type { Grouping, Track } from '../contexts'
 import { compareAlbumOrder, compareText } from './order'
 import type { Comparator } from './order'
+import { recordFolder } from './discs'
 import { basename, parentDir } from './paths'
 import { runNow, sortSteps, STEP } from './schedule'
 import type { Steps } from './schedule'
@@ -17,11 +18,15 @@ import type { Steps } from './schedule'
 /** Joins the two halves of a key; a zero-width space never occurs in a tag. */
 const JOIN = '​'
 
+const NO_GENRE = 'Unknown Genre'
+
 /** The order tracks take inside a bucket when the user has not picked one. */
 const NATURAL_ORDER: Readonly<Record<Exclude<Grouping, 'none'>, Comparator>> = {
   album:  compareAlbumOrder,
   artist: (a, b) =>
     compareText(a.album, b.album) || compareAlbumOrder(a, b),
+  genre: (a, b) =>
+    compareText(a.artist, b.artist) || compareText(a.album, b.album) || compareAlbumOrder(a, b),
   path: (a, b) =>
     compareText(basename(a.path), basename(b.path)),
 }
@@ -41,11 +46,14 @@ export interface GroupBlock {
  * tag the folder stands in for it rather than the track's own artist, because
  * one guest appearance ("A feat. B") would otherwise split the record in two,
  * and a compilation into as many albums as it has tracks.
+ *
+ * A genre is one however it is spelt: tags are full of `Rock` and `rock`.
  */
 export function bucketKey (track: Track, grouping: Grouping): string {
   switch (grouping) {
-    case 'album': return `${track.albumArtist || parentDir(track.path)}${JOIN}${track.album}`
+    case 'album': return `${track.albumArtist || recordFolder(track.path)}${JOIN}${track.album}`
     case 'artist': return track.albumArtist || track.artist || 'Unknown Artist'
+    case 'genre': return (track.genre || NO_GENRE).toLowerCase()
     case 'path': return parentDir(track.path)
     default: return ''
   }
@@ -65,9 +73,11 @@ function artistOf (tracks: readonly Track[]): string {
 function describe (key: string, tracks: readonly Track[], grouping: Grouping): GroupBlock {
   const count = `${tracks.length} track${tracks.length === 1 ? '' : 's'}`
 
-  return grouping === 'album'
-    ? { key, tracks, label: tracks[0]?.album || 'Unknown Album', subtitle: `${artistOf(tracks)} · ${count}` }
-    : { key, tracks, label: key, subtitle: count }
+  switch (grouping) {
+    case 'album': return { key, tracks, label: tracks[0]?.album || 'Unknown Album', subtitle: `${artistOf(tracks)} · ${count}` }
+    case 'genre': return { key, tracks, label: tracks[0]?.genre || NO_GENRE, subtitle: count }
+    default: return { key, tracks, label: key, subtitle: count }
+  }
 }
 
 /**

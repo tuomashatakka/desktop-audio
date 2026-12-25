@@ -18,7 +18,7 @@ import { bucketKey } from '../utils/grouping'
 
 const RATINGS = [ 5, 4, 3, 2, 1 ] as const
 
-interface TrackMenuOptions {
+export interface TrackMenuOptions {
 
   /** Start a new playlist from these tracks; asking for its name is the caller's. */
   readonly onNewPlaylist: (tracks: readonly Track[]) => void
@@ -27,7 +27,7 @@ interface TrackMenuOptions {
   readonly removal?: {
     readonly label:    string
     readonly onRemove: (trackIds: readonly string[]) => void
-  }
+  } | undefined
 }
 
 const starsText = (stars: number) =>
