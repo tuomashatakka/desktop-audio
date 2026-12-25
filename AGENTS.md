@@ -344,6 +344,13 @@ system (`data-height-tier` on `.app-shell`, written from JS) and by the
 `@container player` blocks in `layout.css`. Renaming one means rewriting that
 system.
 
+#### Whatever shows can be clicked
+
+`tests/e2e/shapes` asks every control of every view, in several sizes of window, whether a
+click on it would arrive (`outOfReach`). A new view goes into its list. Where there is no room
+for the sidebar beside the library it is a drawer (`useDrawer`): over it, and gone again with
+the first choice made in it or the first click beside it. `data-sidebar-drawer` says so to CSS.
+
 ### The analysis view looks like its picture
 
 `assets/screenshots/now-playing-harmony.png` is what it is meant to be: the title, the

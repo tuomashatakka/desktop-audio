@@ -29,7 +29,7 @@ export default defineConfig({
   reporter:   isCi ? [[ 'list' ], [ 'github' ]] : 'list',
   use:        { trace: isCi ? 'retain-on-failure' : 'off' },
   projects:   [
-    { name: 'app', testMatch: [ 'app.e2e.ts', 'lists.e2e.ts', 'life.e2e.ts' ]},
+    { name: 'app', testMatch: [ 'app.e2e.ts', 'lists.e2e.ts', 'life.e2e.ts', 'shapes.e2e.ts' ]},
     { name: 'packaged', testMatch: 'packaged.e2e.ts' },
   ],
 })

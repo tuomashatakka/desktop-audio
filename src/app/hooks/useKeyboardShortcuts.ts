@@ -3,7 +3,7 @@ import { actionForEvent } from '../../keybindings'
 import type { KeybindingAction } from '../../keybindings'
 import { useAudio, useLibrary, useSettings, useUI } from '../contexts'
 import { RATE_STEP } from '../services/playback/engine'
-import { listen } from '../utils/events'
+import { isAsking, listen } from '../utils/events'
 import { useGoToPlaying } from './useGoToPlaying'
 import { useHistory } from './useHistory'
 import { useKeybindings } from './useKeybindings'
@@ -70,9 +70,6 @@ function shouldIgnoreEvent (event: KeyboardEvent, action: KeybindingAction): boo
 }
 
 /** Whether there is a question over the library, which does not go on behind it. */
-const isAsking = (): boolean =>
-  document.querySelector('dialog[open]') !== null
-
 function focusSearch (): void {
   document.querySelector<HTMLInputElement>('.titlebar-search input')?.select()
 }

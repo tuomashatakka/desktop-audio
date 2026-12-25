@@ -19,10 +19,6 @@ const FORMATS = path.resolve('tests/fixtures/audio')
 const rightClick = async (page: Page, title: string) =>
   await row(page, title).click({ button: 'right' })
 
-const resizeTo = async (app: ElectronApplication, width: number, height: number) =>
-  await app.evaluate(({ BrowserWindow }, size) =>
-    BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
-
 test.describe('the library', () => {
   test('lists what is in the folder, by its tags, and finds things in it', async ({ running: { page }}) => {
     await expect(row(page, 'First')).toContainText('Xylo')
@@ -502,55 +498,6 @@ test.describe('tags', () => {
   })
 })
 
-// Only one control can resize the window, and below a certain height nothing
-// else is on screen. A layout that hides it is a room with no door.
-test('the window can be shrunk to a mini player and brought back', async ({ running: { app, page }}) => {
-  await play(page, 'First')
-
-  const player = page.locator('.app-player')
-
-  await row(page, 'First').click()
-  await page.locator('.app-player .window-size-toggle').click()
-  await expect.poll(async () =>
-    await page.evaluate(() =>
-      innerHeight)).toBeLessThan(400)
-
-  // Anything between a square and a ribbon, and nothing that is there sticks out of it.
-  for (const [ width, height ] of [[ 700, 440 ], [ 350, 440 ], [ 560, 240 ], [ 250, 285 ], [ 260, 170 ], [ 400, 120 ], [ 300, 72 ]] as const) {
-    await resizeTo(app, width, height)
-    await expect(player.locator('.track-title')).toBeInViewport()
-    await expect(player.locator('.window-size-toggle')).toBeInViewport({ ratio: 1 })
-    await expect(player.locator('.waveform-progress')).toBeInViewport({ ratio: 1 })
-    await expect(player.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 })
-    if (height > 160)
-      await expect(player.getByRole('button', { name: 'Pause' })).toBeInViewport({ ratio: 1 })
-  }
-
-  await player.locator('.window-size-toggle').click()
-  await expect.poll(async () =>
-    await page.evaluate(() =>
-      innerHeight)).toBeGreaterThan(500)
-})
-
-// Three things are never to be behind a mode, a layer or the edge of the window.
-test('the full player keeps its title, seek bar and transport on screen at any size', async ({ running: { app, page }}) => {
-  await row(page, 'First').dblclick()
-
-  const player = page.locator('.player-overlay')
-
-  for (const view of [ 'default', 'analysis' ]) {
-    await expect(player.locator('.player-view')).toHaveAttribute('data-mode', view)
-    for (const [ width, height ] of [[ 1200, 800 ], [ 720, 800 ], [ 640, 560 ], [ 480, 700 ], [ 360, 500 ]] as const) {
-      await resizeTo(app, width, height)
-      for (const part of [ '.track-title', '.progress-section', '.playback-controls' ])
-        await expect(player.locator(part), `${part} in ${view}, ${width}×${height}`).toBeInViewport({ ratio: 1 })
-    }
-    await resizeTo(app, 1200, 800)
-    if (view === 'default')
-      await player.locator('.analysis-toggle').click()
-  }
-})
-
 test('slows down, and goes round a loop', async ({ running: { page }}) => {
   await row(page, 'First').dblclick()
 
@@ -681,55 +628,6 @@ test('stays responsive while thousands of files are scanned', async ({ running: 
 
   expect(inPage).toBeLessThan(MAX_STALL_MS)
   expect(inMain).toBeLessThan(MAX_STALL_MS)
-})
-
-test('has everything of the analysis view in reach, at any size of the window', async ({ running: { app, page }}) => {
-  await play(page, 'First')
-  await page.keyboard.press('ControlOrMeta+p')
-
-  const player = page.locator('.player-overlay')
-  await player.getByRole('button', { name: 'Show audio analysis' }).click()
-
-  for (const [ width, height ] of [[ 1200, 800 ], [ 900, 700 ], [ 800, 600 ], [ 700, 480 ], [ 420, 520 ], [ 640, 340 ]] as const) {
-    await resizeTo(app, width, height)
-    await expect(player.locator('.track-title')).toBeInViewport({ ratio: 1 })
-    await expect(player.locator('.waveform-progress')).toBeInViewport({ ratio: 1 })
-
-    // A trial click fails where something else would be hit.
-    for (const name of [ /^Shuffle/, 'Previous', 'Pause', 'Next', /^Repeat/ ])
-      await player.getByRole('button', { name }).click({ trial: true })
-  }
-})
-
-test('has the seek bar and the title on the window with the lyrics beside them, in either view', async ({ running: { app, page }}) => {
-  await play(page, 'First')
-  await page.keyboard.press('ControlOrMeta+p')
-
-  const player = page.locator('.player-overlay')
-  await player.getByRole('button', { name: 'Show lyrics' }).click()
-
-  for (const view of [ 'album art', 'audio analysis' ]) {
-    if (view === 'audio analysis')
-      await player.getByRole('button', { name: 'Show audio analysis' }).click()
-    for (const [ width, height ] of [[ 1300, 800 ], [ 900, 700 ], [ 700, 600 ], [ 500, 640 ]] as const) {
-      await resizeTo(app, width, height)
-      await atRest(player)
-      for (const part of [ '.track-title span', '.progress-section', '.playback-controls' ])
-        await expect(player.locator(part).first(), `${part}, ${view}, ${width}×${height}`).toBeInViewport({ ratio: 0.99 })
-
-      // The lines are there to be clicked, and are over what else there is.
-      const isTaken = await player.evaluate(dialog =>
-        Array.from(dialog.querySelectorAll('.waveform-input, .playback-controls button, .player-volume :is(input, button), .player-actions button'))
-          .filter(control =>
-            control.checkVisibility())
-          .some(control => {
-            const { left, top, width: across, height: down } = control.getBoundingClientRect()
-            return [ 0.05, 0.5, 0.95 ].some(share =>
-              document.elementFromPoint(left + across * share, top + down / 2)?.closest('.player-lyrics'))
-          }))
-      expect(isTaken, `${view}, ${width}×${height}`).toBe(false)
-    }
-  }
 })
 
 // What is asked for in the very moment that a dialog goes is not to be mistaken for asking

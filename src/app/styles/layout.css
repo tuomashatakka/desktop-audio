@@ -79,7 +79,7 @@
   }
 
   /* No room for both: it comes in over the library instead of beside it. */
-  @media (width <= 520px) {
+  .app-shell[data-sidebar-drawer] & {
     position:           absolute;
     z-index:            var(--z-handle);
     inset-block:        0;
@@ -88,10 +88,10 @@
     transition:
       translate var(--duration) var(--ease-emphasis),
       opacity var(--duration-fast) var(--ease);
+  }
 
-    .app-shell:not([data-sidebar-open]) & {
-      translate: -100% 0;
-    }
+  .app-shell[data-sidebar-drawer]:not([data-sidebar-open]) & {
+    translate: -100% 0;
   }
 }
 

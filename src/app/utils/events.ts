@@ -44,6 +44,13 @@ export function listenAll (target: EventTarget, handlers: EventHandlers): Subscr
     controller.abort() }
 }
 
+/** Whether something is open that is to be answered, or left, before anything else is. */
+export function isAsking (): boolean {
+  return document.querySelector('dialog[open]') !== null ||
+    Array.from(document.querySelectorAll('[popover=auto]')).some(popover =>
+      popover.matches(':popover-open'))
+}
+
 /** Binds one listener; dispose the result to remove it. */
 export function listen (target: EventTarget, type: string, handler: (event: Event) => void): Subscription {
   return listenAll(target, { [type]: handler })

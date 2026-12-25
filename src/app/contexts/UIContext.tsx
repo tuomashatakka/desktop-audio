@@ -25,6 +25,7 @@ import type { ReactNode, SetStateAction } from 'react'
 import { createContext, useContext, useMemo, useState } from 'react'
 import { useColumnConfig } from '../hooks/useColumnConfig'
 import type { ColumnConfigApi } from '../hooks/useColumnConfig'
+import { useDrawer } from '../hooks/useDrawer'
 import { useStoredState } from '../hooks/useStoredState'
 import type { OwnList } from '../services/ownLists'
 import type { SortDir, SortKey } from '../utils/order'
@@ -58,7 +59,7 @@ const NO_SCOPE: Scope = {
   selectedGroup:      null,
 }
 
-const INITIAL_VIEW: Omit<ViewState, keyof Scope> = {
+const INITIAL_VIEW: Omit<ViewState, keyof Scope | 'isDrawer'> = {
   overlay:         null,
   playerMode:      'default',
   lyricsOpen:      false,
@@ -170,17 +171,23 @@ interface ViewState extends Scope {
   /** The tracks open in the tag editor; several are edited as one. */
   readonly editingTrackIds: readonly string[]
 
+  /** Whether the sidebar comes in over the library, for want of room beside it. */
+  readonly isDrawer: boolean
+
   /** The track to be scrolled to. Another object each time, for it may be the same one again. */
   readonly sought: Sought | null
 }
 
 /** The actions that change either. */
 interface UIActions {
-  readonly openOverlay:    (name: OverlayName) => void
-  readonly closeOverlay:   () => void
-  readonly setPlayerMode:  (mode: PlayerMode) => void
-  readonly toggleLyrics:   () => void
-  readonly toggleSidebar:  () => void
+  readonly openOverlay:   (name: OverlayName) => void
+  readonly closeOverlay:  () => void
+  readonly setPlayerMode: (mode: PlayerMode) => void
+  readonly toggleLyrics:  () => void
+  readonly toggleSidebar: () => void
+
+  /** The sidebar has been of use. It only goes where it is in the way. */
+  readonly closeDrawer:    () => void
   readonly selectFolder:   (path: string | null) => void
   readonly selectPlaylist: (id: string | null) => void
 
@@ -299,6 +306,8 @@ export function UIProvider ({ children, value }: UIProviderProps) {
     startAt(NO_SCOPE))
   const [ preferences, setPreferences ] = useStoredState(VIEW_KEY, normalizeView)
   const columnConfig                    = useColumnConfig()
+  const { isDrawer, ...drawer }         = useDrawer()
+  const { setIsOpen }                   = drawer
 
   const actions = useMemo<UIActions>(() => {
     const show = (change: Partial<typeof INITIAL_VIEW>) =>
@@ -307,6 +316,7 @@ export function UIProvider ({ children, value }: UIProviderProps) {
     const go = (change: Partial<Scope>) => {
       // Whoever goes elsewhere has given up looking, and wants to see where that is.
       show({ sought: null, overlay: null })
+      setIsOpen(false)
       setTrail(current =>
         visit(current, { ...current.here.place, ...change }))
     }
@@ -315,8 +325,10 @@ export function UIProvider ({ children, value }: UIProviderProps) {
         ({ ...current, ...change }))
 
     return {
-      openOverlay: overlay =>
-        show({ overlay }),
+      openOverlay: overlay => {
+        show({ overlay })
+        setIsOpen(false)
+      },
       closeOverlay: () =>
         show({ overlay: null }),
       setPlayerMode: playerMode =>
@@ -367,15 +379,22 @@ export function UIProvider ({ children, value }: UIProviderProps) {
           ({ ...current,
             sectionOrder: moveBefore(current.sectionOrder, section =>
               section, new Set([ name ]), before) })),
-      toggleSidebar: () =>
-        setPreferences(current =>
-          ({ ...current, sidebarOpen: !current.sidebarOpen })),
+      toggleSidebar: () => {
+        if (isDrawer)
+          setIsOpen(isOpen =>
+            !isOpen)
+        else
+          setPreferences(current =>
+            ({ ...current, sidebarOpen: !current.sidebarOpen }))
+      },
+      closeDrawer: () =>
+        setIsOpen(false),
       setSidebarWidth: width =>
         setPreferences(current =>
           ({ ...current,
             sidebarWidth: clampSidebarWidth(typeof width === 'function' ? width(current.sidebarWidth) : width) })),
     }
-  }, [ setPreferences ])
+  }, [ setPreferences, isDrawer, setIsOpen ])
 
   // `value` is the test-injection escape hatch — spread last so a test can
   // override any slice of this without having to build all of it.
@@ -384,12 +403,14 @@ export function UIProvider ({ children, value }: UIProviderProps) {
       ...state,
       ...trail.here.place,
       ...preferences,
+      isDrawer,
+      sidebarOpen: isDrawer ? drawer.isOpen : preferences.sidebarOpen,
       ...columnConfig,
       ...actions,
       trail,
-      visitId: trail.here.id,
+      visitId:     trail.here.id,
       ...value,
-    }), [ state, trail, preferences, columnConfig, actions, value ])
+    }), [ state, trail, preferences, isDrawer, drawer.isOpen, columnConfig, actions, value ])
 
   return <UIContext.Provider value={ contextValue }>
     {children}

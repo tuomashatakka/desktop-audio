@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useHost } from '../data'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useStoredState } from '../hooks/useStoredState'
 import type { Change } from '../hooks/useStoredState'
 import { normalizeDsp } from '../services/dspChain'
@@ -195,35 +196,13 @@ function createActions (update: Update): SettingsActions {
   }
 }
 
-/** Follows the OS's light/dark preference. */
-function usePrefersLight (): boolean {
-  const [ prefersLight, setPrefersLight ] = useState(() =>
-    typeof matchMedia === 'function' && matchMedia(LIGHT_SCHEME_QUERY).matches)
-
-  // eslint-disable-next-line react-strict/prefer-no-use-effect -- Subscribes to a media query, which is browser state no render owns.
-  useEffect(() => {
-    if (typeof matchMedia !== 'function')
-      return
-
-    const query  = matchMedia(LIGHT_SCHEME_QUERY)
-    const listen = (event: MediaQueryListEvent) =>
-      setPrefersLight(event.matches)
-
-    query.addEventListener('change', listen)
-    return () =>
-      query.removeEventListener('change', listen)
-  }, [])
-
-  return prefersLight
-}
-
 /**
  * Settings are read before the first paint, so nothing flashes in the default
  * theme on the way to the chosen one.
  */
 export function SettingsProvider ({ children }: SettingsProviderProps) {
   const host         = useHost()
-  const prefersLight = usePrefersLight()
+  const prefersLight = useMediaQuery(LIGHT_SCHEME_QUERY)
 
   // Asked before the first write can answer it.
   const [ isFirstRun ] = useState(() =>

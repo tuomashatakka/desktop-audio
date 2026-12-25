@@ -2,6 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useUI } from '../contexts'
 import { useHeightTier } from '../hooks'
+import { useDrawerDismissal } from '../hooks/useDrawer'
 
 
 interface AppLayoutProps {
@@ -26,14 +27,16 @@ interface AppLayoutProps {
  * it were nested here.
  */
 export function AppLayout ({ titlebar, sidebar, main, player, overlays }: AppLayoutProps) {
-  const { sidebarOpen, sidebarWidth } = useUI()
-  const heightTier                    = useHeightTier()
+  const { sidebarOpen, sidebarWidth, isDrawer, closeDrawer } = useUI()
+  const heightTier                                           = useHeightTier()
+  useDrawerDismissal(isDrawer && sidebarOpen, closeDrawer)
 
   return <div
     className='app-shell'
     style={{ '--sidebar-w': `${sidebarWidth}px` } as CSSProperties}
     data-height-tier={ heightTier }
-    data-sidebar-open={ sidebarOpen || undefined }>
+    data-sidebar-open={ sidebarOpen || undefined }
+    data-sidebar-drawer={ isDrawer || undefined }>
     {titlebar && <header className='titlebar'>{titlebar}</header>}
 
     <section className='app-workspace'>
