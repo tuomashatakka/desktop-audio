@@ -1,5 +1,6 @@
 /** Starting the app on a profile of its own, with a library already configured. */
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { _electron, expect, test as base } from '@playwright/test'
@@ -66,6 +67,10 @@ const argumentsFor = ({ profile }: Sandbox, files: readonly string[]) =>
 export async function openWith (sandbox: Sandbox, ...files: readonly string[]): Promise<void> {
   await promisify(execFile)(electronPath as unknown as string, argumentsFor(sandbox, files))
 }
+
+/** Starts the app with nobody attached to it, who would have a say in when it ends. */
+export const startAlone = (sandbox: Sandbox): ChildProcess =>
+  spawn(electronPath as unknown as string, argumentsFor(sandbox, []), { stdio: [ 'ignore', 'pipe', 'pipe' ]})
 
 async function launch (sandbox: Sandbox, files: readonly string[]): Promise<Pick<RunningApp, 'app' | 'page'>> {
   const app  = await _electron.launch({ args: argumentsFor(sandbox, files) })

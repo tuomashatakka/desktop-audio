@@ -2,11 +2,13 @@
  * What only a real window can prove: sound that plays, menus that stay open,
  * layouts that have a way out, and an app that still answers while it works.
  */
+import { once } from 'node:events'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
-import { configure, expect, menuItem, openSidebar, openWith, play, position, row, test } from './app'
+import { configure, expect, menuItem, openSidebar, openWith, play, position, row, startAlone, test } from './app'
 import { fillWithExtremes, fillWithTracks, putBook } from './music'
 
 
@@ -693,5 +695,26 @@ test('has everything of the analysis view in reach, at any size of the window', 
     // A trial click fails where something else would be hit.
     for (const name of [ /^Shuffle/, 'Previous', 'Pause', 'Next', /^Repeat/ ])
       await player.getByRole('button', { name }).click({ trial: true })
+  }
+})
+
+test('is gone at once when it is quit as soon as it has started', async ({ sandbox }) => {
+  // There a signal ends it on the spot, whatever it would have done by itself.
+  test.skip(process.platform === 'win32')
+
+  const app  = startAlone(sandbox)
+  const exit = once(app, 'exit')
+  try {
+    for await (const output of app.stdout!)
+      if (String(output).includes('window shown'))
+        break
+
+    app.kill('SIGTERM')
+
+    const [ code ] = await Promise.race([ exit, setTimeout(5000, [ 'still there' ]) ])
+    expect(code).toBe(0)
+  }
+  finally {
+    app.kill('SIGKILL')
   }
 })

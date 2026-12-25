@@ -24,7 +24,11 @@ export function finishBeforeQuit (finish: () => Promise<unknown>): void {
       log.error(`while quitting — ${String(error)}`)
     }
     state = 'finished'
-    app.quit()
+
+    // In a turn of its own. With nothing to wait for, as right after the start, this is
+    // still the one it was asked to quit in — and to be asked again in that is ignored.
+    setImmediate(() =>
+      app.quit())
   }
 
   app.on('will-quit', event => {

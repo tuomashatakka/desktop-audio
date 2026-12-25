@@ -59,4 +59,22 @@ describe('finishBeforeQuit', () => {
       expect(app.quit).toHaveBeenCalledOnce())
     expect(attempt(events)).toBe(true)
   })
+
+  // Right after the start there is no worker yet, and nothing to wait for. Electron does
+  // not hear what it is asked while it is still busy with being asked to quit.
+  it('does not ask to go before it has been told to stay', async () => {
+    finishBeforeQuit(async () => {})
+
+    let isBusy = true
+    app.quit.mockImplementation(() =>
+      expect(isBusy).toBe(false))
+    attempt(events)
+    await Promise.resolve()
+    await Promise.resolve()
+    isBusy = false
+
+    await vi.waitFor(() =>
+      expect(app.quit).toHaveBeenCalledOnce())
+    expect(attempt(events)).toBe(true)
+  })
 })
