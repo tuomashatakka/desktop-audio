@@ -380,10 +380,8 @@ test.describe('context menus', () => {
   test('open over the full player as well, for the track that is in it', async ({ running: { page }}) => {
     await row(page, 'First').dblclick()
 
+    // Which it does by itself, for something new.
     const player = page.getByRole('dialog', { name: 'Now playing' })
-    if (!await player.isVisible())
-      await page.locator('.player-bar').getByRole('button', { name: /now playing/i })
-        .click()
     await expect(player).toBeVisible()
 
     await player.locator('.player-info').click({ button: 'right' })
