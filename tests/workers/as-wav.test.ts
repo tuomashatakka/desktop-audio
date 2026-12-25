@@ -139,7 +139,8 @@ describe('the worker', () => {
     expect(await call('open', fixturePath('missing.m4a'))).toBeNull()
   })
 
-  describe('and ffmpeg', () => {
+  // Which is played by a shell script.
+  describe.skipIf(process.platform === 'win32')('and ffmpeg', () => {
     let folder: string
     const { PATH } = process.env
 

@@ -489,7 +489,8 @@ describe('the writer', () => {
   })
 })
 
-describe('the analysis worker', () => {
+// The analyzer is played by a shell script.
+describe.skipIf(process.platform === 'win32')('the analysis worker', () => {
   const analysis = { version: 1, duration: 1, tempo: {}, key: {}, beats: [], chords: [], warnings: []}
 
   /** A stand-in for the external analyzer: a shell script. */

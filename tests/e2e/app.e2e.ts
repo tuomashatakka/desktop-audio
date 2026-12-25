@@ -247,7 +247,7 @@ test.describe('playback', () => {
     await play(page, 'Shouted')
     expect(await levelOf('Shouted') - await levelOf('Whispered')).toBeCloseTo(24, 0)
 
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await page.locator('.settings-nav').getByText('Playback')
       .click()
     await page.getByRole('checkbox', { name: /equally loud/i }).check()
@@ -354,7 +354,7 @@ test('the settings menu stays under the pointer from one section to the next', a
 })
 
 test('sheets keep their way out on screen however far they scroll', async ({ running: { page }}) => {
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press('ControlOrMeta+,')
 
   const sheet = page.locator('.overlay-dialog[open]')
   await sheet.locator('.settings-nav').getByText('Appearance')
@@ -467,7 +467,7 @@ test.describe('tags', () => {
     await rename('First', 'Renamed')
     expect(await readFile(file)).toEqual(before)
 
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await page.getByRole('checkbox', { name: /write tag edits/i }).check()
     await page.keyboard.press('Escape')
     await rename('Renamed', 'Written')
@@ -482,13 +482,13 @@ test.describe('tags', () => {
     await configure(page, many)
     await expect(page.locator('.library-status')).toContainText('200 tracks')
 
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await page.getByRole('checkbox', { name: /write tag edits/i }).check()
     await page.keyboard.press('Escape')
 
     await page.locator('.track-row').first()
       .click()
-    await page.keyboard.press('Control+a')
+    await page.keyboard.press('ControlOrMeta+a')
     await rightClick(page, 'Song 0')
     await menuItem(page, 'Edit tags').click()
     await page.getByRole('textbox', { name: 'Genre' }).fill('Everything')
@@ -598,8 +598,8 @@ test('lets one copy what is worth copying, and nothing else', async ({ running: 
     getSelection()?.removeAllRanges())
   expect(await dragOver('.library-toolbar')).toBe('')
 
-  await page.keyboard.press('Control+,')
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+,')
+  await page.keyboard.press('ControlOrMeta+a')
   expect(await page.evaluate(() =>
     getSelection()?.toString())).toBe('')
   await page.keyboard.press('Escape')
@@ -607,7 +607,7 @@ test('lets one copy what is worth copying, and nothing else', async ({ running: 
   // Fields keep to themselves, and work as ever.
   const search = page.locator('.titlebar-search input')
   await search.fill('something')
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.press('x')
   await expect(search).toHaveValue('x')
 })
