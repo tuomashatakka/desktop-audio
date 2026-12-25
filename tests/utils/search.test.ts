@@ -36,4 +36,47 @@ describe('searchSteps', () => {
     search([ edited ], 'before')
     expect(search([{ ...edited, title: 'After' }], 'after')).toHaveLength(1)
   })
+
+  describe('beside words', () => {
+    const shelf = [
+      makeTrack({ id: 'live', title: 'Creep (Live)', artist: 'Radiohead', album: 'Rarities', year: 1994, rating: 5 }),
+      makeTrack({ id: 'creep', title: 'Creep', artist: 'Radiohead', album: 'Pablo Honey', year: 1993, rating: 3, genre: 'Rock', format: 'FLAC' }),
+      makeTrack({ id: 'cover', title: 'Creep', artist: 'Scala', albumArtist: 'Scala & Kolacny', album: 'On the Rocks', year: 2002 }),
+      makeTrack({ id: 'zero', title: 'Re:Zero', artist: 'Someone', album: '12:30', bpm: 128 }),
+    ]
+    const among = (query: string) =>
+      idsOf(search(shelf, query))
+
+    it.each([
+      [ '"pablo honey"', [ 'creep' ]],
+      [ '"honey pablo"', []],
+      [ 'creep -live', [ 'creep', 'cover' ]],
+      [ 'creep -"pablo honey" -live', [ 'cover' ]],
+      [ 'artist:scala', [ 'cover' ]],
+      [ 'artist:"scala & kolacny"', [ 'cover' ]],
+      [ 'Title:CREEP -artist:radiohead', [ 'cover' ]],
+      [ 'rock', [ 'creep', 'cover' ]],
+      [ 'genre:rock', [ 'creep' ]],
+      [ 'format:flac', [ 'creep' ]],
+      [ 'year:1993', [ 'creep' ]],
+      [ 'year:1993-1999', [ 'live', 'creep' ]],
+      [ 'year:1994- creep', [ 'live', 'cover' ]],
+      [ 'rating:4+', [ 'live' ]],
+      [ 'rating:<4 creep', [ 'creep', 'cover' ]],
+      [ 'bpm:>120', [ 'zero' ]],
+    ])('%s', (query, ids) => {
+      expect(among(query)).toEqual(ids)
+    })
+
+    it('leaves alone what only looks like it', () => {
+      expect(among('re:zero')).toEqual([ 'zero' ])
+      expect(among('12:30')).toEqual([ 'zero' ])
+      expect(among('constructor:')).toEqual([])
+    })
+
+    it('narrows nothing down before there is something to go by', () => {
+      for (const unfinished of [ 'artist:', 'year:', 'year:19x', '-', '"', '-artist:' ])
+        expect(among(unfinished), unfinished).toHaveLength(4)
+    })
+  })
 })

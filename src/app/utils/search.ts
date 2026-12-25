@@ -5,26 +5,20 @@
  * `radiohead kid 2000` finds the album. Case and accents are folded away on
  * both sides — `bjork` finds Björk — and a track's searchable text is built
  * once and remembered against the track object itself, so an edited track (a new
- * object) is re-indexed and a forgotten one is collected.
+ * object) is re-indexed and a forgotten one is collected. What else there is to type is
+ * in `utils/query`.
  */
 import type { Track } from '../services/types'
+import { fold, parseQuery } from './query'
 import { STEP } from './schedule'
 import type { Steps } from './schedule'
 
 
 const haystacks = new WeakMap<Track, string>()
 
-/** Combining marks, left behind when an accented letter is decomposed. */
-const MARKS = /\p{M}+/gu
-
 interface Search {
   readonly tracks: readonly Track[]
   readonly query:  string
-}
-
-function fold (text: string): string {
-  return text.normalize('NFD').replace(MARKS, '')
-    .toLowerCase()
 }
 
 function haystackOf (track: Track): string {
@@ -50,18 +44,17 @@ export function* indexSteps (tracks: readonly Track[]): Steps<void> {
   }
 }
 
-/** The tracks matching every word of `query`, in the order they were given. */
+/** The tracks `query` is about, in the order they were given. */
 export function* searchSteps ({ tracks, query }: Search): Steps<readonly Track[]> {
-  const words = fold(query).split(/\s+/)
-    .filter(Boolean)
-  if (words.length === 0)
+  const conditions = parseQuery(query)
+  if (conditions.length === 0)
     return tracks
 
   const matches: Track[] = []
   for (const [ i, track ] of tracks.entries()) {
     const text = haystackOf(track)
-    if (words.every(word =>
-      text.includes(word)))
+    if (conditions.every(holds =>
+      holds(track, text)))
       matches.push(track)
     if (i % STEP === 0)
       yield
