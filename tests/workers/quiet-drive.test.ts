@@ -133,7 +133,7 @@ describe('a drive that does not answer', () => {
     await new Promise(resolve => {
       setTimeout(resolve, 200)
     })
-    expect(drive.asked).toBeLessThan(10)
+    expect(drive.asked).toBeLessThan(20)
     expect(worker.pushes.filter(({ type }) =>
       type === 'error')).toEqual([])
   })

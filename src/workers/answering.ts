@@ -2,14 +2,30 @@
  * Reading from drives that may not answer.
  *
  * One on the network can go quiet without a word, and whatever was asked of it then neither
- * comes nor fails. Whoever waited for that would wait forever, and whoever waits for them.
+ * comes nor fails. Whoever waited for that would wait forever, and whoever waits for them. Each
+ * of those questions also keeps one of the threads that files are read by, from everybody.
  */
 
 /** Longer than a drive takes that has to spin up first. */
 const PATIENCE_MS = 30_000
 
-/** Folders that have not answered, with how much of what was asked of them is still open. */
-const quiet = new Map<string, number>()
+/** How much is asked of one drive before it has answered. The threads have to do for others, too. */
+const MOST_AT_ONCE = 12
+
+const drives = new Map<string, Drive>()
+
+interface Turn {
+  readonly take:   () => void
+  readonly giveUp: (reason: NoAnswer) => void
+}
+
+interface Drive {
+
+  /** Questions that are open, and those of them that nobody waits for any more. */
+  open:          number
+  unanswered:    number
+  readonly line: Turn[]
+}
 
 export class NoAnswer extends Error {
   constructor (readonly folder: string) {
@@ -17,40 +33,68 @@ export class NoAnswer extends Error {
   }
 }
 
-/** Not to be asked again for as long as it has not said anything to this. */
-function keepQuiet (folder: string, asked: Promise<unknown>): void {
-  quiet.set(folder, (quiet.get(folder) ?? 0) + 1)
+function driveAt (folder: string): Drive {
+  const known = drives.get(folder)
+  if (known)
+    return known
 
-  const settle = () => {
-    const left = (quiet.get(folder) ?? 1) - 1
-    if (left > 0)
-      quiet.set(folder, left)
-    else
-      quiet.delete(folder)
+  const drive: Drive = { open: 0, unanswered: 0, line: []}
+  drives.set(folder, drive)
+  return drive
+}
+
+/** Whoever is next has the place of a question that has been answered. */
+function leavePlace (folder: string, drive: Drive): void {
+  const next = drive.line.shift()
+  if (next) {
+    next.take()
+    return
   }
-  asked.then(settle, settle)
+
+  drive.open--
+  if (drive.open === 0)
+    drives.delete(folder)
 }
 
 /**
  * Asks something of a drive, and gives up on it after a while. Everything else that is asked
- * of the same `folder` is given up on at once then, until it answers after all: each of them
- * would keep one of the threads that files are read by.
+ * of the same `folder` is given up on at once then, until all that is open has been answered.
  *
- * @param folder What stands for the drive: a folder of the library.
+ * @param folder What stands for the drive: the topmost folder on it that there is to go by.
  */
 export async function answering<T> (folder: string, ask: () => Promise<T>): Promise<T> {
-  if (quiet.has(folder))
+  const drive = driveAt(folder)
+  if (drive.unanswered > 0)
     throw new NoAnswer(folder)
 
-  const asked = ask()
+  if (drive.open < MOST_AT_ONCE)
+    drive.open++
+  else
+    await new Promise<void>((take, giveUp) => {
+      drive.line.push({ take, giveUp })
+    })
+
+  let isLate = false
+  const asked  = ask()
+  const settle = () => {
+    if (isLate)
+      drive.unanswered--
+    leavePlace(folder, drive)
+  }
+  asked.then(settle, settle)
+
   let patience: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       asked,
       new Promise<never>((_resolve, reject) => {
         patience = setTimeout(() => {
-          keepQuiet(folder, asked)
-          reject(new NoAnswer(folder))
+          const reason = new NoAnswer(folder)
+          isLate       = true
+          drive.unanswered++
+          reject(reason)
+          for (const { giveUp } of drive.line.splice(0))
+            giveUp(reason)
         }, PATIENCE_MS)
       }),
     ])
