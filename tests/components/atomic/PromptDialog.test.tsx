@@ -30,6 +30,21 @@ describe('PromptDialog', () => {
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith('Mix')
   })
 
+  it('begins with what there is to be changed, whichever that is this time', () => {
+    const onConfirm = vi.fn()
+    const rename    = (initial: string) =>
+      <PromptDialog open title='Rename' placeholder='Name' initial={ initial } onConfirm={ onConfirm } onClose={ vi.fn() } />
+
+    const { rerender } = render(rename('Mix'))
+    expect(field()).toHaveValue('Mix')
+    fireEvent.change(field(), { target: { value: 'Mix 2' }})
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith('Mix 2')
+
+    rerender(rename('Other'))
+    expect(field()).toHaveValue('Other')
+  })
+
   it('closes without taking the overlay it was opened from along', () => {
     const onClose = vi.fn()
     const onOuter = vi.fn()

@@ -9,12 +9,17 @@ interface PromptDialogProps {
   readonly open:        boolean
   readonly title:       string
   readonly placeholder: string
-  readonly onConfirm:   (value: string) => void
-  readonly onClose:     () => void
+
+  /** What is there to begin with, to be changed or typed over. */
+  readonly initial?:  string
+  readonly onConfirm: (value: string) => void
+  readonly onClose:   () => void
 }
 
-export function PromptDialog ({ open, title, placeholder, onConfirm, onClose }: PromptDialogProps) {
-  const [ value, setValue ] = useState('')
+export function PromptDialog ({ open, title, placeholder, initial = '', onConfirm, onClose }: PromptDialogProps) {
+  // `null` until something is typed: what there is to begin with may change until then.
+  const [ typed, setTyped ] = useState<string | null>(null)
+  const value               = typed ?? initial
 
   const handleSubmit = (event: FormEvent) => {
     if (!value.trim()) {
@@ -23,11 +28,11 @@ export function PromptDialog ({ open, title, placeholder, onConfirm, onClose }: 
     }
 
     onConfirm(value.trim())
-    setValue('')
+    setTyped(null)
   }
 
   const handleClose = () => {
-    setValue('')
+    setTyped(null)
     onClose()
   }
 
@@ -39,7 +44,9 @@ export function PromptDialog ({ open, title, placeholder, onConfirm, onClose }: 
         required
         value={ value }
         onChange={ e =>
-          setValue(e.target.value) } />
+          setTyped(e.target.value) }
+        onFocus={ event =>
+          event.target.select() } />
 
       <div className='prompt-actions'>
         <Button variant='ghost' type='button' onClick={ handleClose }>Cancel</Button>

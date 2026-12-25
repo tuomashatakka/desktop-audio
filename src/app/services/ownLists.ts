@@ -8,6 +8,9 @@ import { compareAlbumOrder, comparatorFor, compareText } from '../utils/order'
 import type { Comparator } from '../utils/order'
 import { sortSteps, STEP } from '../utils/schedule'
 import type { Steps } from '../utils/schedule'
+import { searchSteps } from '../utils/search'
+import { isSavedList } from './savedSearches'
+import type { SavedList, SavedSearch } from './savedSearches'
 import type { IconName, Track } from './types'
 
 
@@ -45,7 +48,7 @@ export const SMART_LISTS: Readonly<Record<SmartList, ListLabel>> = {
   },
 }
 
-export const OWN_LISTS: Readonly<Record<OwnList, ListLabel>> = { ...PLAYBACK_LISTS, ...SMART_LISTS }
+const LABELS: Readonly<Record<PlaybackList | SmartList, ListLabel>> = { ...PLAYBACK_LISTS, ...SMART_LISTS }
 
 const RULES: Readonly<Record<SmartList, SmartRule>> = {
   'added': {
@@ -75,7 +78,7 @@ export type PlaybackList = 'queue' | 'history'
 /** What the library makes of what it knows about its tracks. */
 export type SmartList = 'added' | 'most-played' | 'top-rated'
 
-export type OwnList = PlaybackList | SmartList
+export type OwnList = PlaybackList | SmartList | SavedList
 
 interface ListLabel {
   readonly title: string
@@ -96,8 +99,27 @@ function byRecord (a: Track, b: Track): number {
     compareAlbumOrder(a, b)
 }
 
+export function isPlaybackList (list: OwnList): list is PlaybackList {
+  return list in PLAYBACK_LISTS
+}
+
 export function isSmartList (list: OwnList | null): list is SmartList {
   return list !== null && list in SMART_LISTS
+}
+
+/** What to call a list, and what to say about it while there is nothing in it. */
+export function listLabel (list: OwnList, searches: readonly SavedSearch[]): ListLabel {
+  if (!isSavedList(list))
+    return LABELS[list]
+
+  const { name = 'Saved search', query = '' } = searches.find(({ id }) =>
+    id === list) ?? {}
+  return { title: name, icon: 'search', empty: `Nothing in the library matches ${query}` }
+}
+
+/** Everything a search is about, however much that is, record by record. */
+export function* savedSearchSteps ({ query }: SavedSearch, tracks: readonly Track[]): Steps<readonly Track[]> {
+  return yield* sortSteps(yield* searchSteps({ tracks, query }), byRecord)
 }
 
 export function* smartListSteps (list: SmartList, tracks: readonly Track[]): Steps<readonly Track[]> {

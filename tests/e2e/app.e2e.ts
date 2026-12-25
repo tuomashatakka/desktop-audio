@@ -768,3 +768,45 @@ test('shows a cover that is put beside the music, and lets go of it', async ({ r
   await rm(file)
   await expect(cover).toHaveCount(0)
 })
+
+test('keeps a search as a list, which can be changed and brought back', async ({ running }) => {
+  const { page }  = running
+  const search    = page.locator('.titlebar-search input')
+  const rows      = page.locator('.track-row')
+  const inSidebar = (name: string) =>
+    page.locator('.library-sidebar').getByRole('button', { name, exact: true })
+  const answer      = async (dialog: string, text?: string) => {
+    if (text !== undefined)
+      await page.getByRole('dialog', { name: dialog }).getByRole('textbox')
+        .fill(text)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: dialog })).toBeHidden()
+  }
+
+  await search.fill('quiet')
+  await expect(rows).toHaveCount(2)
+  await page.getByRole('button', { name: 'Save search' }).click()
+  await answer('Save search', 'Late night')
+
+  await expect(page.getByRole('heading', { name: 'Late night' })).toBeVisible()
+  await expect(search).toHaveValue('')
+  await expect(rows).toHaveCount(2)
+
+  // Changing begins with what there is.
+  await openSidebar(page)
+  await inSidebar('Late night').click({ button: 'right' })
+  await page.waitForTimeout(300)
+  await menuItem(page, 'Change search…').click()
+  await expect(page.getByRole('dialog', { name: 'Change search' }).getByRole('textbox')).toHaveValue('quiet')
+  await answer('Change search', 'title:first')
+  await expect(rows).toHaveCount(1)
+
+  await inSidebar('Late night').click({ button: 'right' })
+  await page.waitForTimeout(300)
+  await menuItem(page, 'Delete').click()
+  await expect(inSidebar('Late night')).toHaveCount(0)
+  await expect(rows).toHaveCount(5)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await inSidebar('Late night').click()
+  await expect(rows).toHaveCount(1)
+})

@@ -2,6 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { useSmartList } from '../../src/app/hooks/useSmartList'
 import type { OwnList } from '../../src/app/services/ownLists'
+import type { SavedSearch } from '../../src/app/services/savedSearches'
 import { makeTrack } from '../helpers/fixtures'
 
 
@@ -9,11 +10,11 @@ import { makeTrack } from '../helpers/fixtures'
 const LIBRARY = Array.from({ length: 5000 }, (_, i) =>
   makeTrack({ id: `${i}`, addedAt: i, playCount: i % 100 === 0 ? 5000 - i : undefined }))
 
-type InitialPropsType = { list: OwnList | null; tracks?: typeof LIBRARY }
+type InitialPropsType = { list: OwnList | null; tracks?: typeof LIBRARY; searches?: readonly SavedSearch[] }
 
 const render = (initialProps: InitialPropsType) =>
-  renderHook(({ list, tracks = LIBRARY }: typeof initialProps) =>
-    useSmartList(list, tracks), { initialProps })
+  renderHook(({ list, tracks = LIBRARY, searches = []}: typeof initialProps) =>
+    useSmartList(list, tracks, searches), { initialProps })
 
 describe('useSmartList', () => {
   it('has a small library\'s ready in the render that asks', () => {
@@ -35,6 +36,23 @@ describe('useSmartList', () => {
     expect(result.current).toBeNull()
     await waitFor(() =>
       expect(result.current?.[0]?.id).toBe('0'))
+  })
+
+  it('has what a saved search is about, and nothing of what it was about before', async () => {
+    const kept = (query: string) =>
+      ({ list: 'search:a', searches: [{ id: 'search:a', name: 'A', query }]}) satisfies InitialPropsType
+    const { result, rerender } = render(kept('plays:5000'))
+    await waitFor(() =>
+      expect(result.current?.map(({ id }) =>
+        id)).toEqual([ '0' ]))
+
+    rerender(kept('plays:1-300'))
+    expect(result.current).toBeNull()
+    await waitFor(() =>
+      expect(result.current).toHaveLength(3))
+
+    rerender({ list: 'search:gone' })
+    expect(result.current).toBeNull()
   })
 
   it('keeps showing one while something in the library changes', async () => {

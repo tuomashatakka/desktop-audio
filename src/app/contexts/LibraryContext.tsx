@@ -10,6 +10,8 @@ import {
   createContext, startTransition, useCallback, useContext, useDeferredValue, useEffect, useMemo, useState,
 } from 'react'
 import { useData } from '../data'
+import { useSavedSearches } from '../hooks/useSavedSearches'
+import type { SearchActions } from '../hooks/useSavedSearches'
 import { useStoredState } from '../hooks/useStoredState'
 import { LibraryStore } from '../services/libraryStore'
 import type { LibrarySnapshot } from '../services/libraryStore'
@@ -19,6 +21,7 @@ import {
   patchFolder, patchPlaylist, removeFolder, removePlaylist, removeTracks, undoRemoval,
 } from '../services/playlists'
 import type { NewPlaylistOptions, PlaylistChange, PlaylistStore } from '../services/playlists'
+import type { SavedSearch } from '../services/savedSearches'
 import type { Playlist, PlaylistFolder, PlaylistIcon, Track, TrackPatch } from '../services/types'
 import { generateId } from '../utils/generateId'
 import { useSearched } from '../hooks/useSearched'
@@ -56,12 +59,15 @@ interface PlaylistActions {
   readonly togglePlaylistFolder: (id: string) => void
 }
 
-interface LibraryContextValue extends LibrarySnapshot, PlaylistActions {
+interface LibraryContextValue extends LibrarySnapshot, PlaylistActions, SearchActions {
   readonly searchQuery:    string
   readonly setSearchQuery: (query: string) => void
 
   /** The library, narrowed to the current search. */
   readonly filteredTracks: readonly Track[]
+
+  /** The searches that were kept. */
+  readonly searches: readonly SavedSearch[]
 
   readonly toggleFolder: (path: string) => void
   readonly revealFolder: (path: string) => void
@@ -192,6 +198,7 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
   const [ store, snapshot ]                     = useLibraryStore()
   const [ searchQuery, setSearchQuery ]         = useState('')
   const { playlists, playlistFolders, actions } = usePlaylists(snapshot.trackById)
+  const [ searches, searchActions ]             = useSavedSearches()
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Time-sliced work ahead of a need, with nothing to render.
   useEffect(() => {
@@ -207,6 +214,8 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
     ({
       ...snapshot,
       ...actions,
+      ...searchActions,
+      searches,
       playlists,
       playlistFolders,
       searchQuery,
@@ -217,7 +226,7 @@ export function LibraryProvider ({ children }: LibraryProviderProps) {
       setArtwork:   store.setArtwork,
       toggleFolder: store.toggleFolder,
       revealFolder: store.revealFolder,
-    }), [ snapshot, actions, playlists, playlistFolders, searchQuery, filteredTracks, store ])
+    }), [ snapshot, actions, searches, searchActions, playlists, playlistFolders, searchQuery, filteredTracks, store ])
 
   return <LibraryContext.Provider value={ value }>{children}</LibraryContext.Provider>
 }

@@ -224,4 +224,22 @@
       cursor:  not-allowed;
     }
   }
+
+  /* What empties a search field: a cross like that of a dialog, cut out of a square. */
+  input::-webkit-search-cancel-button {
+    inline-size:         0.625rem;
+    block-size:          0.625rem;
+    margin-inline-start: var(--sp-2);
+    appearance:          none;
+    clip-path:           polygon(
+      0 8%, 8% 0, 50% 42%, 92% 0, 100% 8%, 58% 50%,
+      100% 92%, 92% 100%, 50% 58%, 8% 100%, 0 92%, 42% 50%
+    );
+    background:          var(--text-muted);
+    cursor:              pointer;
+  }
+
+  input::-webkit-search-cancel-button:hover {
+    background: var(--text);
+  }
 }

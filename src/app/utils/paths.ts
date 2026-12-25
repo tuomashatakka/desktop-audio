@@ -18,6 +18,11 @@ function withoutTrailingSeparator (folder: string): string {
   return folder.replace(/[/\\]+$/, '')
 }
 
+/** What every path beneath a folder begins with, and that of no folder beside it. */
+export function prefixOf (folder: string): string {
+  return withoutTrailingSeparator(folder) + (SEPARATOR.exec(folder)?.[0] ?? '/')
+}
+
 /**
  * Whether `path` is `folder` or somewhere beneath it — never a sibling that
  * merely shares a prefix, which is what the separator check is for:

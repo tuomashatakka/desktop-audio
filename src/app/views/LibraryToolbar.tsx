@@ -5,8 +5,9 @@ import { Button, Icon, IconButton, SegmentedControl } from '../components/atomic
 import type { SegmentedOption } from '../components/atomic'
 import { Breadcrumbs } from '../components/composite/Breadcrumbs'
 import type { Crumb } from '../components/composite/Breadcrumbs'
-import { OWN_LISTS } from '../services/ownLists'
+import { listLabel } from '../services/ownLists'
 import { formatSpan } from '../utils/time'
+import { SaveSearch } from './SaveSearch'
 
 
 const DENSITIES: readonly SegmentedOption<Density>[] = [
@@ -59,13 +60,13 @@ export function LibraryToolbar ({ tracks }: LibraryToolbarProps) {
     selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup,
     selectFolder, density, setDensity, grouping, setGrouping, layoutOpen, toggleLayout,
   }                                         = useUI()
-  const { playlists }                       = useLibrary()
+  const { playlists, searches }             = useLibrary()
   const { queue, currentTrack, clearQueue } = useAudio()
   const { libraryPaths }                    = useSettings()
   const layoutId                            = useId()
 
   const title = selectedList
-    ? OWN_LISTS[selectedList].title
+    ? listLabel(selectedList, searches).title
     : playlists.find(playlist =>
       playlist.id === selectedPlaylistId)?.name
 
@@ -95,6 +96,8 @@ export function LibraryToolbar ({ tracks }: LibraryToolbarProps) {
       {hasQueueToClear &&
         <Button type='button' variant='ghost' size='sm' onClick={ clearQueue }>Clear queue</Button>
       }
+
+      <SaveSearch />
 
       <fieldset id={ layoutId } className='layout-options' aria-label='Layout' disabled={ !layoutOpen }>
         {!title &&

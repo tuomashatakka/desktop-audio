@@ -207,9 +207,11 @@ skipping through an album does not. It is counted on your computer and stays the
 
 **Search** takes words in any order, and more if you want it to: `"an exact phrase"`,
 `-without`, `artist:björk`, `genre:jazz`, `format:flac`, `year:1990-1999`, `rating:4+`,
-`bpm:<120`. <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>J</kbd> goes to the song that is playing,
-wherever you have got to since, and right-clicking the player at the bottom has everything
-that can be done with it.
+`bpm:<120`. *Save search* keeps one among the collections, as a list of whatever it is
+about by then.
+
+<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>J</kbd> goes to the song that is playing, wherever you
+have got to since, and right-clicking the player has everything that can be done with it.
 
 Playlists come and go as `.m3u8` files: export one from its menu, import one from the
 sidebar or by dropping it on the window. Tracks are recognised by the end of their

@@ -12,7 +12,8 @@ import { useTrackMenuHost } from '../components/composite/TrackMenuHost'
 import { TrackTable } from '../components/composite/TrackTable'
 import { LibraryGrid } from '../components/composite/LibraryGrid'
 import { subfolderRows } from '../services/folderTree'
-import { isSmartList, OWN_LISTS } from '../services/ownLists'
+import { isPlaybackList, listLabel } from '../services/ownLists'
+import type { SavedSearch } from '../services/savedSearches'
 import type { OwnList } from '../services/ownLists'
 import { bucketKey } from '../utils/grouping'
 import { isWithin } from '../utils/paths'
@@ -23,6 +24,12 @@ const NONE: readonly Track[] = []
 
 /** The last place looked at in each list, which is the one to be gone back to. */
 const lastPlace = new WeakMap<readonly Track[], { readonly name: string; readonly tracks: readonly Track[] }>()
+
+/** What has a name of its own, for speaking of it. */
+interface Named {
+  readonly playlist: Playlist | undefined
+  readonly searches: readonly SavedSearch[]
+}
 
 /** What of a list is in a folder and a group — the very same one, if that is asked for again. */
 function placeIn (tracks: readonly Track[], folder: string | null, group: GroupScope | null): readonly Track[] {
@@ -39,7 +46,7 @@ function placeIn (tracks: readonly Track[], folder: string | null, group: GroupS
 }
 
 /** Why the list in front of the user is empty, in its own words. */
-function emptyHint (searching: boolean, { selectedList: list, selectedGroup, selectedFolderPath }: Scope, playlist: Playlist | undefined): string {
+function emptyHint (searching: boolean, { selectedList: list, selectedGroup, selectedFolderPath }: Scope, { playlist, searches }: Named): string {
   if (searching)
     return 'Nothing here matches that search'
   if (selectedGroup)
@@ -47,7 +54,7 @@ function emptyHint (searching: boolean, { selectedList: list, selectedGroup, sel
   if (selectedFolderPath)
     return 'There is no music in this folder'
   if (list)
-    return OWN_LISTS[list].empty
+    return listLabel(list, searches).empty
   return playlist
     ? 'This playlist is empty — drag tracks onto it from the library'
     : 'No music was found in your library folders'
@@ -62,19 +69,21 @@ function emptyHint (searching: boolean, { selectedList: list, selectedGroup, sel
  */
 function useShownList () {
   const { selectedFolderPath, selectedPlaylistId, selectedList, selectedGroup }                                     = useUI()
-  const { filteredTracks, playlists, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery, tracks: library } = useLibrary()
-  const { queue, history, removeFromQueue, moveInQueue }                                                            = useAudio()
+  const {
+    filteredTracks, playlists, searches, removeTracksFromPlaylist, moveTracksInPlaylist, searchQuery, tracks: library,
+  }                                                      = useLibrary()
+  const { queue, history, removeFromQueue, moveInQueue } = useAudio()
 
   const playlist = playlists.find(candidate =>
     candidate.id === selectedPlaylistId)
 
-  const smart        = useSmartList(selectedList, library)
+  const smart        = useSmartList(selectedList, library, searches)
   const naturalOrder = selectedList ?? (playlist ? `playlist:${playlist.id}` : null)
 
   /** The list that was picked, if that is what is showing; `null` while it is being put together. */
   const own = selectedList === null
     ? playlist?.tracks
-    : isSmartList(selectedList) ? smart : { queue, history }[selectedList]
+    : isPlaybackList(selectedList) ? { queue, history }[selectedList] : smart
   const ownFound = useSearched(naturalOrder ?? '', own ?? NONE, searchQuery)
 
   const tracks = useMemo(() => {
@@ -147,10 +156,10 @@ export function LibraryView () {
   const {
     trail, visitId, selectedList, selectedGroup, selectFolder, selectGroup, selectPlaylist,
     density, grouping, openOverlay, sought, foundTrack,
-  }                                                      = useUI()
-  const { addPlaylist, hydrated, scanning, searchQuery } = useLibrary()
-  const { playQueue, jumpTo, currentTrack, isPlaying }   = useAudio()
-  const { libraryPaths, ready }                          = useSettings()
+  }                                                    = useUI()
+  const { searches, hydrated, scanning, searchQuery }  = useLibrary()
+  const { playQueue, jumpTo, currentTrack, isPlaying } = useAudio()
+  const { libraryPaths, ready }                        = useSettings()
 
   const { tracks, playlist, removal, onReorder, naturalOrder, isPending } = useShownList()
   const folders                                                           = useFolderRows(naturalOrder !== null)
@@ -226,7 +235,7 @@ export function LibraryView () {
     if (tracks.length === 0 && folders.length === 0 && !isPending && !(isLoading && naturalOrder === null))
       return <p className='status-message'>
         No tracks found
-        <small>{emptyHint(searchQuery.trim() !== '', trail.here.place, playlist)}</small>
+        <small>{emptyHint(searchQuery.trim() !== '', trail.here.place, { playlist, searches })}</small>
       </p>
 
     return collection

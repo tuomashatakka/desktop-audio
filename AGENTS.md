@@ -480,7 +480,7 @@ so does going anywhere. A widget that has a use
 for the arrow keys leaves them alone when `Alt` is held.
 
 Every stay has a number, `visitId`, and the list on screen is keyed by it: a new stay is a new
-list, from the top. Whatever should still be so when one comes back is remembered under that
+list, from the top, or from what is playing where that is in it. Whatever should still be so when one comes back is remembered under that
 number — `useScrollAnchor` does it for the scroll position, by what was there and not by
 pixels, and `useTableLayout` for the groups that were closed. Both keep it in a `byVisit`.
 
@@ -539,6 +539,9 @@ having moved, or having come from another machine.
 history, which playback makes, and the *collections* (recently added, most played, top
 rated), which are worked out from the library while one is showing (`useSmartList`).
 Adding a collection is a label in `SMART_LISTS` and a rule in `RULES`.
+
+A saved search (`services/savedSearches`) is one of them too. What is stored is what was typed;
+its id is a list's name as it is (`search:…`), and `listLabel` knows what any list is called.
 
 A play counts once half of a track, or four minutes of it, was actually heard
 (`playback/listening`): seeking to the end of one is not listening to it.

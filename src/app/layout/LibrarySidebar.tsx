@@ -26,6 +26,7 @@ import type { PlaylistTarget } from '../components/composite/PlaylistTree'
 import type { MenuEntry } from '../components/composite/ContextMenu'
 import { PlaylistMenu } from '../components/composite/PlaylistMenu'
 import type { PlaylistMenuSubject } from '../components/composite/PlaylistMenu'
+import { SavedSearches } from '../components/composite/SavedSearches'
 import { Icon, PromptDialog } from '../components/atomic'
 import type { PopoverPoint } from '../components/atomic/Popover'
 import type { IconName } from '../services/types'
@@ -371,7 +372,10 @@ export function LibrarySidebar () {
           },
           collections: {
             title:   'Collections',
-            content: <OwnLists lists={ SMART_LISTS } />,
+            content: <>
+              <OwnLists lists={ SMART_LISTS } />
+              <SavedSearches />
+            </>,
           },
           folders: {
             title:   'Folders',
@@ -476,6 +480,7 @@ export function LibrarySidebar () {
       open={ prompt !== null }
       title={ prompt ? PROMPT_TITLES[prompt.kind] : '' }
       placeholder='Name…'
+      initial={ prompt?.kind === 'rename' ? menuSubject(prompt.target, playlists, playlistFolders)?.name : undefined }
       onConfirm={ handlePromptConfirm }
       onClose={ () =>
         setPrompt(null) } />
