@@ -236,8 +236,10 @@ export function migrate (db: SqliteLike): void {
     if (!existingColumns(db, 'track_waveform').has('gain'))
       db.exec('ALTER TABLE track_waveform ADD COLUMN gain REAL')
 
+    // Whatever there is by now may have been on any of them.
     if (!existingColumns(db, 'mounts').has('seen_at'))
-      db.exec('ALTER TABLE mounts ADD COLUMN seen_at INTEGER')
+      db.exec(`ALTER TABLE mounts ADD COLUMN seen_at INTEGER;
+        UPDATE mounts SET seen_at = max(${Date.now()}, (SELECT coalesce(max(added_at), 0) FROM tracks))`)
 
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     db.exec('COMMIT')

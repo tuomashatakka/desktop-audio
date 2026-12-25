@@ -599,9 +599,13 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
   remembers where drives begin, those included that took the folder they were at along, and a
   link that leads nowhere counts as unreadable. A file the system would not open keeps the
   tags it had. Whatever lies in the folder of a drive that is `away` says nothing about what is on
-  it. They are remembered before the first track that is on one, for a scan may be cut short, and
-  looked for again at its end, for one may have gone meanwhile. What had been on one is what came
-  into the library while it was there (`missing-drives`, `seen_at`); what lies in its folder and came
+  it. They are remembered before the first track that is on one, for a scan may be cut short. Any
+  may go and come back at any moment, and most have several names (`presence`): so each is looked
+  for before anything is read, right after a folder on it was, and at the end, by all of them. Only
+  what was gone every time is taken to be. Otherwise all of it is kept, and nothing is concluded:
+  **what one look says is never enough to forget anything.** What had been on a drive is what came
+  into the library while it was there (`missing-drives`, `seen_at`, which never goes back, whatever
+  the clock does); what lies in its folder and came
   later is like any other. Only a look at the whole library can tell that a drive has been replaced:
   if all of that is where it had been, that is where it is from now on, and if only some of it is
   somebody is asked (`drive-replaced`). Nothing is forgotten without one or the other.

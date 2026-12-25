@@ -90,6 +90,14 @@ export async function mountPoints (): Promise<MountTable> {
   return new Map()
 }
 
+/**
+ * The same, but only where a folder of a drive can be mounted at another one of it: the system
+ * counts both as one drive then, and there is nothing else to tell by. Only Linux does that.
+ */
+export async function boundPoints (): Promise<MountTable> {
+  return process.platform === 'linux' ? await mountPoints() : new Map()
+}
+
 /** What stands for the drive that something is on, going by where it is. There must be no links on the way. */
 export function driveAt (location: string, mounted: MountTable): string {
   return innermost(mounted.keys(), location) ?? VOLUME.exec(location)?.[0] ?? path.parse(location).root

@@ -341,12 +341,12 @@ async function parseChanges ({ walk, known, missing, folderArt }: Pass, signal: 
 
 /** Lets go of drives of which everything is there without them. Where only some of it is, somebody is asked. */
 function noteReplaced (replaced: readonly Replacement[]): void {
-  for (const { start, folders, missing } of replaced)
+  for (const { folder, folders, missing } of replaced)
     if (missing === 0)
-      releaseDrives([ start, ...folders ])
-    else if (!askedAbout.has(start)) {
-      askedAbout.add(start)
-      push({ type: 'drive-replaced', folder: start, starts: [ start, ...folders ], missing })
+      releaseDrives(folders)
+    else if (!askedAbout.has(folder)) {
+      askedAbout.add(folder)
+      push({ type: 'drive-replaced', folder, starts: folders, missing })
     }
 }
 
@@ -398,7 +398,7 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
   await moveLegacyArtwork(library(), signal)
 
   const known = knownFiles(roots)
-  const walk  = walkAudioFiles(roots, {
+  const walk  = await walkAudioFiles(roots, {
     signal, libraryRoots, knownMounts: knownMounts(library()), onEnter: watching.enter,
   })
   const missing   = missingDrives(library(), walk, known)
@@ -423,8 +423,11 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
   if (signal.aborted)
     return
 
-  rememberMounts(library(), [ ...walk.mounts ].filter(([ folder ]) =>
-    !walk.away.has(folder)))
+  rememberMounts(library(), walk.mounts)
+  // Should that go again, it is another question.
+  for (const [ folder, isMount ] of walk.mounts)
+    if (isMount)
+      askedAbout.delete(folder)
 
   const artwork = createArtworkStore(library())
   artwork.pruneFolders()
@@ -569,8 +572,9 @@ async function audioFilesAt (location: string): Promise<readonly string[]> {
   if (!stats?.isDirectory())
     return stats && isAudioFile(path.basename(location)) ? [ location ] : []
 
-  const files: string[] = []
-  for await (const file of walkAudioFiles([ location ], { signal: new AbortController().signal }).files)
+  const files: string[]  = []
+  const { files: found } = await walkAudioFiles([ location ], { signal: new AbortController().signal })
+  for await (const file of found)
     files.push(file)
   return files.sort(NATURAL_ORDER.compare)
 }

@@ -8,11 +8,12 @@ let mounted: readonly string[] = []
 type Drives = typeof import('../../src/workers/drives')
 
 /** For `vi.mock('…/workers/drives')`. What is mounted are drives on the network. */
-export const withMounts = (real: Drives): Drives =>
-  ({ ...real,
-    mountPoints: async () =>
-      new Map([[ '/', true ], ...mounted.map(folder =>
-        [ folder, false ] as const) ]) })
+export function withMounts (real: Drives): Drives {
+  const table = async () =>
+    new Map([[ '/', true ], ...mounted.map(folder =>
+      [ folder, false ] as const) ])
+  return { ...real, mountPoints: table, boundPoints: table }
+}
 
 /** Has a drive begin at a folder, which the system knows by its real name. Windows may have a short one for it, too. */
 export async function plugIn (folder: string): Promise<void> {

@@ -14,6 +14,9 @@ const OURS = '.desktop-audio-tmp'
 /** `music-metadata`'s: the process, the time, and something to tell two of them apart. */
 const THEIRS = /\.\d+\.[0-9a-z]+\.[0-9a-z]+\.tmp$/
 
+/** Longer than anybody takes who is still writing a file. */
+const LONG_AGO_MS = 60 * 60 * 1000
+
 /** Bytes to compare at a time. */
 const PORTION = 256 * 1024
 
@@ -63,9 +66,10 @@ async function fateOf (left: string, file: string, isKnown: boolean): Promise<'r
   const [ copy, original ] = await Promise.all([ left, file ].map(async name =>
     await open(name)))
   try {
-    const [{ size: copied }, { size }] = await Promise.all([ copy!.stat(), original!.stat() ])
+    const [{ size: copied }, { size, mtimeMs }] = await Promise.all([ copy!.stat(), original!.stat() ])
+    // It may only have been begun a moment ago, by whoever is putting something better there.
     if (!isKnown)
-      return size === 0 && copied > 0 ? 'restore' : 'keep'
+      return size === 0 && copied > 0 && Date.now() - mtimeMs > LONG_AGO_MS ? 'restore' : 'keep'
     if (copied < size)
       return 'remove'
     return await beginsWithAll(copy!, original!, size) ? 'restore' : 'keep'

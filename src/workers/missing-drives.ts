@@ -1,11 +1,11 @@
 /**
- * What becomes of the tracks on a drive that is not there.
+ * What becomes of the tracks on drives that are not there.
  *
  * They are kept as they are, whatever goes by their names now: a drive that is away cannot say
  * what is on it. What came into its folder after it had gone never was, and is like any other.
  */
 import type { LibraryDatabase } from './database'
-import { innermost } from './drives'
+import { isWithin } from './drives'
 import type { Walk } from './library-walk'
 import { lastSeen } from './mounts'
 import { rootScopeClause } from './track-schema'
@@ -21,10 +21,14 @@ export interface KnownFile {
   readonly addedAt: number | null
 }
 
-/** A drive, and how much of what had been on it is not where it had been. */
+/** Drives that are gone, and how much of what had been on them is not where it had been. */
 export interface Replacement {
-  readonly start:   string
+
+  /** Every folder that they are known by, for letting go of them. */
   readonly folders: readonly string[]
+
+  /** The one of those that says the most. */
+  readonly folder:  string
   readonly missing: number
 }
 
@@ -41,64 +45,103 @@ export interface MissingDrives {
   readonly replaced: (seen: ReadonlySet<string>) => readonly Replacement[]
 }
 
-export function missingDrives (db: LibraryDatabase, { away }: Walk, known: ReadonlyMap<string, KnownFile>): MissingDrives {
-  const times = new Map<string, number | null>()
+/** Drives, and where in the library they are missing from. What has either in common is one matter. */
+interface Matter {
+  readonly starts: ReadonlySet<string>
+  readonly places: ReadonlySet<string>
+}
 
-  /** When a drive was last there. Asked once, as it does not come back while one is looking. */
-  const seenAt = (start: string): number | null => {
-    const at = times.has(start) ? times.get(start)! : lastSeen(db, start)
+const haveCommon = (one: ReadonlySet<string>, other: ReadonlySet<string>): boolean =>
+  !one.isDisjointFrom(other)
+
+function mattersOf ({ away }: Walk): readonly Matter[] {
+  let matters: readonly Matter[] = []
+  for (const [ place, { starts }] of away) {
+    const own    = { starts: new Set(starts), places: new Set([ place ]) }
+    const common = matters.filter(matter =>
+      haveCommon(matter.starts, own.starts))
+    matters = [
+      ...matters.filter(matter =>
+        !common.includes(matter)),
+      common.reduce<Matter>((all, matter) =>
+        ({ starts: all.starts.union(matter.starts), places: all.places.union(matter.places) }), own),
+    ]
+  }
+  return matters
+}
+
+export function missingDrives (db: LibraryDatabase, walk: Walk, known: ReadonlyMap<string, KnownFile>): MissingDrives {
+  const { away, inner } = walk
+  const times           = new Map<string, number>()
+
+  /** When a drive was last there. Asked once, as only what is there is taken note of. */
+  const seenAt = (start: string): number => {
+    const at = times.get(start) ?? lastSeen(db, start) ?? Number.POSITIVE_INFINITY
     times.set(start, at)
     return at
   }
 
-  const wasThere = (addedAt: number | null | undefined, at: number | null): boolean =>
-    at === null || (addedAt ?? 0) <= at
+  const wasOn = (starts: Iterable<string>, addedAt: number | null | undefined): boolean => {
+    for (const start of starts)
+      if ((addedAt ?? 0) <= seenAt(start))
+        return true
+    return false
+  }
 
-  /** Everything in the library that had been on a drive, whether or not it is being looked at. */
-  const tracksOf = (start: string, folders: readonly string[]): readonly string[] => {
-    const scope = rootScopeClause([ start, ...folders ])
+  /** Whether it is on a drive that is there, whatever is missing from around that. */
+  const isBehind = (file: string, place: string): boolean => {
+    for (const folder of inner)
+      if (folder !== place && isWithin(folder, place) && isWithin(file, folder))
+        return true
+    return false
+  }
+
+  const isIn = (file: string, places: Iterable<string>): boolean => {
+    for (const place of places)
+      if (isWithin(file, place) && !isBehind(file, place))
+        return true
+    return false
+  }
+
+  /** Everything in the library that had been on some drives, whether or not it is being looked at. */
+  const tracksOf = ({ starts, places }: Matter): readonly string[] => {
+    const scope = rootScopeClause([ ...starts.union(places) ])
     const rows  = db.prepare(`SELECT path, added_at AS addedAt FROM tracks WHERE ${scope.sql}`)
       .all(...scope.params) as unknown as { path: string; addedAt: number | null }[]
-    return rows.filter(({ addedAt }) =>
-      wasThere(addedAt, seenAt(start))).map(({ path }) =>
+    return rows.filter(({ path, addedAt }) =>
+      wasOn(starts, addedAt) && isIn(path, starts.union(places))).map(({ path }) =>
       path)
   }
 
-  const compare = (start: string, folders: readonly string[], seen: ReadonlySet<string>): readonly Replacement[] => {
-    const at     = seenAt(start)
-    const before = tracksOf(start, folders).filter(file =>
-      known.has(file) || !seen.has(file))
-    const there = before.filter(file =>
+  const compare = (matter: Matter, seen: ReadonlySet<string>): readonly Replacement[] => {
+    // Of what has just gone, or cannot be told, nothing can be said.
+    if ([ ...away ].some(([ place, { starts, isSudden }]) =>
+      isSudden && (matter.places.has(place) || starts.some(start =>
+        matter.starts.has(start)))))
+      return []
+
+    const before = tracksOf(matter)
+    const there  = before.filter(file =>
       seen.has(file))
 
     // What is in none of the folders of the library just now cannot be compared.
-    if (before.some(file =>
+    if (there.length === 0 || before.some(file =>
       !known.has(file)))
       return []
 
-    // Nobody knows when what is there has come, for a drive that was last there for an older build.
-    const isTelling = at === null ? there.length * 2 >= before.length : true
-    return there.length > 0 && isTelling
-      ? [{ start, folders, missing: before.length - there.length }]
-      : []
+    const folders = [ ...matter.starts.union(matter.places) ]
+    return [{ folders, folder: folders[0]!, missing: before.length - there.length }]
   }
 
   return {
     keeps: file => {
-      const folder = innermost(away.keys(), file)
-      if (folder === undefined)
-        return false
-
-      const { start, isSudden } = away.get(folder)!
-      return isSudden || wasThere(known.get(file)?.addedAt, seenAt(start))
+      for (const [ place, { starts, isSudden }] of away)
+        if (isIn(file, [ place ]) && (isSudden || wasOn(starts, known.get(file)?.addedAt)))
+          return true
+      return false
     },
-    replaced: seen => {
-      const settled = [ ...away ].filter(([ , { isSudden }]) =>
-        !isSudden)
-      return [ ...Map.groupBy(settled, ([ , { start }]) =>
-        start) ].flatMap(([ start, places ]) =>
-        compare(start, places.map(([ folder ]) =>
-          folder), seen))
-    },
+    replaced: seen =>
+      mattersOf(walk).flatMap(matter =>
+        compare(matter, seen)),
   }
 }

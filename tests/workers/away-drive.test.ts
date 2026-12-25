@@ -1,6 +1,6 @@
 /** A drive that is not there, and what is in its place. */
 import { mkdirSync, renameSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { beingWritten } from '../../src/workers/database'
@@ -231,6 +231,28 @@ describe('a drive of which only something is to be seen', () => {
     expect(stored()).toHaveLength(310)
   })
 
+  // An empty battery, or another system on the same computer that has it otherwise.
+  it.each([[ 'behind', -1000 ], [ 'ahead', 1 ]])('is not older than its songs for a clock that is %s', async (_how, days) => {
+    await plugIn(file('NAS'))
+    await putMany('NAS', 5)
+
+    const { scan } = await openScanner()
+    await scan()
+
+    const now = vi.spyOn(Date, 'now')
+    const day = 24 * 60 * 60 * 1000
+    now.mockReturnValue(new Date().getTime() + days * day)
+    await put('NAS/later.mp3')
+    await scan()
+    now.mockRestore()
+
+    unplug(file('NAS'))
+    await put('NAS/stray.mp3')
+    await scan()
+    expect((await scan()).removed).toEqual([])
+    expect(stored()).toHaveLength(7)
+  })
+
   it('is asked about where some of it is in the folder itself, and let go of if it is not coming back', async () => {
     await plugIn(file('NAS'))
     await putMany('NAS', 10)
@@ -243,7 +265,7 @@ describe('a drive of which only something is to be seen', () => {
       await rm(file(`NAS/${i}.mp3`))
     await utimes(await put('NAS/9.mp3', { title: 'Another one' }), 1, 1)
 
-    const question = { type: 'drive-replaced', folder: file('NAS'), missing: 4, starts: [ file('NAS'), file('NAS') ]}
+    const question = { type: 'drive-replaced', folder: file('NAS'), missing: 4, starts: [ file('NAS') ]}
     await worker.call('scan', [ place.music ])
     expect(worker.pushes).toContainEqual(question)
     expect(reported(worker)).toMatchObject({ removed: [], tracks: []})
@@ -258,6 +280,24 @@ describe('a drive of which only something is to be seen', () => {
     const { removed, tracks } = reported(worker)
     expect(removed).toHaveLength(4)
     expect(tracks).toMatchObject([{ title: 'Another one' }])
+  })
+
+  it('is asked about again if it has been there in the meantime', async () => {
+    await plugIn(file('NAS'))
+    await putMany('NAS', 3)
+
+    const { worker, scan } = await openScanner()
+    await scan()
+
+    for (let i = 0; i < 2; i++) {
+      unplugAll()
+      await rm(file(`NAS/${i}.mp3`))
+      await worker.call('scan', [ place.music ])
+      expect(worker.pushes.filter(({ type }) =>
+        type === 'drive-replaced')).toMatchObject([{ missing: 1 }])
+      await plugIn(file('NAS'))
+      expect((await scan()).removed).toEqual([ file(`NAS/${i}.mp3`) ])
+    }
   })
 
   it.skipIf(process.platform === 'win32')('has its songs once, by whatever name the link to it goes', async () => {
@@ -327,6 +367,10 @@ describe('an app that went away while it was writing', () => {
     await writeFile(file(theirs[0]!), 'half of it')
     await writeFile(file(theirs[1]!), whole)
     await writeFile(two, '')
+    await (await openScanner()).scan()
+    // Not before it is certain that nobody is at it.
+    expect((await stat(two)).size).toBe(0)
+    await utimes(two, new Date(), new Date(Date.now() - 2 * 60 * 60 * 1000))
     await (await openScanner()).scan()
     expect((await readdir(place.music)).sort()).toEqual([ theirs[0], '1.mp3', '2.mp3' ])
     expect(await readFile(one)).toEqual(await readFile(two))

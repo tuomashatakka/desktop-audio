@@ -19,14 +19,22 @@ export function lastSeen (db: LibraryDatabase, start: string): number | null {
   return row?.at ?? null
 }
 
-/** Takes note of where drives begin right now, and of where they do not any more. */
+/**
+ * Takes note of where drives begin right now, and of where they do not any more.
+ *
+ * What came into the library later than that never was on them. A clock can be behind, and then
+ * it must not be the drives that are: so it is no earlier than the latest that came, and time
+ * goes in one direction only.
+ */
 export function rememberMounts (db: LibraryDatabase, mounts: Iterable<readonly [ folder: string, isMount: boolean ]>): void {
-  const remember = db.prepare(`INSERT INTO mounts (folder, is_mount, seen_at) VALUES (?, ?, ?)
-    ON CONFLICT(folder) DO UPDATE SET is_mount = excluded.is_mount, seen_at = coalesce(excluded.seen_at, seen_at)`)
-  const now = Date.now()
+  const remember = db.prepare(`INSERT INTO mounts (folder, is_mount, seen_at) VALUES (@folder, @isMount, @at)
+    ON CONFLICT(folder) DO UPDATE SET is_mount = excluded.is_mount, seen_at = max(coalesce(seen_at, 0), coalesce(excluded.seen_at, seen_at, 0))`)
   transaction(db, () => {
+    const { latest } = db.prepare('SELECT max(added_at) AS latest FROM tracks')
+      .get() as { latest: number | null }
+    const now = Math.max(Date.now(), latest ?? 0)
     for (const [ folder, isMount ] of mounts)
-      remember.run(folder, isMount ? 1 : 0, isMount ? now : null)
+      remember.run({ folder, isMount: isMount ? 1 : 0, at: isMount ? now : null })
   })
 }
 
