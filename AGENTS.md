@@ -444,7 +444,8 @@ MPRIS and routes the keys back — only while this app holds the audio.
 Every menu is drawn in the page: `ContextMenu` (a `MenuList` inside `Popover`) for
 tracks, cards and playlists (`useTrackMenuHost` has the one for tracks, with the prompt it can
 end in), a `<fieldset>` inside `Popover` for columns. A nested
-`items` list replaces its parent rather than flying out beside it. `useTrackMenu`
+`items` list replaces its parent rather than flying out beside it. A `Popover` goes into the
+dialog it is opened from (`SurfaceContext`), for everything outside of a modal one is inert. `useTrackMenu`
 is the one place that says what can be done with a set of tracks.
 
 ### Invariant: A Pointer-Opened Popover Waits for `pointerup`
@@ -474,7 +475,8 @@ one — is the end of a `Trail` (`services/trail`) that `UIProvider` keeps. `sel
 its like go somewhere new, and each is one step: what changes two things at once has an action
 of its own (`goToGroup`). The carets in the title bar, `Alt` with the arrow keys and the side
 buttons of a mouse go back and forward by way of `useHistory`, which passes by what has been
-deleted since. An overlay is not a place on it: going back closes it. A widget that has a use
+deleted since. An overlay is not a place on it: going back closes it, and
+so does going anywhere. A widget that has a use
 for the arrow keys leaves them alone when `Alt` is held.
 
 Every stay has a number, `visitId`, and the list on screen is keyed by it: a new stay is a new

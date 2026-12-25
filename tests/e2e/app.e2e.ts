@@ -383,6 +383,28 @@ test.describe('context menus', () => {
     await expect(page.locator('.track-row')).toHaveCount(1)
   })
 
+  test('open over the full player as well, for the track that is in it', async ({ running: { page }}) => {
+    await row(page, 'First').dblclick()
+
+    const player = page.getByRole('dialog', { name: 'Now playing' })
+    if (!await player.isVisible())
+      await page.locator('.player-bar').getByRole('button', { name: /now playing/i })
+        .click()
+    await expect(player).toBeVisible()
+
+    await player.locator('.player-info').click({ button: 'right' })
+    await page.waitForTimeout(300)
+    await menuItem(page, 'Add to playlist').click()
+    await menuItem(page, 'New playlist…').click()
+
+    const prompt = page.getByRole('dialog', { name: 'New Playlist' })
+    await prompt.getByPlaceholder('Playlist name...').fill('From the player')
+    await page.keyboard.press('Enter')
+    await expect(prompt).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'From the player' })).toBeVisible()
+    await expect(player).toBeHidden()
+  })
+
   test('open on column headers, at the pointer and on the screen', async ({ running: { page }}) => {
     await page.locator('.track-column-header.col-format').click({ button: 'right' })
 

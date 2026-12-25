@@ -1,10 +1,11 @@
 /* eslint-disable react-strict/no-style-prop -- The panel is positioned at a
    pointer coordinate supplied at call time; there is no class for "here". */
 
-import { useEffect, useId, useLayoutEffect, useRef } from 'react'
+import { use, useEffect, useId, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { listen } from '../../utils/events'
+import { SurfaceContext } from './surface'
 
 
 /** Closest a panel opened at the pointer may sit to the window's edge. */
@@ -38,6 +39,7 @@ function keepOnScreen (panel: HTMLElement, { x, y }: PopoverPoint): void {
 }
 
 export function Popover ({ open, anchor = null, point = null, onClose, children, id, placement = 'bottom' }: PopoverProps) {
+  const surface     = use(SurfaceContext)
   const panelRef    = useRef<HTMLDivElement>(null)
   const generatedId = useId()
   const popoverId   = id || generatedId
@@ -107,6 +109,6 @@ export function Popover ({ open, anchor = null, point = null, onClose, children,
       popover='auto'>
       {children}
     </div>,
-    document.body
+    surface ?? document.body
   )
 }

@@ -34,6 +34,15 @@ describe('UIContext', () => {
     expect(result.current.overlay).toBeNull()
   })
 
+  it('has what is over the library out of the way when one goes somewhere in it', () => {
+    const { result } = renderUI()
+    act(() =>
+      result.current.openOverlay('player'))
+    act(() =>
+      result.current.selectPlaylist('a'))
+    expect(result.current).toMatchObject({ overlay: null, selectedPlaylistId: 'a' })
+  })
+
   describe('scoping the library', () => {
     const scope = { grouping: 'album', key: 'k', label: 'Kid A' } as const
 

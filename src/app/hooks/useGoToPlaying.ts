@@ -25,13 +25,12 @@ function isIn (scope: Scope, { track, playlists }: IsInProps): boolean {
 export function useGoToPlaying (): () => void {
   const { currentTrack }                         = useAudio()
   const { playlists, setSearchQuery, trackById } = useLibrary()
-  const { trail, closeOverlay, goToTrack }       = useUI()
+  const { trail, goToTrack }                     = useUI()
 
   return useCallback(() => {
     if (!currentTrack)
       return
 
-    closeOverlay()
     setSearchQuery('')
 
     // One that was opened from elsewhere is in the queue, and nowhere else.
@@ -41,5 +40,5 @@ export function useGoToPlaying (): () => void {
       goToTrack(currentTrack)
     else
       goToTrack(currentTrack, isFiled ? null : 'queue')
-  }, [ currentTrack, playlists, setSearchQuery, trackById, trail, closeOverlay, goToTrack ])
+  }, [ currentTrack, playlists, setSearchQuery, trackById, trail, goToTrack ])
 }

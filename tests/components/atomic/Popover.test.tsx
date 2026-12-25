@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { Overlay } from '../../../src/app/components/atomic/Overlay'
 import { Popover } from '../../../src/app/components/atomic/Popover'
 
 
@@ -34,5 +35,15 @@ describe('Popover', () => {
     expect((panel as HTMLElement).style.getPropertyValue('position-anchor')).toBe(
       anchor.style.getPropertyValue('anchor-name')
     )
+  })
+
+  // Whatever is outside of a modal dialog cannot be clicked while that is open.
+  it('goes into the dialog it is opened from', () => {
+    render(
+      <Overlay open label='A dialog' onClose={ () => {} }>
+        <Harness />
+      </Overlay>
+    )
+    expect(screen.getByText('One action').closest('dialog')).toHaveAccessibleName('A dialog')
   })
 })

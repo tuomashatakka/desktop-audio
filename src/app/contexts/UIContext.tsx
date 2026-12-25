@@ -305,8 +305,8 @@ export function UIProvider ({ children, value }: UIProviderProps) {
       setState(current =>
         ({ ...current, ...change }))
     const go = (change: Partial<Scope>) => {
-      // Whoever goes elsewhere has given up looking.
-      show({ sought: null })
+      // Whoever goes elsewhere has given up looking, and wants to see where that is.
+      show({ sought: null, overlay: null })
       setTrail(current =>
         visit(current, { ...current.here.place, ...change }))
     }
@@ -336,7 +336,7 @@ export function UIProvider ({ children, value }: UIProviderProps) {
       goToTrack: (track, list) => {
         if (list !== undefined)
           go({ ...NO_SCOPE, selectedList: list })
-        show({ sought: { track }})
+        show({ sought: { track }, overlay: null })
       },
       foundTrack: () =>
         show({ sought: null }),

@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import type { MouseEvent } from 'react'
 import { useAudio, useNowPlaying, usePlaybackTime, useSettings, useUI } from '../../contexts'
 import type { PlayerMode, RepeatMode, Track } from '../../contexts'
 import { useHeightTier, useLyricsScroll, useWindowScale } from '../../hooks'
@@ -88,7 +89,7 @@ type PlayerActionsProps = {
   readonly onClose:    () => void
 }
 
-type PlayerProps = {
+export interface PlayerProps {
 
   /**
    * True for the now-playing overlay's copy; false for the footer bar's.
@@ -96,7 +97,8 @@ type PlayerProps = {
    * It selects *values*, never markup — see the component docstring. The two
    * copies render byte-identical DOM.
    */
-  readonly expanded?: boolean
+  readonly expanded?:      boolean
+  readonly onContextMenu?: (event: MouseEvent) => void
 }
 
 /**
@@ -445,7 +447,7 @@ function playerAriaLabel (track: Track | null): string {
  * contract with the tier/container-query system; renaming them means rewriting
  * that system.
  */
-export function Player ({ expanded = false }: PlayerProps) {
+export function Player ({ expanded = false, onContextMenu }: PlayerProps) {
   const {
     overlay, openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
   }                                                                                                = useUI()
@@ -481,17 +483,16 @@ export function Player ({ expanded = false }: PlayerProps) {
   const markers = useMemo(() =>
     showBeatMarkers ? analysis.analysis?.beats : undefined, [ showBeatMarkers, analysis.analysis ])
 
-  const showQueue = useCallback(() => {
-    selectList('queue')
-    closeOverlay()
-  }, [ selectList, closeOverlay ])
+  const showQueue = useCallback(() =>
+    selectList('queue'), [ selectList ])
 
   return <article
     className='player-view'
     data-empty={ isIdle ? '' : undefined }
     data-mode={ analysing ? 'analysis' : 'default' }
     data-lyrics={ showLyrics || undefined }
-    aria-label={ playerAriaLabel(currentTrack) }>
+    aria-label={ playerAriaLabel(currentTrack) }
+    onContextMenu={ onContextMenu }>
     {/* Keyed by what it shows, so the fade-in keyframe re-runs on a change. */}
     <div key={ scene.backdrop } className='album-art-bg' aria-hidden='true'>
       {scene.backdrop && <img src={ scene.backdrop } alt='' decoding='async' />}

@@ -16,8 +16,8 @@ vi.mock('../../src/app/contexts', () => ({
     mocks.ui,
 }))
 
-vi.mock('../../src/app/components/composite/Player', () => ({
-  Player: ({ expanded }: PlayerProps) =>
+vi.mock('../../src/app/components/composite/PlayerWithMenu', () => ({
+  PlayerWithMenu: ({ expanded }: PlayerProps) =>
     <div data-testid='player' data-expanded={ expanded ? '' : undefined } />,
 }))
 

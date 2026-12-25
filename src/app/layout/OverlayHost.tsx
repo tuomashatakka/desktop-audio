@@ -17,7 +17,7 @@
  */
 import { useUI } from '../contexts'
 import { Overlay } from '../components/atomic'
-import { Player } from '../components/composite/Player'
+import { PlayerWithMenu } from '../components/composite/PlayerWithMenu'
 import { DspView } from '../views/DspView'
 import { SettingsView } from '../views/SettingsView'
 import { TagEditorView } from '../views/TagEditorView'
@@ -36,7 +36,7 @@ export function OverlayHost () {
       label='Now playing'
       variant='full'
       onClose={ closeOverlay }>
-      <Player expanded />
+      <PlayerWithMenu expanded />
     </Overlay>
 
     <Overlay

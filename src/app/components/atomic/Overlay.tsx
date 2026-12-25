@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton } from './IconButton'
 import { Icon } from './Icon'
+import { SurfaceContext } from './surface'
 
 
 /**
@@ -47,12 +48,11 @@ interface OverlayProps {
 export function Overlay ({
   open, onClose, title, label, variant = 'panel', className = '', children,
 }: OverlayProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const titleId   = useId()
+  const [ dialog, setDialog ] = useState<HTMLDialogElement | null>(null)
+  const titleId               = useId()
 
   // eslint-disable-next-line react-strict/prefer-no-use-effect -- Calls `showModal()`/`close()` on the native `<dialog>`. The top layer, the focus trap and `::backdrop` exist only when the element method is called; the `open` attribute gives a non-modal dialog instead.
   useEffect(() => {
-    const dialog = dialogRef.current
     if (!dialog)
       return
 
@@ -64,11 +64,11 @@ export function Overlay ({
     }
     else if (!open && dialog.open)
       dialog.close()
-  }, [ open ])
+  }, [ open, dialog ])
 
   return createPortal(
     <dialog
-      ref={ dialogRef }
+      ref={ setDialog }
       className={ `overlay-dialog ${className}`.trim() }
       aria-label={ label }
       aria-labelledby={ title === undefined ? undefined : titleId }
@@ -79,20 +79,22 @@ export function Overlay ({
         if (open && event.target === event.currentTarget)
           onClose()
       } }>
-      {title === undefined
-        ? children
-        : <>
-          <header className='overlay-bar'>
-            <h1 id={ titleId }>{title}</h1>
+      <SurfaceContext value={ dialog }>
+        {title === undefined
+          ? children
+          : <>
+            <header className='overlay-bar'>
+              <h1 id={ titleId }>{title}</h1>
 
-            <IconButton type='button' label='Close' onClick={ onClose }>
-              <Icon name='close' />
-            </IconButton>
-          </header>
+              <IconButton type='button' label='Close' onClick={ onClose }>
+                <Icon name='close' />
+              </IconButton>
+            </header>
 
-          <div className='overlay-body'>{children}</div>
-        </>
-      }
+            <div className='overlay-body'>{children}</div>
+          </>
+        }
+      </SurfaceContext>
     </dialog>,
     document.body
   )
