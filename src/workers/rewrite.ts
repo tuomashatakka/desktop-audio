@@ -2,15 +2,12 @@
  * Files that are written anew with something changed about them. The rest is copied as it is,
  * and only what is complete takes the place of the old one: being interrupted costs nothing.
  */
-import { randomUUID } from 'node:crypto'
 import { open, rename, rm } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import type { RandomAccess } from '../shared/as-wav'
 import { accessTo } from './file-access'
+import { unfinishedFor } from './unfinished'
 
-
-/** What a file goes by that is not there until it is complete. */
-const UNFINISHED = '.desktop-audio-tmp'
 
 /** Bytes to copy at a time. */
 const PORTION = 1024 ** 2
@@ -41,7 +38,7 @@ export async function beginsWith (filePath: string, start: RegExp, length: numbe
 
 /** @param write Writes what is to be there from now on, given what there is. */
 export async function rewrite (filePath: string, write: (from: RandomAccess, to: FileHandle) => Promise<void>): Promise<void> {
-  const unfinished = `${filePath}.${randomUUID()}${UNFINISHED}`
+  const unfinished = unfinishedFor(filePath)
 
   try {
     const handle = await open(filePath)

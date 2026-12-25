@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, open, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { answering, NoAnswer } from '../../src/workers/answering'
 
 
@@ -104,5 +107,47 @@ describe('answering', () => {
       await Promise.reject(new Error('EACCES')))).rejects.toThrow('EACCES')
     expect(await answering('/x', async () =>
       'fine')).toBe('fine')
+  })
+
+  it('has all the time there is for a file, as long as something of it comes', async () => {
+    vi.useRealTimers()
+
+    const folder = await mkdtemp(path.join(tmpdir(), 'desktop-audio-'))
+    const file   = await open(path.join(folder, 'long.wav'), 'w+')
+    onTestFinished(async () => {
+      await file.close()
+      await rm(folder, { recursive: true })
+    })
+    await file.writeFile(Buffer.alloc(1024))
+    // Listened for from the first question on.
+    await answering('/first', async () =>
+      await file.read(Buffer.alloc(1), 0, 1, 0))
+    await vi.waitFor(async () => {
+      const onSign = vi.fn()
+      await answering('/first', async () =>
+        await file.read(Buffer.alloc(1), 0, 1, 0), onSign)
+      expect(onSign).toHaveBeenCalled()
+    })
+
+    vi.useFakeTimers({ toFake: [ 'setTimeout', 'clearTimeout' ]})
+
+    const pause = async (seconds: number) =>
+      await new Promise(resolve => {
+        setTimeout(resolve, seconds * 1000)
+      })
+    const read = (seconds: number) => async () => {
+      for (let i = 0; i < 6; i++) {
+        await file.read(Buffer.alloc(1), 0, 1, i)
+        await pause(seconds)
+      }
+      return 'all of it'
+    }
+    const advance = setInterval(() =>
+      vi.advanceTimersByTime(1000), 1)
+    onTestFinished(() =>
+      clearInterval(advance))
+
+    await expect(answering('/slow', read(20))).resolves.toBe('all of it')
+    await expect(answering('/silent', read(40))).rejects.toThrow(NoAnswer)
   })
 })

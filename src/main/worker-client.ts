@@ -12,8 +12,8 @@ import type { WorkerReply, WorkerRequest } from '../workers/rpc'
 import { log } from './log'
 
 
-/** Far longer than one file takes to write, on any disk that still works. */
-const LONGEST_SILENCE_MS = 10_000
+/** Far longer than any portion of a file takes, on any disk that still works. */
+const LONGEST_SILENCE_MS = 20_000
 
 /** How long a worker may take to stop. One whose drive does not answer never does. */
 const STOP_MS = 2000
@@ -38,11 +38,13 @@ export interface WorkerClient {
   readonly terminate: () => Promise<boolean>
 
   /**
-   * Stop, once everything asked for so far is done — or nothing has been heard for
-   * so long that something must be stuck. `last` is one more thing to ask of a
-   * worker that is running, such as to hurry up.
+   * Resolves once everything asked for is done — or nothing has been heard for so long that
+   * something must be stuck.
    */
-  readonly finish: (last?: string) => Promise<boolean>
+  readonly settled: () => Promise<void>
+
+  /** Ask one more thing of a worker that is running, such as to hurry up, and stop it once it has {@link settled}. */
+  readonly finish: (last: string) => Promise<boolean>
 }
 
 interface WorkerClientOptions {
@@ -141,26 +143,31 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
       worker.postMessage(request)
     })
 
+  const settled = async () => {
+    let silence: ReturnType<typeof setTimeout> | undefined
+    if (pending.size > 0)
+      await new Promise<void>(resolve => {
+        onIdle = resolve
+        onSign = () => {
+          clearTimeout(silence)
+          silence = setTimeout(resolve, LONGEST_SILENCE_MS)
+        }
+        onSign()
+      })
+    onSign = () => {}
+    clearTimeout(silence)
+  }
+
   return {
     call,
     terminate,
+    settled,
     finish: async last => {
-      if (last && worker)
+      if (worker)
         call(last).catch(() => {
           // It is about to be stopped either way.
         })
-
-      let silence: ReturnType<typeof setTimeout> | undefined
-      if (pending.size > 0)
-        await new Promise<void>(resolve => {
-          onIdle = resolve
-          onSign = () => {
-            clearTimeout(silence)
-            silence = setTimeout(resolve, LONGEST_SILENCE_MS)
-          }
-          onSign()
-        })
-      clearTimeout(silence)
+      await settled()
       return await terminate()
     },
   }

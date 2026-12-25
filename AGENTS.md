@@ -85,14 +85,20 @@ each does something the others must not wait for:
 
 Quitting closes the windows at once and then waits, unseen, for `db-writer` to finish
 (`src/main/quit.ts`): an edit saved a moment before must not be lost. It waits for as long
-as the worker is heard from, so a handler that takes long has to `emit` on its way.
+as the worker is heard from, so a handler that takes long has to `emit` on its way. Until
+that is `settled` nothing has been ended, and whoever starts the app again simply has it back.
 
 A drive on the network that stops answering keeps whoever reads from it for good. So there are
 many more threads for files than Node has by itself (`main/file-threads`), or it would keep
 everybody else as well, and quitting leaves without what does not end. The page can hang too:
 its window closes without it after a moment, and it can be started over (`main/frozen-page`).
-A scan asks everything by way of `answering`, which gives up on a drive after half a minute and
-does not ask it again before it has said something: it is left out, and the rest is scanned.
+Every worker that touches the library's files asks by way of `answering`, which gives up on a
+drive after half a minute without a sign and does not ask it again before it has said something:
+it is left out, and the rest is scanned. Slow is not silent: every portion that is read from an
+open file or written to one is a sign (`file-signs`), whoever does it. Which drive something is
+on has to be known without asking the drive (`drives`), or finding out is what hangs. Nothing
+may go through the library's folders synchronously, `fs.watch(…, { recursive: true })` on Linux
+included: `folder-watch` watches each folder as the scan goes into it.
 
 One edit is one request, however many tracks it is of: `updateTracks` and `setArtwork`
 take ids. A message per track froze the page for a large selection, and sent a cover
@@ -586,18 +592,21 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
   it was in was actually read. An unplugged drive looks just like an empty folder, so `mounts`
   remembers where drives begin, those included that took the folder they were at along, and a
   link that leads nowhere counts as unreadable. A file the system would not open keeps the
-  tags it had.
-- **An edit is never taken for somebody else's.** The writer marks a row before it writes the
-  file (`beingWritten`), and a scan leaves alone what is marked, and what has been touched
-  since it began. The mark of an earlier session is an edit that was cut short: the library has it.
+  tags it had. Whatever lies in the folder of a drive that is `away` says nothing about what is on
+  it. They are remembered before the first track that is on one, for a scan may be cut short.
+- **An edit is never taken for somebody else's.** The writer marks all rows of a request before it
+  writes the first file (`beingWritten`), and a scan leaves alone what is marked, and what has been
+  touched since it began. The mark of an earlier session is an edit that was cut short: the library
+  has it, the scan says so, and clears away what was left half written (`unfinished`).
 - **A database that cannot be read is set aside** and made anew, and it says where the old one
   is. Threads open it one at a time (`lock.ts`) for that. Damage that only shows once it is in
   use leaves a note for the next start (`noticeDamage`): every worker that uses it passes that to `serve`.
 - **What a folder's cover is, only the scanner forgets** (`pruneFolders`), at the end of a scan:
   while one is under way there are covers that no track has yet.
 - **An absent key in a patch means "leave alone"; `undefined` means "clear".**
-- **Files are written one request after another** (`inLine`). An edit reads the file's tags
-  and writes them back, so of two at once the first would undo the second.
+- **Files are written one request after another** (`inLine`), on each drive. An edit reads the
+  file's tags and writes them back, so of two at once the first would undo the second. Nothing may
+  be waited for between a request and its place in line.
 - **Removing a folder is undoable** for a few seconds, and only then forgotten —
   edits that live nowhere else go with it.
 

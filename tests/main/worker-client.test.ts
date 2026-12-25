@@ -85,19 +85,23 @@ describe('createWorkerClient', () => {
     expect(threads.spawned).toHaveLength(2)
   })
 
-  it('finishes what it was asked before stopping', async () => {
+  it('says when everything it was asked is done', async () => {
     const client = createWorkerClient('db-writer', { workerData: () =>
       ({}) })
     const writes   = [ client.call('update-tracks', 1), client.call('update-tracks', 2) ]
-    const finished = client.finish()
+    const finished = client.settled()
+    let isSettled  = false
+    void finished.then(() => {
+      isSettled = true
+    })
 
     reply(0, { type: 'result' })
     await writes[0]
-    expect(newest().terminate).not.toHaveBeenCalled()
+    expect(isSettled).toBe(false)
 
     reply(1, { type: 'result' })
     await finished
-    expect(newest().terminate).toHaveBeenCalledOnce()
+    expect(newest().terminate).not.toHaveBeenCalled()
   })
 
   it('waits as long as there are signs of life, and not for ever', async () => {
@@ -106,18 +110,18 @@ describe('createWorkerClient', () => {
     const client = createWorkerClient('db-writer', { workerData: () =>
       ({}) })
     const stuck    = client.call('update-tracks')
-    const finished = client.finish()
+    const finished = vi.fn()
     stuck.catch(() => {})
+    void client.settled().then(finished)
 
     for (let i = 0; i < 5; i++) {
       await vi.advanceTimersByTimeAsync(9000)
-      reply(0, { type: 'event', event: 'written' })
+      reply(0, { type: 'event', event: 'writing' })
     }
-    expect(newest().terminate).not.toHaveBeenCalled()
+    expect(finished).not.toHaveBeenCalled()
 
-    await vi.advanceTimersByTimeAsync(10_000)
-    await finished
-    expect(newest().terminate).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(finished).toHaveBeenCalledOnce()
     vi.useRealTimers()
   })
 

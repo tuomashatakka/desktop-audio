@@ -4,7 +4,10 @@
  * The windows close at once, so quitting *looks* immediate however much is left
  * to write; the process stays behind until that is done. Killing it on the spot
  * loses whatever was asked for last — a tag saved a moment before `mod+q`.
+ *
+ * Whoever wants the app back in that time is not to notice any of it.
  */
+import { spawn } from 'node:child_process'
 import { app, session } from 'electron'
 import { isReading } from './file-threads'
 import { log } from './log'
@@ -17,16 +20,30 @@ const LOOK_AGAIN_MS = 50
 /** For what the page has stored to get from there to the disk. */
 const FLUSH_MS = 500
 
+interface Leaving {
+
+  /** Resolves once nothing would be lost. Until then one can still stay. */
+  readonly settled: () => Promise<void>
+
+  /** Ends everything there is. Resolves with whether it has. */
+  readonly close: () => Promise<boolean>
+}
+
 /**
  * Leaves without waiting for what is still being read, which even `process.exit` does. From a
  * drive that has gone quiet that never comes to an end, and with it here the app could not be
  * started again: it would be taken to be running still.
  */
-function leaveAnyway (): void {
+function leaveAnyway (isWanted: () => boolean): void {
   log.warn('leaving with something that does not end')
   session.defaultSession.flushStorageData()
-  setTimeout(() =>
-    process.kill(process.pid, 'SIGKILL'), FLUSH_MS)
+  setTimeout(() => {
+    if (isWanted()) {
+      app.releaseSingleInstanceLock()
+      spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore' }).unref()
+    }
+    process.kill(process.pid, 'SIGKILL')
+  }, FLUSH_MS)
 }
 
 /** Whether nothing is being read any more, given a moment for that. */
@@ -39,29 +56,51 @@ async function hasReadAll (): Promise<boolean> {
 }
 
 /**
- * @param finish Asked once, with every window closed; resolves when it is safe to go, with
- *   whether everything has come to an end. It has to, sooner or later: a process nobody can
- *   see must not stay forever.
+ * Has the app finish what it is at before it quits. It has to come to that sooner or later: a
+ * process nobody can see must not stay forever.
+ *
+ * @returns For when somebody wants the app. Calls `open` at once, unless there is nothing left
+ *   to open anything with, and then the app starts again as soon as it has gone.
  */
-export function finishBeforeQuit (finish: () => Promise<boolean>): void {
-  let state: 'running' | 'finishing' | 'finished' = 'running'
+export function finishBeforeQuit ({ settled, close }: Leaving): (open: () => void) => void {
+  let state: 'running' | 'settling' | 'closing' | 'finished' = 'running'
+  let isWanted                                               = false
+
+  /** Which time it is that somebody quits: they may have come back in between. */
+  let attempt = 0
+
+  /** Whether everything has come to an end, or `null` if nobody wants to leave any more. */
+  const end = async (): Promise<boolean | null> => {
+    const own = ++attempt
+    await settled()
+    if (state !== 'settling' || own !== attempt)
+      return null
+
+    state = 'closing'
+    return await close() && await hasReadAll()
+  }
 
   const leave = async () => {
-    try {
-      if (!await finish() || !await hasReadAll()) {
-        leaveAnyway()
-        return
-      }
-    }
-    catch (error) {
+    const hasEnded = await end().catch((error: unknown) => {
       log.error(`while quitting — ${String(error)}`)
+      return true
+    })
+    if (hasEnded === null)
+      return
+    if (!hasEnded) {
+      leaveAnyway(() =>
+        isWanted)
+      return
     }
     state = 'finished'
 
     // In a turn of its own. With nothing to wait for, as right after the start, this is
     // still the one it was asked to quit in — and to be asked again in that is ignored.
-    setImmediate(() =>
-      app.quit())
+    setImmediate(() => {
+      if (isWanted)
+        app.relaunch()
+      app.quit()
+    })
   }
 
   app.on('will-quit', event => {
@@ -70,8 +109,18 @@ export function finishBeforeQuit (finish: () => Promise<boolean>): void {
     event.preventDefault()
 
     if (state === 'running') {
-      state = 'finishing'
+      state = 'settling'
       void leave()
     }
   })
+
+  return open => {
+    if (state === 'settling')
+      state = 'running'
+
+    if (state === 'running')
+      open()
+    else
+      isWanted = true
+  }
 }

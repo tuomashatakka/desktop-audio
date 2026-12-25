@@ -84,9 +84,12 @@ async function start (): Promise<void> {
 
   const library = await openLibrary(send)
 
-  finishBeforeQuit(async () => {
-    const [ hasStopped ] = await Promise.all([ library.close(), windowStateSaved() ])
-    return hasStopped
+  const comeBack = finishBeforeQuit({
+    settled: library.settled,
+    close:   async () => {
+      const [ hasStopped ] = await Promise.all([ library.close(), windowStateSaved() ])
+      return hasStopped
+    },
   })
 
   handleMediaRequests(library.media)
@@ -100,13 +103,14 @@ async function start (): Promise<void> {
 
   // Relaunching surfaces the instance that already owns the profile, and
   // reopens its window if that was closed while the process lingered.
-  const surface = () => {
-    const [ win ] = BrowserWindow.getAllWindows()
-    if (win)
-      surfaceWindow(win)
-    else
-      openWindow()
-  }
+  const surface = () =>
+    comeBack(() => {
+      const [ win ] = BrowserWindow.getAllWindows()
+      if (win)
+        surfaceWindow(win)
+      else
+        openWindow()
+    })
 
   app.on('second-instance', surface)
   app.on('activate', surface)

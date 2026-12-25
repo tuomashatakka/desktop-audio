@@ -9,10 +9,12 @@ import { workerData } from 'node:worker_threads'
 import { stat } from 'node:fs/promises'
 import type { ArtworkOutcome } from '../app/services/types'
 import { messageOf } from '../shared/errors'
+import { answering } from './answering'
 import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
 import { beingWritten, lazyLibrary, noticeDamage, transaction } from './database'
 import type { LibraryWorkerData } from './database'
+import { drivesOf } from './mounts'
 import { serve } from './rpc'
 import type { Emit } from './rpc'
 import { writePicture, writeTags } from './tag-writer'
@@ -22,18 +24,28 @@ import {
 import type { WaveformRecord } from './track-schema'
 
 
-const started = workerData as LibraryWorkerData
-const library = lazyLibrary(started)
+const started   = workerData as LibraryWorkerData
+const library   = lazyLibrary(started)
+const onFailure = noticeDamage(started)
 
 /** Longer than the page takes to hear that a cover has been replaced. */
 const PRUNE_AFTER_MS = 5000
+
+/** How often to say that something is going on. */
+const SIGN_MS = 1000
 
 const BEING_WRITTEN = beingWritten(started)
 
 let pruning: NodeJS.Timeout | undefined
 
-/** The last of the requests that write files, done or not. */
-let lastInLine: Promise<unknown> = Promise.resolve()
+/** The last of the requests that write files on each of the drives, done or not. */
+const lastInLine = new Map<string, Promise<unknown>>()
+
+/** Finding out which drives a request is about, one after another: that is the order they line up in. */
+let lastLookup: Promise<unknown> = Promise.resolve()
+
+/** What is still to be written, by how many requests, and when it had last been changed. */
+const underway = new Map<string, { changedAt: number; times: number }>()
 
 /** Columns a renderer write may never touch. */
 const IMMUTABLE_COLUMNS: readonly string[] = [ 'path', 'added_at' ]
@@ -73,29 +85,79 @@ interface WaveformWrite extends WaveformRecord {
  */
 function pruneSoon (): void {
   clearTimeout(pruning)
-  pruning = setTimeout(() =>
-    createArtworkStore(library()).prune(), PRUNE_AFTER_MS)
+  pruning = setTimeout(() => {
+    try {
+      createArtworkStore(library()).prune()
+    }
+    catch (error) {
+      // Nobody has asked for this who could be told, and it would end the thread.
+      onFailure(error)
+    }
+  }, PRUNE_AFTER_MS)
   pruning.unref()
 }
 
-/**
- * Files are written one request at a time, in the order they were made: two at once would
- * take turns, and an earlier edit could be the one that is left in a file.
- */
-async function inLine<T> (work: () => Promise<T>): Promise<T> {
-  const turn = lastInLine.then(work)
-  lastInLine = turn.catch(() => {
-    // Whoever asked for it is told.
+/** What tells the drives apart, in the order that it was asked for. */
+async function findDrives (): Promise<(location: string) => string> {
+  const lookup = lastLookup.then(async () =>
+    await drivesOf(library()))
+  lastLookup = lookup.catch(() => {
+    // Whoever asked is told.
   })
-  return await turn
+  return await lookup
 }
 
 /**
- * Carry an edit that is already in the library over to the files.
- *
- * Each file's new modification time is recorded with it, or the next scan would
- * take our own write for someone else's and read every tag back again. One that
- * cannot be written does not keep the others from it.
+ * The files on a drive are written one request at a time, in the order they were made: two at
+ * once would take turns, and an earlier edit could be the one that is left in a file. A drive
+ * that takes long, or does not answer, is no reason for another to wait.
+ */
+async function inLine (drive: string, work: () => Promise<void>): Promise<void> {
+  const turn = (lastInLine.get(drive) ?? Promise.resolve()).then(work)
+  lastInLine.set(drive, turn)
+  await turn
+}
+
+/**
+ * Marks files as about to be written, all at once: a scan may find any of them changed, and
+ * that it was by us has to show first. If the app goes away before then, that is how the next
+ * one knows of it.
+ */
+function announce (trackIds: readonly string[]): void {
+  const db       = library()
+  const mark     = db.prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
+  const recorded = db.prepare(`SELECT ${MTIME_COLUMN} AS mtimeMs FROM tracks WHERE id = ?`)
+
+  transaction(db, () => {
+    for (const trackId of trackIds) {
+      const { changedAt, times } = underway.get(trackId) ??
+        { changedAt: (recorded.get(trackId) as { mtimeMs: number } | undefined)?.mtimeMs ?? 0, times: 0 }
+      underway.set(trackId, { changedAt, times: times + 1 })
+      mark.run(BEING_WRITTEN, trackId)
+    }
+  })
+}
+
+/**
+ * Records when a file was changed, unless that is about to happen again. The time is that of
+ * our own write, or the next scan would take it for someone else's and read every tag back.
+ */
+function settle (trackId: string, change?: number): void {
+  const { changedAt, times } = underway.get(trackId)!
+  const latest               = change ?? changedAt
+  if (times > 1) {
+    underway.set(trackId, { changedAt: latest, times: times - 1 })
+    return
+  }
+
+  underway.delete(trackId)
+  library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
+    .run(latest, trackId)
+}
+
+/**
+ * Carry an edit that is already in the library over to the files. One that cannot be written
+ * does not keep the others from it.
  *
  * @returns What went wrong, phrased for whoever asked, or `null`.
  */
@@ -104,27 +166,51 @@ async function writeFiles (
   write: (trackId: string) => Promise<void>,
   emit: Emit
 ): Promise<string | null> {
-  const recordTime         = library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
-  const recorded           = library().prepare(`SELECT ${MTIME_COLUMN} AS mtimeMs FROM tracks WHERE id = ?`)
   const failures: string[] = []
+  let lastSign             = 0
 
-  await inLine(async () => {
-    for (const trackId of trackIds) {
-      const before = (recorded.get(trackId) as { mtimeMs: number } | undefined)?.mtimeMs ?? 0
-      try {
-        // A scan may be about to find this file changed. That it was by us has to show first.
-        recordTime.run(BEING_WRITTEN, trackId)
-        await write(trackId)
-        recordTime.run(Math.round((await stat(trackId)).mtimeMs), trackId)
-      }
-      catch (error) {
-        failures.push(messageOf(error))
-        recordTime.run(before, trackId)
-      }
-      // A sign of life: quitting waits for as long as there are any.
-      emit('written')
+  // Quitting waits for as long as there is any of this.
+  const sign = () => {
+    if (Date.now() - lastSign < SIGN_MS)
+      return
+    lastSign = Date.now()
+    emit('writing')
+  }
+
+  // Goes on after it has been given up on, should its drive wake up again.
+  const writeOne = async (trackId: string) => {
+    try {
+      await write(trackId)
+      settle(trackId, Math.round((await stat(trackId)).mtimeMs))
     }
-  })
+    catch (error) {
+      settle(trackId)
+      throw error
+    }
+  }
+
+  announce(trackIds)
+
+  const driveOf = await findDrives()
+
+  await Promise.all([ ...Map.groupBy(trackIds, driveOf) ].map(async ([ drive, files ]) =>
+    await inLine(drive, async () => {
+      for (const trackId of files) {
+        let isAsked = false
+        try {
+          await answering(drive, async () => {
+            isAsked = true
+            await writeOne(trackId)
+          }, sign)
+        }
+        catch (error) {
+          failures.push(messageOf(error))
+          if (!isAsked)
+            settle(trackId)
+        }
+        sign()
+      }
+    })))
 
   const which = trackIds.length === 1 ? 'the file itself' : `${failures.length} of ${trackIds.length} files`
   return failures.length === 0 ? null : `saved to the library, but ${which} could not be written: ${failures[0]}`
@@ -209,7 +295,10 @@ function forgetTracks (trackIds: readonly string[]): number {
 
 /** Keep what was measured, stamped with the version of the file it describes. */
 async function saveWaveform ({ trackId, bars, gain }: WaveformWrite): Promise<void> {
-  const sourceMtimeMs = Math.round((await stat(trackId)).mtimeMs)
+  const driveOf     = await findDrives()
+  const { mtimeMs } = await answering(driveOf(trackId), () =>
+    stat(trackId))
+  const sourceMtimeMs = Math.round(mtimeMs)
 
   library().prepare('INSERT OR REPLACE INTO track_waveform (track_id, source_mtime_ms, bars, gain) VALUES (?, ?, ?, ?)')
     .run(trackId, sourceMtimeMs, bars, gain)
@@ -221,4 +310,4 @@ serve({
   'forget-roots':  forgetRoots,
   'forget-tracks': forgetTracks,
   'save-waveform': saveWaveform,
-}, noticeDamage(started))
+}, onFailure)

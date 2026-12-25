@@ -90,6 +90,37 @@ test('plays what is elsewhere, and can be left, with a drive that does not answe
   await hasClosed
 })
 
+// Its windows close at once, and what is left to write is written unseen.
+test('is back for whoever starts it again while it is still finishing', async ({ running: { app, page }, sandbox }) => {
+  // There a pipe cannot take the place of a file, for a write that takes as long as one likes.
+  test.skip(process.platform === 'win32')
+
+  const song = path.join(sandbox.music, 'Loud', '01 First.wav')
+  await rm(song)
+  await promisify(execFile)('mkfifo', [ song ])
+  await page.evaluate(id => {
+    window.electronAPI!.updateTracks([ id ], { title: 'Edited' }, true).catch(() => {})
+  }, song)
+
+  const windows = async () =>
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().length)
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.close())
+  await expect.poll(windows).toBe(0)
+
+  // As the system says it to the one that is running.
+  await app.evaluate(({ app: self }) =>
+    self.emit('second-instance', {}, [], ''))
+  await expect.poll(() =>
+    rowsIn(app)).toBeGreaterThan(0)
+
+  // Whoever reads from the pipe has been let go of, and with that the app has nothing left to finish.
+  await promisify(execFile)('sh', [ '-c', ': > "$0"', song ])
+  await setTimeout(1000)
+  expect(await windows()).toBe(1)
+})
+
 test('is gone at once when it is quit as soon as it has started', async ({ sandbox }) => {
   // There a signal ends it on the spot, whatever it would have done by itself.
   test.skip(process.platform === 'win32')

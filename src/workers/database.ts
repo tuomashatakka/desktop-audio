@@ -8,7 +8,7 @@
  * Several threads hold a connection at once. WAL lets readers run beside the
  * one writer, and the busy timeout makes two writers queue instead of throwing.
  */
-import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createLock, withLock } from './lock'
 import { push } from './rpc'
@@ -48,7 +48,7 @@ export interface LibraryWorkerData {
 export const beingWritten = ({ session = 1 }: LibraryWorkerData): number =>
   -session
 
-/** There if the library turned out to be damaged only once it was in use. */
+/** There if the library turned out to be damaged only once it was in use. Says in which session. */
 const damageMarker = (dbPath: string): string =>
   `${dbPath}-is-damaged`
 
@@ -108,11 +108,12 @@ function connect (dbPath: string): LibraryDatabase {
 }
 
 /** One thread at a time: they all start together, and only one of them may make way. */
-function openLibrary ({ dbPath, opening = createLock() }: LibraryWorkerData): LibraryDatabase {
+function openLibrary ({ dbPath, session = 1, opening = createLock() }: LibraryWorkerData): LibraryDatabase {
   return withLock(opening, () => {
     const marker = damageMarker(dbPath)
+    // Not in the session that has noticed: the others have it open, and go by it still.
     // Without a library there is none to replace, and that is what it takes to have done so.
-    if (existsSync(marker) && (!existsSync(dbPath) || setAside(dbPath)))
+    if (existsSync(marker) && readFileSync(marker, 'utf8') !== String(session) && (!existsSync(dbPath) || setAside(dbPath)))
       rmSync(marker, { force: true })
 
     try {
@@ -131,12 +132,12 @@ function openLibrary ({ dbPath, opening = createLock() }: LibraryWorkerData): Li
  * until that very part of it is read, and by then every thread has it open. The next start is
  * when it can be made anew.
  */
-export const noticeDamage = ({ dbPath }: LibraryWorkerData) =>
+export const noticeDamage = ({ dbPath, session = 1 }: LibraryWorkerData) =>
   (error: unknown): void => {
     if (!isDamage(error) || existsSync(damageMarker(dbPath)))
       return
 
-    writeFileSync(damageMarker(dbPath), '')
+    writeFileSync(damageMarker(dbPath), String(session))
     push({ type: 'error', message: 'the library is damaged. Close the app and open it again to have it made anew; the old one is kept' })
   }
 

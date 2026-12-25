@@ -6,6 +6,9 @@
  * of those questions also keeps one of the threads that files are read by, from everybody.
  */
 
+import { withSigns } from './file-signs'
+
+
 /** Longer than a drive takes that has to spin up first. */
 const PATIENCE_MS = 30_000
 
@@ -57,12 +60,15 @@ function leavePlace (folder: string, drive: Drive): void {
 }
 
 /**
- * Asks something of a drive, and gives up on it after a while. Everything else that is asked
- * of the same `folder` is given up on at once then, until all that is open has been answered.
+ * Asks something of a drive, and gives up on it once nothing has come from there for a while.
+ * That may be the answer, or a portion of a file: being slow is no reason. Everything else that
+ * is asked of the same `folder` is given up on at once then, until all that is open has been
+ * answered.
  *
  * @param folder What stands for the drive: the topmost folder on it that there is to go by.
+ * @param onSign Called for every such portion.
  */
-export async function answering<T> (folder: string, ask: () => Promise<T>): Promise<T> {
+export async function answering<T> (folder: string, ask: () => Promise<T>, onSign?: () => void): Promise<T> {
   const drive = driveAt(folder)
   if (drive.unanswered > 0)
     throw new NoAnswer(folder)
@@ -74,8 +80,16 @@ export async function answering<T> (folder: string, ask: () => Promise<T>): Prom
       drive.line.push({ take, giveUp })
     })
 
-  let isLate = false
-  const asked  = ask()
+  let isLate    = false
+  let isWaiting = true
+  let patience: ReturnType<typeof setTimeout> | undefined
+
+  const asked  = withSigns(ask, () => {
+    if (!isWaiting)
+      return
+    patience?.refresh()
+    onSign?.()
+  })
   const settle = () => {
     if (isLate)
       drive.unanswered--
@@ -83,7 +97,6 @@ export async function answering<T> (folder: string, ask: () => Promise<T>): Prom
   }
   asked.then(settle, settle)
 
-  let patience: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       asked,
@@ -100,6 +113,7 @@ export async function answering<T> (folder: string, ask: () => Promise<T>): Prom
     ])
   }
   finally {
+    isWaiting = false
     clearTimeout(patience)
   }
 }

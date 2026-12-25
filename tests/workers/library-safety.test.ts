@@ -315,7 +315,11 @@ describe('a library that cannot be read any more', () => {
     expect(worker.pushes).toContainEqual({ type: 'error', message: expect.stringContaining('open it again') })
     expect(await kept()).toEqual([])
 
-    const next = await openScanner()
+    // Not by one that is only started again meanwhile, for the others have it open.
+    await (await openScanner()).scan()
+    expect(await kept()).toEqual([])
+
+    const next = await openScanner(2)
     expect((await next.scan()).tracks).toHaveLength(400)
     expect(await kept()).toHaveLength(1)
 

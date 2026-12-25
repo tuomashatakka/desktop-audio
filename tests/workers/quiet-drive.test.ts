@@ -1,9 +1,10 @@
 /** A drive that has stopped answering: what is asked of it neither comes nor fails. */
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Track } from '../../src/app/services/types'
-import { beginWithEmptyLibrary, file, openScanner, place, put, query } from '../helpers/libraryOnDisk'
+import { readFileTags } from '../../src/workers/file-tags'
+import { beginWithEmptyLibrary, file, openScanner, openWriter, place, put, query } from '../helpers/libraryOnDisk'
 
 
 const drive = vi.hoisted(() =>
@@ -150,5 +151,55 @@ describe('a drive that does not answer', () => {
     worker.pushes.length = 0
     await patiently(worker.call('scan', [ place.music ]))
     expect(query('SELECT path FROM tracks ORDER BY path')).toEqual([{ path: file('NAS/1.mp3') }, { path: file('Zoë/1.mp3') }])
+  })
+
+  // Each is one more question to it, if nobody sees that they all lead to the same drive.
+  it.skipIf(process.platform === 'win32')('is asked no more for having many links to it', async () => {
+    const drivePath = path.join(place.folder, 'NAS')
+    for (let i = 0; i < 40; i++) {
+      await mkdir(path.join(drivePath, String(i)), { recursive: true })
+      await symlink(path.join(drivePath, String(i)), file(`link-${i}`))
+    }
+    await put('Zoë/1.mp3')
+
+    goQuiet()
+
+    const { worker } = await openScanner()
+    await patiently(worker.call('scan', [ place.music ]))
+    expect(drive.asked).toBeLessThan(5)
+    expect(query('SELECT path FROM tracks')).toEqual([{ path: file('Zoë/1.mp3') }])
+    expect(worker.pushes.filter(({ type }) =>
+      type === 'error')).toHaveLength(1)
+  })
+
+  it('keeps only what is on it from being written', async () => {
+    const [ far, near ] = await Promise.all([ put('NAS/1.mp3'), put('Local/1.mp3') ])
+    const { scan }      = await openScanner()
+    await scan(file('NAS'), file('Local'))
+
+    const [ before ] = query('SELECT mtime_ms FROM tracks WHERE path = ?', far)
+
+    goQuiet()
+
+    const writer = await openWriter()
+    const edit   = async (trackIds: readonly string[], title: string) =>
+      await writer.call('update-tracks', { trackIds, patch: { title }, toFile: true })
+    const first  = edit([ far ], 'One')
+    first.catch(() => {})
+    await edit([ near ], 'Two')
+    expect((await readFileTags(near)).tags).toMatchObject({ title: 'Two' })
+
+    await expect(patiently(first)).rejects.toThrow(/could not be written: .*does not answer/)
+    // Nobody has to wait for that again.
+    await expect(edit([ far, near ], 'Three')).rejects.toThrow(/1 of 2 files/)
+    expect((await readFileTags(near)).tags).toMatchObject({ title: 'Three' })
+
+    // It gets there after all, if late, and is known to be ours.
+    expect(query('SELECT mtime_ms < 0 AS isMarked FROM tracks WHERE path = ?', far)).toEqual([{ isMarked: 1 }])
+    wakeUp()
+    await vi.waitFor(async () =>
+      expect((await readFileTags(far)).tags).toMatchObject({ title: 'One' }))
+    await vi.waitFor(() =>
+      expect(query('SELECT mtime_ms > ? AS isLater FROM tracks WHERE path = ?', Number(before!.mtime_ms), far)).toEqual([{ isLater: 1 }]))
   })
 })
