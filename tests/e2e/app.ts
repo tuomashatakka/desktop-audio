@@ -105,13 +105,19 @@ export async function configure (page: Page, folder: string, settings: Partial<S
   await page.reload()
 }
 
-/** Whether it was open already or not. */
+/** Whether it was open already or not. Until it has slid in, everything beside it is on the move. */
 export async function openSidebar (page: Page): Promise<void> {
   const shell = page.locator('.app-shell')
   await shell.waitFor()
   if (await shell.getAttribute('data-sidebar-open') === null)
     await page.locator('.menu-toggle').click()
   await expect(shell).toHaveAttribute('data-sidebar-open')
+  await shell.evaluate(async element =>
+    await Promise.allSettled(element.getAnimations({ subtree: true })
+      .filter(animation =>
+        animation instanceof CSSTransition)
+      .map(({ finished }) =>
+        finished)))
 }
 
 export { expect }

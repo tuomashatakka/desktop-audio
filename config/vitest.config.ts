@@ -22,7 +22,8 @@ export default defineConfig({
     globals: true,
 
     // Some listen to whole songs, and a build machine may be several times as slow as this one.
-    testTimeout: 20_000,
+    // The disks of the machines that there are for Windows take their time.
+    testTimeout: process.platform === 'win32' ? 60_000 : 20_000,
 
     projects: [
       {

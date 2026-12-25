@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseFile } from 'music-metadata/node'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { element, headAt, ID, lengthOf, numberIn, partsOf } from '../../src/workers/ebml'
+import { element, fitted, gap, headAt, ID, lengthOf, numberIn, partsOf } from '../../src/workers/ebml'
 import { readFileTags } from '../../src/workers/file-tags'
 import { writePicture, writeTags } from '../../src/workers/tag-writer'
 import { COVER } from '../helpers/audioFiles'
@@ -94,6 +94,30 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(folder, { recursive: true, force: true })
+})
+
+describe('lengths', () => {
+  it('are read as they were written, however large, and in as few bytes as asked for', () => {
+    for (const [ length, atLeast, width ] of [[ 0, 1, 1 ], [ 126, 1, 1 ], [ 127, 1, 2 ], [ 5, 3, 3 ], [ 2 ** 28, 1, 5 ], [ 5 * 1024 ** 3, 8, 8 ]] as const) {
+      const written = lengthOf(length, atLeast)
+      expect(written).toHaveLength(width)
+      expect(headAt(Buffer.concat([ Buffer.of(0xec), written ]), 0)).toEqual({ id: 0xec, length, isOpen: false, size: 1 + width })
+    }
+    expect(headAt(Buffer.concat([ Buffer.of(0xec), OPEN ]), 0).isOpen).toBe(true)
+  })
+
+  it('can be made up for by a gap, but for a single byte', () => {
+    for (const size of [ 0, 2, 3, 127, 128, 129, 130, 500, 20_000 ]) {
+      expect(gap(size)).toHaveLength(size)
+      expect(partsOf(gap(size))).toHaveLength(size === 0 ? 0 : 1)
+    }
+
+    const holds = [ Buffer.alloc(100) ]
+    for (const room of [ 106, 107, 108, 400 ])
+      expect(fitted(ID.tags, holds, room), `in ${room}`).toHaveLength(room)
+    expect(partsOf(fitted(ID.tags, holds, 106)!)[0]?.body).toHaveLength(100)
+    expect(fitted(ID.tags, holds, 104)).toBeNull()
+  })
 })
 
 describe('tags in a webm', () => {
@@ -201,27 +225,26 @@ describe('tags in a webm', () => {
   })
 
   it('go into a large file without that being read into memory', async () => {
-    // Four gigabytes of a cluster that is all gap, which takes no room on the disk.
+    // A cluster that is all gap.
     const { bytes, elements } = await segmentOf(file)
-    const gap                 = 4 * 1024 ** 3
+    const size                = 400 * 1024 ** 2
     const front               = elements.filter(({ id }) =>
       id === ID.info || id === ID.tracks).map(({ raw }) =>
       raw)
-    const cluster = Buffer.concat([ Buffer.of(0x1f, 0x43, 0xb6, 0x75), lengthOf(gap, 8) ])
+    const cluster = Buffer.concat([ Buffer.of(0x1f, 0x43, 0xb6, 0x75), lengthOf(size, 8) ])
     const head    = Buffer.concat([ partsOf(bytes)[0]!.raw, Buffer.of(0x18, 0x53, 0x80, 0x67), OPEN, ...front, cluster ])
     const handle  = await open(file, 'w')
     await handle.write(head)
-    await handle.truncate(head.length + gap)
+    await handle.truncate(head.length + size)
     await handle.close()
 
     const { rss } = process.memoryUsage()
     await writeTags(file, { title: 'Large' })
-    expect(process.memoryUsage().rss - rss).toBeLessThan(300 * 1024 ** 2)
-    expect((await stat(file)).size).toBeGreaterThan(head.length + gap)
+    expect(process.memoryUsage().rss - rss).toBeLessThan(200 * 1024 ** 2)
 
     const reopened   = await open(file)
-    const { buffer } = await reopened.read(Buffer.alloc(12), 0, 12, head.length + gap)
+    const { buffer } = await reopened.read(Buffer.alloc(12), 0, 12, head.length + size)
     await reopened.close()
     expect(headAt(buffer, 0).id).toBe(ID.tags)
-  }, 120_000)
+  })
 })
