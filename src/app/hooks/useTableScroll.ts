@@ -26,8 +26,8 @@ export function useTableScroll (
   const { rowHeight, headingHeight } = metrics
 
   const scrollRef                      = useRef<HTMLDivElement>(null)
-  const headRef                        = useRef<HTMLElement>(null)
-  const bodyRef                        = useRef<HTMLElement>(null)
+  const headRef                        = useRef<HTMLDivElement>(null)
+  const bodyRef                        = useRef<HTMLDivElement>(null)
   const { from, to, top, ...position } = useScrollWindow(scrollRef, bodyRef, name + contents)
 
   const headHeight = () =>

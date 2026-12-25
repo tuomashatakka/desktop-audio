@@ -1,3 +1,4 @@
+/* eslint-disable react-strict/no-nested-divs -- An element with a meaning of its own may not be given that of a grid's parts. */
 /**
  * TrackTable — the main music list.
  *
@@ -334,7 +335,7 @@ function Table ({
       (placeOf(trackId)?.index ?? 0) + ARIA_FIRST_ROW,
   }
 
-  return <section
+  return <div
     className='track-table'
     style={ style }
     data-density={ rowDensity }
@@ -346,7 +347,7 @@ function Table ({
     aria-multiselectable='true'
     role='grid'>
     <div ref={ scrollRef } className='track-scroll' role='presentation'>
-      <header ref={ headRef } className='track-header' role='rowgroup'>
+      <div ref={ headRef } className='track-header' role='rowgroup'>
         <div className='track-header-row' aria-rowindex={ 1 } role='row'>
           {visibleColumns.map(column =>
             <HeaderCell
@@ -360,7 +361,7 @@ function Table ({
                 setMenu({ key, point }) } />
           )}
         </div>
-      </header>
+      </div>
 
       <FolderRows
         folders={ folders }
@@ -370,7 +371,7 @@ function Table ({
         onSelect={ setSelectedFolder }
         onOpen={ navigate } />
 
-      <section
+      <div
         ref={ bodyRef }
         className='track-body'
         style={{ height: showSkeleton ? SKELETON_ROW_COUNT * metrics.rowHeight : layout.height }}
@@ -395,7 +396,7 @@ function Table ({
         }
 
         {dropIndex !== null && <DropIndicator index={ dropIndex } />}
-      </section>
+      </div>
     </div>
 
     <ColumnMenu
@@ -405,5 +406,5 @@ function Table ({
       resetColumns={ resetColumns }
       onClose={ () =>
         setMenu(null) } />
-  </section>
+  </div>
 }

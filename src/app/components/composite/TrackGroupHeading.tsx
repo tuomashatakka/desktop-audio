@@ -1,3 +1,4 @@
+/* eslint-disable react-strict/no-nested-divs -- An element with a meaning of its own may not be given that of a grid's parts. */
 import type { DragEvent } from 'react'
 import type { Grouping, Track } from '../../contexts'
 import { setDragPayload } from '../../utils/dnd'
@@ -43,7 +44,7 @@ export function TrackGroupHeading ({
     setDragPayload(event.dataTransfer, { kind: 'group', grouping, key: group.key, label: group.label })
   }
 
-  return <header className='track-group-heading' draggable role='row' onDragStart={ startDrag }>
+  return <div className='track-group-heading' draggable role='row' onDragStart={ startDrag }>
     <div aria-colspan={ columnCount } role='gridcell'>
       <button
         className='group-toggle'
@@ -74,5 +75,5 @@ export function TrackGroupHeading ({
 
       <small>{group.subtitle}</small>
     </div>
-  </header>
+  </div>
 }

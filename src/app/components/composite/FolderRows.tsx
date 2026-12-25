@@ -1,3 +1,4 @@
+/* eslint-disable react-strict/no-nested-divs -- An element with a meaning of its own may not be given that of a grid's parts. */
 /* eslint-disable react-strict/no-style-prop -- Room for the rows that are not there is geometry computed at run time. */
 import { useRef } from 'react'
 import type { RefObject } from 'react'
@@ -29,15 +30,15 @@ interface FolderRowsProps {
  * width, because none of the track columns describe a folder.
  */
 export function FolderRows ({ folders, selectedPath, columnCount, scroller, onSelect, onOpen }: FolderRowsProps) {
-  const listRef               = useRef<HTMLElement>(null)
+  const listRef               = useRef<HTMLDivElement>(null)
   const { start, end, style } = useWindowedRows(scroller, listRef, folders?.length ?? 0)
 
   if (!folders || folders.length === 0)
     return null
 
-  return <section ref={ listRef } className='folder-rows' style={ style } aria-label='Folders' role='rowgroup'>
+  return <div ref={ listRef } className='folder-rows' style={ style } aria-label='Folders' role='rowgroup'>
     {folders.slice(start, end).map(folder =>
-      <article key={ folder.path } role='row'>
+      <div key={ folder.path } role='row'>
         <div aria-colspan={ columnCount } role='gridcell'>
           <button
             className='folder-entry'
@@ -69,7 +70,7 @@ export function FolderRows ({ folders, selectedPath, columnCount, scroller, onSe
             </small>
           </button>
         </div>
-      </article>
+      </div>
     )}
-  </section>
+  </div>
 }

@@ -53,7 +53,7 @@ export function TrackSection ({
 }: TrackSectionProps) {
   const { columns, density, handlers, rowHeight, currentId, isPlaying, tabStopId, isSelected, ariaIndexOf } = context
 
-  return <section
+  return <div
     className='track-group'
     style={{ insetBlockStart: top, height }}
     data-grouping={ grouping }
@@ -87,5 +87,5 @@ export function TrackSection ({
         playing={ isPlaying && track.id === currentId }
         selected={ isSelected(track.id) }
         tabStop={ track.id === tabStopId } />)}
-  </section>
+  </div>
 }
