@@ -220,10 +220,12 @@ test('comes back to where one was among the folders, however long the list below
   await openSidebar(page)
   await page.getByRole('treeitem', { name: 'nested' }).click()
 
+  // The list that was there until now has folders in it as well.
   const folders = page.locator('.folder-entry')
-  await expect(folders.first()).toBeVisible()
+  await expect(folders.filter({ hasText: /^Artist 0/ })).toBeVisible()
   await page.locator('.track-scroll').evaluate(element =>
     element.scrollTo(0, 700))
+  await expect(folders.filter({ hasText: /^Artist 30/ })).toBeInViewport()
 
   // By where it is, for Playwright would scroll to what it is to click.
   const box = await folders.filter({ hasText: /^Artist 30/ }).boundingBox()
