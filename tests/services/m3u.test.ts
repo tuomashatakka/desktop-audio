@@ -110,6 +110,11 @@ describe('matching entries', () => {
     expect(find('D:\\ABBA\\Greatest Hits\\01.mp3', 'Agnetha & co - Track 1')).toEqual([ abba.id ])
     expect(find('Greatest Hits/01.mp3', 'ABBA - SOS')).toEqual([ abba.id ])
     expect(find('Greatest Hits/01.mp3', 'Unknown Artist - Track 01')).toEqual([ abba.id ])
+
+    // A dot in a name is the end of nothing.
+    const dre = makeTrack({ id: '/m/Dr. Dre/2001/01.mp3', artist: 'Dr. Dre', title: 'Lolo' })
+    expect(find('01.mp3', 'Dr. Dre - Lolo', [ abba, free, dre ])).toEqual([ dre.id ])
+    expect(find('CD1/01.mp3', 'J. Cole - KOD', [ free ])).toEqual([])
     expect(find(free.id, 'Whatever it had been called')).toEqual([ free.id ])
   })
 
