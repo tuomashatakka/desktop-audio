@@ -43,6 +43,9 @@ export const putBack = (search: SavedSearch, index: number): SearchChange =>
   searches =>
     searches.toSpliced(index, 0, search)
 
-/** A search as it has to be to say the same of the whole library as it did of one folder. */
+/**
+ * A search as it has to be to say the same of the whole library as it did of one folder. The
+ * folder comes first: a phrase whose quote was left open runs to the end.
+ */
 export const withinFolder = (query: string, folder: string | null): string =>
-  folder === null ? query : `${query} path:"${prefixOf(folder)}"`
+  folder === null ? query : `path:"${prefixOf(folder)}" ${query}`

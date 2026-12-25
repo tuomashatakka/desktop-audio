@@ -179,6 +179,32 @@ describe('WebFsDataSource', () => {
       expect(await artOf(source, 'a.mp3')).toBeUndefined()
     })
 
+    it('is heard of, even if a newer scan begins before all are found', async () => {
+      const tree: Tree = Object.fromEntries(Array.from({ length: 60 }, (_, i) =>
+        [ `${i}`, { '1.mp3': 1 }]))
+      pick(directory('Music', tree))
+
+      const { source, scan } = setUp()
+      await source.addRoot()
+      await scan('Music')
+      for (const album of Object.values(tree) as Tree[])
+        album['cover.jpg'] = 1
+
+      const heard = new Set<string>()
+      source.subscribe(event => {
+        if (event.type === 'patch')
+          for (const { id, artId } of event.tracks)
+            if (artId)
+              heard.add(id)
+      })
+      source.scan([ 'Music' ])
+      await vi.waitFor(async () =>
+        expect(await artOf(source, '20/1.mp3')).toBeDefined(), { interval: 1 })
+      await scan('Music')
+      await vi.waitFor(() =>
+        expect(heard.size).toBe(60))
+    })
+
     it('does not come back over what somebody chose', async () => {
       const tree: Tree = { 'a.mp3': 1, 'cover.jpg': 1 }
       pick(directory('Music', tree))

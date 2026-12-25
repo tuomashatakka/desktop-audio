@@ -53,6 +53,12 @@ interface StoredTrack {
   readonly isArtChosen?: boolean
 }
 
+/** What a part of a scan has to know of the whole. */
+interface Scan {
+  readonly signal:   AbortSignal
+  readonly announce: (track: TrackDTO) => void
+}
+
 export class WebFsDataSource implements DataSource {
   private readonly listeners = new Set<DataListener>()
   private readonly folders = new Map<string, WebFolder>()
@@ -104,9 +110,18 @@ export class WebFsDataSource implements DataSource {
     const patch: TrackDTO[]   = []
 
     const flush = () => {
-      this.emit({ type: 'scan-progress', seen: seen.size })
+      if (!signal.aborted)
+        this.emit({ type: 'scan-progress', seen: seen.size })
       if (patch.length > 0)
         this.emit({ type: 'patch', tracks: patch.splice(0), removed: []})
+    }
+
+    // What has been stored has to be said, whether or not there is a newer scan by now: that
+    // one finds it stored, and says nothing of it.
+    const announce = (track: TrackDTO) => {
+      patch.push(track)
+      if (patch.length >= PATCH_SIZE)
+        flush()
     }
 
     for (const rootId of rootIds) {
@@ -128,20 +143,18 @@ export class WebFsDataSource implements DataSource {
 
         const stored = await this.readFile(id, file)
         known.set(id, stored)
-        patch.push(toListRow(stored.track))
-        if (patch.length >= PATCH_SIZE)
-          flush()
+        announce(toListRow(stored.track))
       })
 
       // Only now is it known what there is in every folder.
       if (!signal.aborted)
-        patch.push(...await this.coverTracks(covers, [ ...known.values() ].filter(({ track }) =>
-          seen.has(track.id) && isWithinAny(track.id, [ rootId ]))))
+        await this.coverTracks(covers, [ ...known.values() ].filter(({ track }) =>
+          seen.has(track.id) && isWithinAny(track.id, [ rootId ])), { signal, announce })
     }
 
+    flush()
     if (signal.aborted)
       return
-    flush()
 
     // A root that could not be opened says nothing about its files.
     const removed = [ ...known.keys() ].filter(id =>
@@ -155,10 +168,9 @@ export class WebFsDataSource implements DataSource {
   }
 
   /** Give what has no cover in it the one beside it, or take that away again where it has gone. */
-  private async coverTracks (covers: FolderCovers, tracks: readonly StoredTrack[]): Promise<readonly TrackDTO[]> {
-    const stored: TrackDTO[] = []
-    const artIds             = new Map<CoverFile, Promise<string>>()
-    const artIdOf            = (cover: CoverFile) => {
+  private async coverTracks (covers: FolderCovers, tracks: readonly StoredTrack[], { signal, announce }: Scan): Promise<void> {
+    const artIds  = new Map<CoverFile, Promise<string>>()
+    const artIdOf = (cover: CoverFile) => {
       const artId = artIds.get(cover) ?? this.storeArtwork(cover.file)
       artIds.set(cover, artId)
       return artId
@@ -167,20 +179,20 @@ export class WebFsDataSource implements DataSource {
     await forEachConcurrent(tracks.filter(takesFolderArt), PARSE_CONCURRENCY, async ({ track: { id }, beside: before }) => {
       const cover  = covers.of(id)
       const beside = cover && `${cover.path}@${cover.file.lastModified}`
-      if (beside === before)
+      if (signal.aborted || beside === before)
         return
 
-      const artId = cover && await artIdOf(cover)
+      const artId                       = cover && await artIdOf(cover)
+      let next: StoredTrack | undefined
       await idbUpdate<StoredTrack>('tracks', id, current => {
-        if (!current || !takesFolderArt(current))
-          return undefined
-
-        const next = { ...current, beside, track: { ...current.track, artId }}
-        stored.push(toListRow(next.track))
+        next = current && takesFolderArt(current)
+          ? { ...current, beside, track: { ...current.track, artId }}
+          : undefined
         return next
       })
+      if (next)
+        announce(toListRow(next.track))
     })
-    return stored
   }
 
   private async readFile (id: string, file: File): Promise<StoredTrack> {

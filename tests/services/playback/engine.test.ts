@@ -208,6 +208,29 @@ describe('the end of a track', () => {
     expect(current(engine)).toBe('skit')
   })
 
+  it('goes over the last moments again when that is asked for in them, and plays nothing else', async () => {
+    const { engine, deckOf } = setUp()
+    engine.playQueue(album)
+    await settle()
+    deckOf('a').become(100)
+    deckOf('a').reach(85)
+    await settle()
+    deckOf('b').become(100)
+    deckOf('a').reach(99.6)
+
+    engine.setRepeat('one')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(current(engine)).toBe('a')
+    expect(deckOf('b').paused).toBe(true)
+
+    // And what was repeated, but not any more, ends with its turn.
+    engine.setRepeat('none')
+    deckOf('a').reach(99.8)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(current(engine)).toBe('b')
+    expect(deckOf('a').loop).toBe(false)
+  })
+
   it('goes quiet before it stops, and not at all if it is to go on by then', async () => {
     const { engine, deckOf } = setUp()
     engine.playQueue(album)

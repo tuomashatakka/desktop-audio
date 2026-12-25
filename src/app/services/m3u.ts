@@ -5,11 +5,19 @@
  * means: it may come from another machine, with the same music under another
  * folder, so an entry is recognised by how much of the end of its path agrees.
  */
+import { STEP } from '../utils/schedule'
+import type { Steps } from '../utils/schedule'
 import type { Track } from './types'
 
 
 const TITLE_TAG = '#PLAYLIST:'
 const INFO_TAG  = '#EXTINF:'
+
+/** What is in brackets. */
+const ASIDE = /\s*[([][^)\]]*[)\]]/g
+
+/** What in the name of a file only says which of them it is. */
+const NUMBERING = /[^\p{L}]|audio|cd|dis[ck]|side|title|track|unknown|untitled/giu
 
 export interface PlaylistFile {
   readonly name:    string | null
@@ -23,14 +31,12 @@ export interface PlaylistEntry {
   readonly label: string | null
 }
 
-interface Candidate {
-  readonly track: Track
+/** The tracks whose files share a name, which on most records is a number. */
+interface Namesakes {
+  readonly all: Track[]
 
-  /** How many segments of the path agree, from the end. */
-  readonly depth: number
-
-  /** Whether it is what the entry says it is; `null` if it does not say. */
-  readonly isLabelled: boolean | null
+  /** By the name of the folder each is in. */
+  readonly byFolder: Map<string, Track[]>
 }
 
 const labelOf = ({ artist, title }: Track): string =>
@@ -133,16 +139,69 @@ function agreement (one: readonly string[], other: readonly string[]): number {
   return end < 0 ? one.length : end
 }
 
-/** What an entry says it is, against what a track is: other programs write that a little differently. */
-const isCalled = (label: string, track: Track): boolean =>
-  fold(label) === fold(flat(labelOf(track))) || fold(label) === fold(flat(track.title))
+/** Without `(Remastered 2011)` and the like, which one program writes and another leaves out. */
+const plain = (text: string): string =>
+  fold(flat(text)).replace(ASIDE, '')
+    .trim() || fold(flat(text))
+
+/** What an entry says it is, against what a track is: the title, and in whatever order the artist. */
+function isCalled (label: string, { artist, title }: Track): boolean {
+  const said = plain(label)
+  const name = plain(title)
+  return said === name || said.includes(name) && said.includes(plain(artist))
+}
+
+/** Whether a name is that of a song. `01`, `Track 03` and `CD1-05` could be any. */
+const isTelling = (fileName: string): boolean =>
+  fileName.replace(/\.[^.]*$/, '').replace(NUMBERING, '').length > 2
+
+/** Of those in a folder of the same name, the one most of whose path agrees, and then the one that is meant. */
+function closest (tracks: readonly Track[], wanted: readonly string[], label: string | null): Track | undefined {
+  const scored = tracks.map(track =>
+    ({ track, score: agreement(wanted, reversedSegments(track.path)) + (label !== null && isCalled(label, track) ? 0.5 : 0) }))
+  return scored.reduce((leader, candidate) =>
+    candidate.score > leader.score ? candidate : leader, scored[0]!).track
+}
 
 /**
- * Whether a track is what was meant, and not just any `01.mp3`: some of the folders agree as
- * well, or there were none to go by, or the entry says so in words.
+ * The one that is meant where only the name of the file agrees: the one the entry describes,
+ * or else the only one there is, if that name says as much as that.
  */
-const isPlausible = ({ depth, isLabelled }: Candidate, { length }: readonly string[]): boolean =>
-  depth > 1 || isLabelled === true || length === 1 && isLabelled === null
+function byNameAlone ({ all }: Namesakes, wanted: readonly string[], label: string | null): Track | undefined {
+  if (label !== null) {
+    const described = all.find(track =>
+      isCalled(label, track))
+    if (described)
+      return described
+  }
+
+  const [ first, ...others ] = all
+  const [ name = '' ]        = wanted
+  if (!first || label === null && wanted.length === 1)
+    return first
+  return others.length === 0 && isTelling(name) && (label === null || name.includes(plain(first.artist)))
+    ? first
+    : undefined
+}
+
+function* namesakesSteps (names: readonly string[], tracks: readonly Track[]): Steps<ReadonlyMap<string, Namesakes>> {
+  const byName = new Map<string, Namesakes>(names.map(name =>
+    [ name, { all: [], byFolder: new Map() }]))
+
+  for (const [ i, track ] of tracks.entries()) {
+    const namesakes = byName.get(fileNameOf(track.path))
+    if (namesakes) {
+      const [ , folder = '' ] = reversedSegments(track.path)
+      const near              = namesakes.byFolder.get(folder) ?? []
+      near.push(track)
+      namesakes.byFolder.set(folder, near)
+      namesakes.all.push(track)
+    }
+    if (i % STEP === 0)
+      yield
+  }
+  return byName
+}
 
 /**
  * The tracks a playlist's entries stand for, in its order.
@@ -150,39 +209,29 @@ const isPlausible = ({ depth, isLabelled }: Candidate, { length }: readonly stri
  * Files that share a name — every album has an `01.mp3` — are told apart by the
  * folders above them, and then by the label.
  */
-export function matchEntries (entries: readonly PlaylistEntry[], tracks: readonly Track[]): readonly Track[] {
+export function* matchSteps (entries: readonly PlaylistEntry[], tracks: readonly Track[]): Steps<readonly Track[]> {
   // As it is written, and as it may have been meant.
   const spellings = ({ path }: PlaylistEntry) =>
     isStream(path) ? [] : [ ...new Set([ path, unescaped(path) ]) ]
 
-  // Every track is looked at once, and only by name: a library may be large.
-  const byName = new Map<string, Track[]>(entries.flatMap(spellings).map(path =>
-    [ fileNameOf(path), []]))
-  for (const track of tracks)
-    byName.get(fileNameOf(track.path))?.push(track)
-
-  const find = (path: string, label: string | null): Track | undefined => {
-    const wanted     = reversedSegments(path)
-    const candidates = (byName.get(fileNameOf(path)) ?? []).map((track): Candidate =>
-      ({
-        track,
-        depth:      agreement(wanted, reversedSegments(track.path)),
-        isLabelled: label === null ? null : isCalled(label, track),
-      })).filter(candidate =>
-      isPlausible(candidate, wanted))
-    const scoreOf = ({ depth, isLabelled }: Candidate) =>
-      depth + (isLabelled ? 0.5 : 0)
-
-    return candidates.reduce<Candidate | null>((leader, candidate) =>
-      leader && scoreOf(leader) >= scoreOf(candidate) ? leader : candidate, null)?.track
+  const byName = yield* namesakesSteps(entries.flatMap(spellings).map(fileNameOf), tracks)
+  const find   = (path: string, label: string | null): Track | undefined => {
+    const wanted    = reversedSegments(path)
+    const namesakes = byName.get(wanted[0] ?? '')
+    const near      = namesakes?.byFolder.get(wanted[1] ?? '')
+    return near ? closest(near, wanted, label) : namesakes && byNameAlone(namesakes, wanted, label)
   }
 
-  return entries.flatMap(entry => {
+  const matches: Track[] = []
+  for (const entry of entries) {
     for (const path of spellings(entry)) {
       const track = find(path, entry.label)
-      if (track)
-        return [ track ]
+      if (track) {
+        matches.push(track)
+        break
+      }
     }
-    return []
-  })
+    yield
+  }
+  return matches
 }

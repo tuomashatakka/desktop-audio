@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { decodePlaylist, matchEntries, parseM3u, toM3u } from '../../src/app/services/m3u'
+import { decodePlaylist, matchSteps, parseM3u, toM3u } from '../../src/app/services/m3u'
+import type { PlaylistEntry } from '../../src/app/services/m3u'
+import type { Track } from '../../src/app/services/types'
+import { runNow } from '../../src/app/utils/schedule'
 import { idsOf, makeTrack } from '../helpers/fixtures'
 
 
@@ -7,6 +10,9 @@ const ONE   = makeTrack({ id: '/music/Björk/Post/01.mp3', artist: 'Björk', tit
 const TWO   = makeTrack({ id: '/music/Air/Moon Safari/01.mp3', artist: 'Air', title: 'La femme d’argent' })
 const THREE = makeTrack({ id: '/music/Air/Moon Safari/02.mp3', artist: 'Air', title: 'Sexy\nBoy' })
 const ALL   = [ ONE, TWO, THREE ]
+
+const matchEntries = (entries: readonly PlaylistEntry[], tracks: readonly Track[]) =>
+  runNow(matchSteps(entries, tracks))
 
 const matched = (...paths: string[]) =>
   idsOf(matchEntries(paths.map(path =>
@@ -46,7 +52,7 @@ describe('decodePlaylist', () => {
   })
 })
 
-describe('matchEntries', () => {
+describe('matching entries', () => {
   it('recognises a file wherever the music is kept', () => {
     expect(matched('D:\\Audio\\air\\moon safari\\02.MP3', '../Bjo\u0308rk/Post/01.mp3')).toEqual([ THREE.id, ONE.id ])
   })
@@ -66,6 +72,36 @@ describe('matchEntries', () => {
     expect(matchEntries([{ path: '/other/Homogenic/01.mp3', label: 'Björk - Hunter' }], ALL)).toEqual([])
     // It says that it is that one, whatever its folder is called by now.
     expect(idsOf(matchEntries([{ path: '/old/debut/01.mp3', label: 'björk - Army Of Me' }], ALL))).toEqual([ ONE.id ])
+  })
+
+  it('recognises a song by its name alone, if there is only one that is called that', () => {
+    const airbag = makeTrack({ id: '/home/me/Musik/Radiohead - Airbag.mp3', artist: 'Radiohead', title: 'Airbag' })
+    const song   = makeTrack({ id: '/home/me/Musik/Song.mp3', artist: 'Me', title: 'Song (Remastered)' })
+    const intro  = makeTrack({ id: '/home/me/Air/Intro.mp3', artist: 'Air', title: 'Intro' })
+    const third  = makeTrack({ id: '/home/me/New/Track 03.mp3', artist: 'Me', title: 'Third' })
+    const find   = (path: string, label: string | null = null) =>
+      idsOf(matchEntries([{ path, label }], [ airbag, song, intro, third ]))
+
+    expect(find('C:\\Users\\me\\Music\\Radiohead - Airbag.mp3')).toEqual([ airbag.id ])
+    expect(find('C:\\Music\\Radiohead - Airbag.mp3', 'whatever it is called there')).toEqual([ airbag.id ])
+    expect(find('../Song.mp3')).toEqual([ song.id ])
+    // The other way round, and with more to it, as other programs write it.
+    expect(find('/x/Song.mp3', 'Song - Me')).toEqual([ song.id ])
+    expect(find('/x/Track 03.mp3', 'Me - Third (Remastered 2011)')).toEqual([ third.id ])
+
+    expect(find('/x/Track 03.mp3')).toEqual([])
+    expect(find('/x/Intro.mp3', 'The xx - Intro')).toEqual([])
+  })
+
+  it('takes no time for a long list of numbers', () => {
+    const tracks  = Array.from({ length: 5000 }, (_, i) =>
+      makeTrack({ id: `/music/Record ${i}/01.mp3`, artist: `Artist ${i}`, title: `Song ${i}` }))
+    const entries = tracks.slice(0, 1000).map(({ id }) =>
+      ({ path: id.replace('/music', 'D:'), label: null }))
+
+    const started = performance.now()
+    expect(matchEntries(entries, tracks)).toEqual(tracks.slice(0, 1000))
+    expect(performance.now() - started).toBeLessThan(500)
   })
 
   it('reads what was escaped, and what only looks like it', () => {

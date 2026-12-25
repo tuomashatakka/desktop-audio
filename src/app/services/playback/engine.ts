@@ -107,11 +107,11 @@ export class PlaybackEngine {
   private readonly gains = new Map<string, number>()
   private evenVolume = false
 
-  private active = new Deck(trackId =>
-    this.levelOf(trackId))
+  private readonly levelOf = (trackId: string): number =>
+    this.evenVolume ? 10 ** ((this.gains.get(trackId) ?? 0) / 20) : 1
 
-  private standby = new Deck(trackId =>
-    this.levelOf(trackId))
+  private active = new Deck(this.levelOf)
+  private standby = new Deck(this.levelOf)
 
   private graph: PlaybackGraph | null = null
 
@@ -267,9 +267,7 @@ export class PlaybackEngine {
     this.active.setRate(next)
     this.standby.setRate(next)
     this.publish({ rate: next })
-    // Whatever is on a timer was timed at the old one.
-    if (this.state.isPlaying)
-      this.tick()
+    this.retime()
   }
 
   /**
@@ -299,12 +297,9 @@ export class PlaybackEngine {
   /** Stop after some minutes, or once this track is over; `null` is not to after all. */
   readonly setSleep = (after: SleepAfter | null): void => {
     this.publish({ sleep: this.sleepTimer.set(after) })
-    this.active.audio.loop = this.repeatsTrack
-    // It may have been fading already, or about to go on to the next track.
+    // It may have been fading already.
     this.graph?.dimmer.raise()
-    clearTimeout(this.handoverTimer)
-    if (this.state.isPlaying)
-      this.tick()
+    this.retime()
   }
 
   readonly next = (): void => {
@@ -417,8 +412,8 @@ export class PlaybackEngine {
   }
 
   readonly setRepeat = (repeat: RepeatMode): void => {
-    this.repeat            = repeat
-    this.active.audio.loop = this.repeatsTrack
+    this.repeat = repeat
+    this.retime()
     this.publish({})
   }
 
@@ -524,10 +519,6 @@ export class PlaybackEngine {
       if (!this.state.isPlaying)
         void this.graph?.context.suspend()
     }, SUSPEND_AFTER_MS)
-  }
-
-  private levelOf (trackId: string): number {
-    return this.evenVolume ? 10 ** ((this.gains.get(trackId) ?? 0) / 20) : 1
   }
 
   /** Loudness is roughly the square of amplitude, so the slider is squared. */
@@ -708,6 +699,14 @@ export class PlaybackEngine {
       this.handoverTimer = setTimeout(action, Math.max(0, seconds) * 1000)
   }
 
+  /** For whenever what happens at the end of the track is not what it was, or not when. */
+  private retime (): void {
+    this.active.audio.loop = this.repeatsTrack
+    clearTimeout(this.handoverTimer)
+    if (this.state.isPlaying)
+      this.tick()
+  }
+
   private nextTrack (): Track | null {
     const index = neighbour(this.queue, 1, this.repeat)
     return index === null ? null : this.queue.tracks[index] ?? null
@@ -743,6 +742,8 @@ export class PlaybackEngine {
     const outgoing = this.active
     this.active    = this.standby
     this.standby   = outgoing
+    // Its turn is over once it ends, whatever is repeated from here on.
+    outgoing.audio.loop = false
     return outgoing
   }
 

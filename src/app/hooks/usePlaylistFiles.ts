@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
 import { useLibrary, useUI } from '../contexts'
 import type { Playlist } from '../contexts'
-import { decodePlaylist, matchEntries, parseM3u, toM3u } from '../services/m3u'
+import { decodePlaylist, matchSteps, parseM3u, toM3u } from '../services/m3u'
 import { notify } from '../services/notices'
 import { saveText } from '../utils/files'
+import { runInSlices } from '../utils/schedule'
 import { useLatestHandlers } from './useLatestHandlers'
 
 
@@ -26,7 +27,7 @@ export function usePlaylistFiles () {
   const importOne = async (file: File) => {
     const { name, entries } = parseM3u(decodePlaylist(await file.arrayBuffer()))
     const title             = name ?? file.name.replace(PLAYLIST_FILE, '')
-    const matches           = matchEntries(entries, tracks)
+    const matches           = await runInSlices(matchSteps(entries, tracks))
     const missing           = entries.length - matches.length
 
     // A playlist holds a track once; files are not so particular.

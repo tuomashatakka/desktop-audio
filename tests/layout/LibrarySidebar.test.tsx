@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { useAudio, useLibrary, useUI } from '../../src/app/contexts'
 import { LibrarySidebar } from '../../src/app/layout/LibrarySidebar'
@@ -172,7 +172,8 @@ describe('playlist files', () => {
     await renderSidebar()
     await chooseFiles(importing, textFile('Road trip.m3u8', 'D:\\Songs\\jazz\\three.mp3\nrock/one.mp3\nrock/one.mp3\ngone.mp3'))
 
-    expect(app.library.playlists).toMatchObject([{ name: 'Road trip' }])
+    await waitFor(() =>
+      expect(app.library.playlists).toMatchObject([{ name: 'Road trip' }]))
     expect(idsOf(app.library.playlists[0]?.tracks ?? [])).toEqual([ '/music/jazz/three.mp3', '/music/rock/one.mp3' ])
     expect(app.ui.selectedPlaylistId).toBe(app.library.playlists[0]?.id)
     expect(noticeStore.getSnapshot().at(-1)?.message).toBe('Imported “Road trip” with 2 tracks; 1 not in your library')
@@ -181,8 +182,9 @@ describe('playlist files', () => {
   it('with nothing to play in them are said to be so', async () => {
     await renderSidebar()
     await chooseFiles(importing, textFile('Elsewhere.m3u', 'gone.mp3'))
+    await waitFor(() =>
+      expect(noticeStore.getSnapshot().at(-1)).toMatchObject({ tone: 'error', message: 'Nothing in “Elsewhere” is in your library' }))
     expect(app.library.playlists).toEqual([])
-    expect(noticeStore.getSnapshot().at(-1)).toMatchObject({ tone: 'error', message: 'Nothing in “Elsewhere” is in your library' })
   })
 
   describe('the sections', () => {

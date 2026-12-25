@@ -34,13 +34,15 @@ describe('saved searches', () => {
   it('mean the same of the whole library as they did of a folder', () => {
     const tracks = [ '/music/Live/1.mp3', '/music/Live at home/1.mp3', '/music/2.mp3' ].map(path =>
       makeTrack({ id: path, path, title: 'Song' }))
-    const found = (folder: string | null) =>
-      idsOf(runNow(savedSearchSteps(newSearch('', withinFolder('song', folder)), tracks)))
+    const found = (folder: string | null, query = 'song') =>
+      idsOf(runNow(savedSearchSteps(newSearch('', withinFolder(query, folder)), tracks)))
 
     expect(found('/music/Live')).toEqual([ '/music/Live/1.mp3' ])
     expect(found('/music/')).toHaveLength(3)
     expect(found(null)).toHaveLength(3)
-    expect(withinFolder('x', 'C:\\Music')).toBe('x path:"C:\\Music\\"')
+    expect(withinFolder('x', 'C:\\Music')).toBe('path:"C:\\Music\\" x')
+    // As it was typed: nobody has to close a quote to be understood.
+    expect(found('/music/Live', '"son')).toEqual([ '/music/Live/1.mp3' ])
   })
 
   it('have records in running order', () => {
