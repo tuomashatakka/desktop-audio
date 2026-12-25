@@ -31,7 +31,7 @@ import { reasonFor } from './failure'
 import { createGraph } from './graph'
 import type { PlaybackGraph } from './graph'
 import {
-  createQueue, currentOf, idsOf, EMPTY_QUEUE, neighbour,
+  createQueue, currentOf, heirOf, idsOf, EMPTY_QUEUE, neighbour,
   withAppended, withMoved, withNext, withoutTracks, withShuffle,
 } from './queue'
 import type { PlayQueue, RepeatMode, Step } from './queue'
@@ -206,8 +206,11 @@ export class PlaybackEngine {
   }
 
   readonly resume = (): void => {
-    if (!this.state.currentTrack)
+    // Stopped, and there may be something queued still.
+    if (!this.state.currentTrack) {
+      this.next()
       return
+    }
 
     // Nothing on the deck means it failed, or was restored from last time.
     if (this.active.trackId === null) {
@@ -327,21 +330,22 @@ export class PlaybackEngine {
   readonly removeFromQueue = (trackIds: readonly string[]): void => {
     const doomed  = new Set(trackIds)
     const current = this.state.currentTrack?.id
-    const next    = current && doomed.has(current) ? neighbour(this.queue, 1, 'none') : null
-    const heir    = next === null
-      ? undefined
-      : this.queue.tracks.slice(next).find(track =>
-        !doomed.has(track.id))
+    const isGone  = current !== undefined && doomed.has(current)
+    const heir    = isGone ? heirOf(this.queue, doomed, this.repeat) : null
 
     this.setQueue(withoutTracks(this.queue, doomed))
-    if (!current || !doomed.has(current))
+    if (!isGone)
       return
 
-    // The current track went with them: carry on with what came after it.
-    if (heir && this.state.isPlaying)
-      this.jumpTo(heir.id)
-    else
+    // The current track went with them: carry on with what came after it, or be about to.
+    const index = this.queue.tracks.findIndex(track =>
+      track.id === heir)
+    if (index < 0)
       this.stop()
+    else if (this.state.isPlaying)
+      void this.open(index)
+    else
+      this.cue(index)
   }
 
   readonly moveInQueue = (trackIds: readonly string[], beforeId: string | null): void =>
@@ -408,31 +412,20 @@ export class PlaybackEngine {
       return
     }
 
-    this.queue    = createQueue(tracks, index, this.shuffle)
-    this.underway = track
-    this.begunAt  = position
-    this.listening.resume(position, track.duration)
-    this.publishTime(position)
-    this.publish({
-      queue:        tracks,
-      queueIndex:   this.queue.index,
-      currentTrack: track,
-      duration:     track.duration,
-    })
-
-    this.active.load(track.id, this.options.openMedia, position)
-      .catch(() =>
-        this.active.release())
+    this.setQueue(createQueue(tracks, index, this.shuffle))
+    this.cue(this.queue.index, position)
   }
 
   readonly setRepeat = (repeat: RepeatMode): void => {
     this.repeat            = repeat
     this.active.audio.loop = this.repeatsTrack
+    this.publish({})
   }
 
   readonly setShuffle = (shuffle: boolean): void => {
     this.shuffle = shuffle
     this.queue   = withShuffle(this.queue, shuffle)
+    this.publish({})
   }
 
   readonly setCrossfade = (seconds: number): void => {
@@ -482,7 +475,7 @@ export class PlaybackEngine {
   }
 
   private publish (change: Partial<PlaybackState>): void {
-    this.state = { ...this.state, ...change }
+    this.state = { ...this.state, ...change, upcoming: this.nextTrack() }
     this.changed.emit()
   }
 
@@ -676,7 +669,7 @@ export class PlaybackEngine {
     if (!Number.isFinite(remaining) || audio.loop || sleep?.after === 'track')
       return
 
-    const fade = Math.min(this.crossfade, audio.duration * MAX_FADE_SHARE / rate)
+    const fade = this.fadeOf(audio.duration) / rate
     if (remaining < Math.max(PRELOAD_AHEAD_S, fade * 2))
       this.prepareNext()
 
@@ -685,6 +678,15 @@ export class PlaybackEngine {
     else
       this.whenDue(remaining, () =>
         this.handOver(0))
+  }
+
+  /**
+   * How much of the end of a track the next one is laid over. No more than a share of either:
+   * one that is still coming up when it is its turn to go was never there.
+   */
+  private fadeOf (duration: number): number {
+    const next = this.nextTrack()?.duration || duration
+    return Math.min(this.crossfade * this.state.rate, Math.min(duration, next) * MAX_FADE_SHARE)
   }
 
   private noteHeard (): void {
@@ -720,6 +722,10 @@ export class PlaybackEngine {
         this.standby.rewindTo(this.options.bookmarks?.placeIn(next) ?? 0)
       return
     }
+
+    // Not idle yet: what it held is still fading out, and stops when that is done.
+    if (!this.standby.audio.paused)
+      return
 
     this.standby.load(next.id, this.options.openMedia).catch(() => {
       // Left for the real load to report, if playback ever gets there.
@@ -786,6 +792,28 @@ export class PlaybackEngine {
     if (place > 0)
       this.options.onCarryOn?.(track, place)
     return place
+  }
+
+  /** Have a track of the queue be the current one, for whenever somebody presses play. */
+  private cue (index: number, position?: number): void {
+    const track = this.queue.tracks[index]
+    if (!track)
+      return
+
+    this.leaveTrack()
+    this.standby.release()
+
+    const place   = position ?? this.options.bookmarks?.placeIn(track) ?? 0
+    this.queue    = { ...this.queue, index }
+    this.underway = track
+    this.begunAt  = place
+    this.listening.resume(place, track.duration)
+    this.publishTime(place)
+    this.publish({ queueIndex: index, currentTrack: track, duration: track.duration, isLoading: false, loop: null })
+
+    this.active.load(track.id, this.options.openMedia, place)
+      .catch(() =>
+        this.active.release())
   }
 
   /** Load and start one track of the queue from cold. */
@@ -896,9 +924,9 @@ export class PlaybackEngine {
     return true
   }
 
-  /** Change what is queued; nothing playing yet means it starts playing. */
+  /** Change what is queued; the first there is to be queued starts playing. */
   private requeue (change: (queue: PlayQueue) => PlayQueue, tracks: readonly Track[]): void {
-    if (!this.state.currentTrack) {
+    if (this.queue.tracks.length === 0) {
       this.playQueue(tracks)
       return
     }

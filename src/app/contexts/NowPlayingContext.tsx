@@ -37,13 +37,13 @@ interface NowPlayingProviderProps {
 }
 
 export function NowPlayingProvider ({ children }: NowPlayingProviderProps) {
-  const { currentTrack, queue, queueIndex } = useAudio()
-  const { learnGain }                       = usePlaybackEngine()
-  const { showBeatMarkers }                 = useSettings()
-  const { playerMode }                      = useUI()
+  const { currentTrack, upcoming } = useAudio()
+  const { learnGain }              = usePlaybackEngine()
+  const { showBeatMarkers }        = useSettings()
+  const { playerMode }             = useUI()
 
   const scene    = useCoverScene(currentTrack)
-  const waveform = useWaveform(currentTrack, queue[queueIndex + 1], learnGain)
+  const waveform = useWaveform(currentTrack, upcoming ?? undefined, learnGain)
   const lyrics   = useLyrics(currentTrack)
   const analysis = useTrackAnalysis(currentTrack, showBeatMarkers || playerMode === 'analysis')
 

@@ -40,6 +40,18 @@ describe('loading', () => {
     expect(data.scan).toHaveBeenCalledExactlyOnceWith([ '/music' ])
   })
 
+  // Removed, and the app closed before that was final: what is stored is still there then.
+  it('loads what is stored when the first folder is only added later', () => {
+    const { data, store } = setUp([])
+    expect(store.getSnapshot().hydrated).toBe(true)
+    expect(data.load).not.toHaveBeenCalled()
+
+    store.setRoots([ '/music' ])
+    expect(data.load).toHaveBeenCalledOnce()
+    store.setRoots([ '/music', '/more' ])
+    expect(data.load).toHaveBeenCalledOnce()
+  })
+
   it('is not hydrated until the source has said everything it had', () => {
     const { data, store } = setUp()
     data.emit({ type: 'hydrate-batch', tracks: [ one, two ]})

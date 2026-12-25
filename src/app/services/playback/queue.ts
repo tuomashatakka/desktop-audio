@@ -112,6 +112,18 @@ export function withoutTracks (queue: PlayQueue, trackIds: ReadonlySet<string>):
   )
 }
 
+/**
+ * What follows once `doomed` have gone, the current track among them: the next in the play
+ * order that stays — round the end of it, if that is how it is played.
+ */
+export function heirOf (queue: PlayQueue, doomed: ReadonlySet<string>, repeat: RepeatMode): string | null {
+  const order = playOrder(queue)
+  const from  = order.indexOf(currentOf(queue)?.id ?? '')
+  const ahead = [ ...order.slice(from + 1), ...repeat === 'all' ? order.slice(0, from) : [] ]
+  return ahead.find(id =>
+    !doomed.has(id)) ?? null
+}
+
 /** Splice `added` into both the listing and the play order. */
 function insert (
   queue: PlayQueue,

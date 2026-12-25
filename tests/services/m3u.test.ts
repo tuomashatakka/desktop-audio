@@ -41,6 +41,8 @@ describe('decodePlaylist', () => {
   it('takes either encoding', () => {
     expect(decodePlaylist(bytes(0x42, 0xc3, 0xb6))).toBe('Bö')
     expect(decodePlaylist(bytes(0x42, 0xf6))).toBe('Bö')
+    expect(decodePlaylist(bytes(0xff, 0xfe, 0x42, 0, 0xf6, 0))).toBe('Bö')
+    expect(decodePlaylist(bytes(0xfe, 0xff, 0, 0x42, 0, 0xf6))).toBe('Bö')
   })
 })
 
@@ -56,5 +58,22 @@ describe('matchEntries', () => {
 
   it('leaves out what is not there', () => {
     expect(matched('/music/other/09.mp3')).toEqual([])
+  })
+
+  it('does not take the first track of another record for it, nor a stream', () => {
+    expect(matched('/other/Homogenic/01.mp3')).toEqual([])
+    expect(matched('http://radio.example/Post/01.mp3')).toEqual([])
+    expect(matchEntries([{ path: '/other/Homogenic/01.mp3', label: 'Björk - Hunter' }], ALL)).toEqual([])
+    // It says that it is that one, whatever its folder is called by now.
+    expect(idsOf(matchEntries([{ path: '/old/debut/01.mp3', label: 'björk - Army Of Me' }], ALL))).toEqual([ ONE.id ])
+  })
+
+  it('reads what was escaped, and what only looks like it', () => {
+    const live = makeTrack({ id: '/music/A/Live/100% Live.mp3' })
+    expect(idsOf(matchEntries([
+      { path: 'Moon%20Safari/02.mp3', label: null },
+      { path: 'Live/100% Live.mp3', label: null },
+      { path: 'Live/100%25%20Live.mp3', label: null },
+    ], [ ...ALL, live ]))).toEqual([ THREE.id, live.id, live.id ])
   })
 })

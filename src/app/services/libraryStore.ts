@@ -65,6 +65,9 @@ export class LibraryStore {
   private placesChanged = false
 
   /** `null` until settings are final; see {@link LibraryStore.setRoots}. */
+  /** Whether what is stored was ever asked for. */
+  private isLoaded = false
+
   private roots: readonly string[] | null = null
 
   /** Folders just removed, and the timers that will forget what was in them. */
@@ -277,8 +280,9 @@ export class LibraryStore {
   }
 
   /**
-   * The folders the library is made of. The first call loads what is stored;
-   * each one after that lets go of what disappeared and scans what is left.
+   * The folders the library is made of. The first there are loads what is stored: a scan
+   * says nothing of what it finds unchanged. Each call after that lets go of what
+   * disappeared and scans what is left.
    */
   setRoots (roots: readonly string[]): void {
     const removed   = removedRoots(this.roots, roots)
@@ -290,8 +294,10 @@ export class LibraryStore {
     // With no folders there is nothing to show, whatever is still stored.
     if (isFirst && roots.length === 0)
       this.publish({ hydrated: true })
-    else if (isFirst || returning.length > 0)
+    else if (!this.isLoaded && roots.length > 0 || returning.length > 0) {
+      this.isLoaded = true
       this.data.load()
+    }
 
     if (removed.length > 0) {
       this.placesChanged = true

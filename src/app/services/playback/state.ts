@@ -9,6 +9,7 @@ export const INITIAL_STATE: PlaybackState = {
   duration:     0,
   queue:        [],
   queueIndex:   -1,
+  upcoming:     null,
   history:      [],
   analyzer:     null,
   rate:         1,
@@ -26,6 +27,9 @@ export interface PlaybackState {
   /** The list playback is walking, and where in it we are (`-1` = nowhere). */
   readonly queue:      readonly Track[]
   readonly queueIndex: number
+
+  /** What is played after the current track, whatever order that is in. */
+  readonly upcoming: Track | null
 
   /**
    * Tracks that have started playing, most recent first. A replay moves the

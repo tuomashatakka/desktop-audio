@@ -1,4 +1,6 @@
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import {
+  copyFile, lstat, mkdtemp, readdir, readFile, rm, symlink, writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -61,6 +63,30 @@ describe('writing tags into a file', () => {
     expect(tags).toMatchObject({ title: 'Bachelorette', album: 'Homogenic', lyrics: 'All these accidents' })
     expect(tags).not.toHaveProperty('genre')
     expect(picture?.data).toEqual(new Uint8Array(COVER))
+  })
+
+  it('goes by what a file is, not by what it is called', async () => {
+    for (const fixture of [ 'aac.m4a', 'flac.flac', 'vorbis.ogg' ]) {
+      const misnamed = path.join(folder, `${fixture}.mp3`)
+      await copyFile(fixturePath(fixture), misnamed)
+      await writeTags(misnamed, { title: 'Bachelorette' })
+      expect((await readFileTags(misnamed)).tags.title, fixture).toBe('Bachelorette')
+    }
+
+    const webm = path.join(folder, 'opus.mp3')
+    await copyFile(fixturePath('opus.webm'), webm)
+    await expect(writeTags(webm, { title: 'x' })).rejects.toThrow('no writing tags')
+  })
+
+  it.skipIf(process.platform === 'win32')('edits what a link leads to, and leaves the link one', async () => {
+    const aiff = path.join(folder, 'original.aiff')
+    await writeFile(aiff, makeAiff([ 1, 2, 3, 4 ]))
+    for (const [ original, link ] of [[ file, 'link.mp3' ], [ aiff, 'link.aiff' ]] as const) {
+      await symlink(original, path.join(folder, link))
+      await writeTags(path.join(folder, link), { title: 'Followed' })
+      expect((await lstat(path.join(folder, link))).isSymbolicLink(), link).toBe(true)
+      expect((await readFileTags(original)).tags.title, link).toBe('Followed')
+    }
   })
 
   it('never touches the audio', async () => {

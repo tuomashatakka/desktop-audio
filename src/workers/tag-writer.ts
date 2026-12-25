@@ -6,6 +6,7 @@
  * byte for byte and the file replaced atomically, so an interrupted write
  * leaves the original behind.
  */
+import { realpath } from 'node:fs/promises'
 import { MediaFile } from 'music-metadata/node'
 import { extensionOf } from '../shared/audio-files'
 import { LIBRARY_FIELDS } from '../shared/library-fields'
@@ -39,11 +40,14 @@ const CONVERTERS: Readonly<Record<string, (value: unknown) => CommonTags>> = {
     ({ isrcs: asOne(value) }),
 }
 
-/** What keeps its tags in ID3v2, which in its older versions can only be replaced whole. */
-const HAS_ID3: ReadonlySet<string> = new Set([ '.mp3', '.aac', '.wav' ])
+/**
+ * What keeps its tags in ID3v2, which in its older versions can only be replaced whole. By
+ * what a file is: much of what is called `.mp3` is something else.
+ */
+const HAS_ID3 = /^(?:MPEG|ADTS|WAVE)/i
 
 /** What there is no writer for. */
-const READ_ONLY: ReadonlySet<string> = new Set([ '.webm' ])
+const READ_ONLY = /webm|matroska|EBML/i
 
 /** Fields the library works out for itself, which are not tags. */
 const NOT_TAGS: ReadonlySet<string> = new Set([
@@ -86,19 +90,22 @@ export function toCommonTags (patch: Fields): CommonTags {
  * caution for its own sake: an ID3v2.3 tag can only be replaced whole, so
  * writing the edit alone would drop every field it did not mention.
  */
-async function applyTags (filePath: string, changes: CommonTags): Promise<void> {
-  const extension = extensionOf(filePath)
+async function applyTags (location: string, changes: CommonTags): Promise<void> {
+  // A file that is put in the place of another would be put in that of the link to it.
+  const filePath = await realpath(location)
   if (await isAiff(filePath)) {
     await editAiffTags(filePath, async tags =>
       await applyTags(tags, changes))
     return
   }
-  if (READ_ONLY.has(extension))
-    throw new Error(`there is no writing tags into ${extension} files`)
 
-  const file = await MediaFile.open(filePath)
+  const file      = await MediaFile.open(filePath)
+  const container = file.metadata.format.container ?? ''
+  if (READ_ONLY.test(container))
+    throw new Error(`there is no writing tags into ${extensionOf(location)} files`)
+
   Object.assign(file.metadata.common, changes)
-  await file.save({ replaceId3: HAS_ID3.has(extension) })
+  await file.save({ replaceId3: HAS_ID3.test(container) })
 }
 
 export async function writeTags (filePath: string, patch: Fields): Promise<void> {

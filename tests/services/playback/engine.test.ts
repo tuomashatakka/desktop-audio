@@ -168,6 +168,46 @@ describe('the end of a track', () => {
     expect(deckOf('a').currentTime).toBe(0)
   })
 
+  it('lets a track fade out before it opens the one after the next', async () => {
+    const skit               = makeTrack({ id: 'skit', duration: 18 })
+    const { engine, deckOf } = setUp()
+    engine.setCrossfade(5)
+    engine.playQueue([ a, skit, c ])
+    await settle()
+    deckOf('a').become(100)
+    deckOf('a').reach(85)
+    await settle()
+    deckOf('skit').become(18)
+    deckOf('a').reach(95)
+    expect(current(engine)).toBe('skit')
+
+    // With so little of it, the next one would be wanted right away.
+    deckOf('skit').reach(1)
+    await settle()
+    expect(deckOf('a').paused).toBe(false)
+
+    deckOf('a').finish()
+    deckOf('skit').reach(6)
+    await settle()
+    expect(deckOf('c')).toBeDefined()
+  })
+
+  it('takes no more of a short track for a fade than of a short one that ends', async () => {
+    const skit               = makeTrack({ id: 'skit', duration: 9 })
+    const { engine, deckOf } = setUp()
+    engine.setCrossfade(12)
+    engine.playQueue([ a, skit ])
+    await settle()
+    deckOf('a').become(100)
+    deckOf('a').reach(90)
+    await settle()
+    deckOf('skit').become(9)
+    deckOf('a').reach(96)
+    expect(current(engine)).toBe('a')
+    deckOf('a').reach(97.5)
+    expect(current(engine)).toBe('skit')
+  })
+
   it('crossfades by overlapping the two decks', async () => {
     const setup              = setUp()
     const { engine, deckOf } = setup
@@ -539,6 +579,66 @@ describe('the queue', () => {
 
     expect(current(engine)).toBe('b')
     expect(idsOf(engine.getState().queue)).toEqual([ 'b', 'c' ])
+  })
+
+  it('is about to play what comes next when the current one is removed while paused', async () => {
+    const { engine, deckOf } = setUp()
+    engine.playQueue(album)
+    await settle()
+    engine.pause()
+    engine.removeFromQueue([ 'a' ])
+    expect(engine.getState()).toMatchObject({ currentTrack: b, isPlaying: false, queueIndex: 0 })
+
+    await settle()
+    expect(deckOf('b').paused).toBe(true)
+    engine.enqueue([ a ])
+    expect(idsOf(engine.getState().queue)).toEqual([ 'b', 'c', 'a' ])
+    expect(engine.getState().isPlaying).toBe(false)
+
+    engine.toggle()
+    await settle()
+    expect(deckOf('b').paused).toBe(false)
+  })
+
+  it('keeps what is queued when stopped, and starts on it again', async () => {
+    const { engine } = setUp()
+    engine.playQueue([ a, b ])
+    await settle()
+    engine.stop()
+
+    engine.enqueue([ c ])
+    expect(engine.getState()).toMatchObject({ currentTrack: null, isPlaying: false })
+    expect(idsOf(engine.getState().queue)).toEqual([ 'a', 'b', 'c' ])
+    engine.toggle()
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: true })
+  })
+
+  it('goes round when the last one is removed, if that is how it is played', async () => {
+    const { engine } = setUp()
+    engine.setRepeat('all')
+    engine.playQueue(album, 2)
+    await settle()
+    engine.removeFromQueue([ 'c' ])
+    expect(engine.getState()).toMatchObject({ currentTrack: a, isPlaying: true })
+  })
+
+  it('goes on in the order it is played, and says what that is', async () => {
+    const many       = [ ...'abcdefgh' ].map(id =>
+      makeTrack({ id, duration: 100 }))
+    const { engine } = setUp()
+    engine.playQueue(many)
+    engine.setShuffle(true)
+    await settle()
+
+    const first  = engine.getState().upcoming!
+    engine.next()
+
+    const second = engine.getState().upcoming!
+    engine.previous()
+    expect(current(engine)).toBe('a')
+
+    engine.removeFromQueue([ 'a', first.id ])
+    expect(current(engine)).toBe(second.id)
   })
 
   it('carries on with what follows when the current track is removed', async () => {

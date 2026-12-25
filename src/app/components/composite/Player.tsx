@@ -418,16 +418,6 @@ function playerAriaLabel (track: Track | null): string {
 }
 
 /**
- * `''` when there is nothing playing, `undefined` when there is — the same
- * present-or-absent shape `data-empty` wants. It is what retracts the footer
- * bar to zero height (`--player-h`), so it has to be an attribute rather than a
- * class.
- */
-function emptyFlag (track: Track | null): '' | undefined {
-  return track ? undefined : ''
-}
-
-/**
  * The one and only player — one component, one DOM, rendered twice.
  *
  * **Nothing here is conditionally rendered.** Every element is always in the
@@ -458,15 +448,18 @@ function emptyFlag (track: Track | null): '' | undefined {
 export function Player ({ expanded = false }: PlayerProps) {
   const {
     overlay, openOverlay, closeOverlay, selectList, playerMode, setPlayerMode, lyricsOpen, toggleLyrics,
-  }                                                                                         = useUI()
-  const { currentTrack, isPlaying, duration, loop, analyzer, toggle, seek, next, previous } = useAudio()
-  const { scene, waveform, analysis, lyrics }                                               = useNowPlaying()
+  }                                                                                                = useUI()
+  const { currentTrack, queue, isPlaying, duration, loop, analyzer, toggle, seek, next, previous } = useAudio()
+  const { scene, waveform, analysis, lyrics }                                                      = useNowPlaying()
   const {
     shuffle, setShuffle, repeatMode, setRepeatMode,
     showBeatMarkers, showChordAnalysis, showKeyAnalysis, showNoteNames,
   }                       = useSettings()
   const toggleWindowScale = useWindowScale()
-  const art               = useArtwork(currentTrack?.artId)
+
+  // With something queued there is something to press play for.
+  const isIdle = !currentTrack && queue.length === 0
+  const art    = useArtwork(currentTrack?.artId)
 
   // Which way the size button points. The tier is already measured for the
   // shell's `data-height-tier`, so this reuses that rather than re-reading
@@ -495,7 +488,7 @@ export function Player ({ expanded = false }: PlayerProps) {
 
   return <article
     className='player-view'
-    data-empty={ emptyFlag(currentTrack) }
+    data-empty={ isIdle ? '' : undefined }
     data-mode={ analysing ? 'analysis' : 'default' }
     data-lyrics={ showLyrics || undefined }
     aria-label={ playerAriaLabel(currentTrack) }>
@@ -556,7 +549,7 @@ export function Player ({ expanded = false }: PlayerProps) {
       <PlayerProgress trackId={ currentTrack?.id } duration={ duration } waveform={ waveform } markers={ markers } loop={ loop } onSeek={ seek } />
 
       <PlayerTransport
-        hasTrack={ Boolean(currentTrack) }
+        hasTrack={ !isIdle }
         isPlaying={ isPlaying }
         shuffle={ shuffle }
         repeatMode={ repeatMode }
