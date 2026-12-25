@@ -8,10 +8,10 @@
  */
 import { realpath } from 'node:fs/promises'
 import { MediaFile } from 'music-metadata/node'
-import { extensionOf } from '../shared/audio-files'
 import { LIBRARY_FIELDS } from '../shared/library-fields'
 import { editAiffTags, isAiff } from './aiff-tags'
 import type { Picture } from './artwork-store'
+import { editMatroska, isMatroska } from './matroska-tags'
 
 
 /** Fields that are not simply called the same thing in the file. */
@@ -46,9 +46,6 @@ const CONVERTERS: Readonly<Record<string, (value: unknown) => CommonTags>> = {
  */
 const HAS_ID3 = /^(?:MPEG|ADTS|WAVE)/i
 
-/** What there is no writer for. */
-const READ_ONLY = /webm|matroska|EBML/i
-
 /** Fields the library works out for itself, which are not tags. */
 const NOT_TAGS: ReadonlySet<string> = new Set([
   'id', 'path', 'size', 'duration', 'format', 'coverColor', 'artId', 'bitrate', 'sampleRate', 'channels', ...LIBRARY_FIELDS,
@@ -58,6 +55,12 @@ type Fields = Readonly<Record<string, unknown>>
 
 /** `music-metadata`'s common tags, open-ended: which exist depends on the format. */
 type CommonTags = Record<string, unknown>
+
+/** What is to be different about a file: fields by what the library calls them, and its cover. */
+interface Edit {
+  readonly tags?:    Fields
+  readonly picture?: Picture | null
+}
 
 /** Splits what is edited as one line into the several values a tag can hold. */
 const asList = (value: unknown): unknown =>
@@ -83,6 +86,12 @@ export function toCommonTags (patch: Fields): CommonTags {
       CONVERTERS[field]?.(value) ?? { [field]: value ?? null })) as CommonTags
 }
 
+const toChanges = ({ tags = {}, picture }: Edit): CommonTags =>
+  ({ ...toCommonTags(tags),
+    ...picture === undefined
+      ? {}
+      : { picture: picture && [{ format: picture.mime, data: picture.data }]}})
+
 /**
  * Apply `changes` to the tags of the file at `filePath`.
  *
@@ -90,30 +99,33 @@ export function toCommonTags (patch: Fields): CommonTags {
  * caution for its own sake: an ID3v2.3 tag can only be replaced whole, so
  * writing the edit alone would drop every field it did not mention.
  */
-async function applyTags (location: string, changes: CommonTags): Promise<void> {
+async function applyChanges (filePath: string, changes: CommonTags): Promise<void> {
+  const file = await MediaFile.open(filePath)
+  Object.assign(file.metadata.common, changes)
+  await file.save({ replaceId3: HAS_ID3.test(file.metadata.format.container ?? '') })
+}
+
+/** By what a file is, for each of those that nobody else writes tags into. */
+async function applyEdit (location: string, edit: Edit): Promise<void> {
   // A file that is put in the place of another would be put in that of the link to it.
   const filePath = await realpath(location)
-  if (await isAiff(filePath)) {
+
+  if (await isMatroska(filePath))
+    await editMatroska(filePath, edit)
+  else if (await isAiff(filePath))
     await editAiffTags(filePath, async tags =>
-      await applyTags(tags, changes))
-    return
-  }
-
-  const file      = await MediaFile.open(filePath)
-  const container = file.metadata.format.container ?? ''
-  if (READ_ONLY.test(container))
-    throw new Error(`there is no writing tags into ${extensionOf(location)} files`)
-
-  Object.assign(file.metadata.common, changes)
-  await file.save({ replaceId3: HAS_ID3.test(container) })
+      await applyChanges(tags, toChanges(edit)))
+  else
+    await applyChanges(filePath, toChanges(edit))
 }
 
 export async function writeTags (filePath: string, patch: Fields): Promise<void> {
-  const changes = toCommonTags(patch)
-  if (Object.keys(changes).length > 0)
-    await applyTags(filePath, changes)
+  const tags = Object.fromEntries(Object.entries(patch).filter(([ field ]) =>
+    !NOT_TAGS.has(field)))
+  if (Object.keys(tags).length > 0)
+    await applyEdit(filePath, { tags })
 }
 
 export async function writePicture (filePath: string, picture: Picture | null): Promise<void> {
-  await applyTags(filePath, { picture: picture && [{ format: picture.mime, data: picture.data }]})
+  await applyEdit(filePath, { picture })
 }

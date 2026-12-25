@@ -11,6 +11,7 @@ import type { Comment, IAudioMetadata, ILyricsTag } from 'music-metadata'
 import type { TrackFields } from '../app/services/types'
 import { extensionOf } from './audio-files'
 import type { LibraryField } from './library-fields'
+import { unreadFields } from './matroska-names'
 
 
 /** Every field that comes from the file rather than from where it was found. */
@@ -66,7 +67,7 @@ function lyricsText (lyrics: readonly ILyricsTag[] = []): string | undefined {
       entry.text?.trim()).find(Boolean)
 }
 
-function tagsFromMetadata ({ common, format }: IAudioMetadata): Partial<TrackFields> {
+function tagsFromMetadata ({ common, format, native }: IAudioMetadata): Partial<TrackFields> {
   return {
     title:       common.title,
     artist:      common.getArtist(),
@@ -94,6 +95,7 @@ function tagsFromMetadata ({ common, format }: IAudioMetadata): Partial<TrackFie
     bitrate:     format.bitrate && Math.round(format.bitrate),
     sampleRate:  format.sampleRate,
     channels:    format.numberOfChannels,
+    ...unreadFields(native.matroska ?? []),
   }
 }
 

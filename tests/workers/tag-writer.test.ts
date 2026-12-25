@@ -66,16 +66,12 @@ describe('writing tags into a file', () => {
   })
 
   it('goes by what a file is, not by what it is called', async () => {
-    for (const fixture of [ 'aac.m4a', 'flac.flac', 'vorbis.ogg' ]) {
+    for (const fixture of [ 'aac.m4a', 'flac.flac', 'vorbis.ogg', 'opus.webm' ]) {
       const misnamed = path.join(folder, `${fixture}.mp3`)
       await copyFile(fixturePath(fixture), misnamed)
       await writeTags(misnamed, { title: 'Bachelorette' })
       expect((await readFileTags(misnamed)).tags.title, fixture).toBe('Bachelorette')
     }
-
-    const webm = path.join(folder, 'opus.mp3')
-    await copyFile(fixturePath('opus.webm'), webm)
-    await expect(writeTags(webm, { title: 'x' })).rejects.toThrow('no writing tags')
   })
 
   it.skipIf(process.platform === 'win32')('edits what a link leads to, and leaves the link one', async () => {
@@ -163,12 +159,6 @@ describe('writing tags into a file', () => {
     await expect(writeTags(aiff, { title: 'x' })).rejects.toThrow('the file is damaged')
     expect(await readFile(aiff)).toEqual(damaged)
     expect(await readdir(folder)).toHaveLength(2)
-  })
-
-  it('says so when there is no writing into a file', async () => {
-    const copy = path.join(folder, 'opus.webm')
-    await copyFile(fixturePath('opus.webm'), copy)
-    await expect(writeTags(copy, { title: 'x' })).rejects.toThrow('there is no writing tags into .webm files')
   })
 
   it('does not rewrite a file over something that is not a tag', async () => {

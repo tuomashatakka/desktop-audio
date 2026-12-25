@@ -414,7 +414,9 @@ and seeking cost nothing. Which `.m4a` is Apple Lossless only its contents say. 
 here can decode: `workers/external-decoder` has ffmpeg do it where that is installed.
 
 Never go by an extension when *writing*. A file merely called `.aiff` once had everything
-in it but its tags thrown away.
+in it but its tags thrown away. `music-metadata` writes most of them; AIFF (`aiff-tags`) and
+WebM (`ebml`, `matroska-file`, `matroska-tags`) are ours, both by way of `rewrite`, which only
+puts what is complete in the place of a file. What WebM calls things is `shared/matroska-names`.
 
 The workers that listen to a whole file (`createAudioTask`) decode with WebCodecs, which
 knows less than `<audio>` does; what it refuses is decoded by `decodeAudioData` on the
@@ -662,7 +664,8 @@ custom properties or `data-*` attributes on `document.documentElement`:
 ## Releases
 
 A push to `main` runs `.github/workflows/release.yml`: the reusable `checks.yml`
-(lint, types, unit, end to end), then all four platforms, each of which **starts its
+(lint, types, unit, and end to end on Linux, macOS and Windows, each with the tests of the
+workers and the main process), then all four platforms, each of which **starts its
 own packaged app, scans a folder and plays from it** before anything is published to
 the rolling `latest` release. A `v*` tag does the same and publishes a version. The tag
 *is* the version: it is written into `package.json` before anything is built. On `main`
