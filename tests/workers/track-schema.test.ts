@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import {
-  createTableSql, dtoColumns, dtoToParams, LIST_COLUMN_NAMES, migrate, MTIME_COLUMN,
+  createTableSql, dtoColumns, dtoToParams, ART_FROM_COLUMN, LIST_COLUMN_NAMES, migrate, MTIME_COLUMN,
   rootScopeClause, rowToDto, rowToListDto, SCHEMA_VERSION, TRACK_COLUMN_NAMES, updateSql, upsertSql,
 } from '../../src/workers/track-schema'
 
@@ -22,14 +22,15 @@ const row = (path: string, extra: Record<string, unknown> = {}) =>
     ...dtoToParams({
       id: path, path, title: 'Title', artist: 'Artist', album: 'Album', duration: 1, format: 'MP3', size: 1, coverColor: '', ...extra,
     }, TRACK_COLUMN_NAMES),
-    [MTIME_COLUMN]: 1,
+    [MTIME_COLUMN]:    1,
+    [ART_FROM_COLUMN]: 0,
   })
 
 describe('migrate', () => {
   it('builds a fresh library', () => {
     const db = library()
 
-    expect(columnsOf(db)).toEqual([ ...TRACK_COLUMN_NAMES, MTIME_COLUMN ])
+    expect(columnsOf(db)).toEqual([ ...TRACK_COLUMN_NAMES, MTIME_COLUMN, ART_FROM_COLUMN ])
     expect(columnsOf(db, 'artwork')).toEqual([ 'id', 'mime', 'data' ])
     expect(columnsOf(db, 'track_analysis')).toContain('result_json')
     expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })

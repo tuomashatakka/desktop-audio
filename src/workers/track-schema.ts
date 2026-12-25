@@ -15,14 +15,17 @@
  *   the finished bars, and the gain that evens it out with the rest.
  * - `track_analysis` (see `analysis-schema.ts`) holds the harmony result.
  *
- * `mtime_ms` is bookkeeping for the scanner's "unchanged since last scan" check
- * and never crosses into a DTO.
+ * And `folder_art` remembers the covers that lie in folders (see `folder-art.ts`), and
+ * `mounts` where other drives begin, to know an empty folder from one that is not there.
+ *
+ * What is only for bookkeeping never crosses into a DTO: `mtime_ms`, for the scanner's
+ * "unchanged since last scan" check, and `art_from`, for whose cover a track has.
  */
 import { LIBRARY_FIELDS } from '../shared/library-fields'
 import { createAnalysisTableSql } from './analysis-schema'
 
 
-/** Column name → SQLite type, in declaration order. Excludes `mtime_ms`. */
+/** Column name → SQLite type, in declaration order. Excludes the bookkeeping. */
 const TRACK_COLUMNS = {
   id:           'TEXT PRIMARY KEY',
   path:         'TEXT NOT NULL',
@@ -61,8 +64,19 @@ const TRACK_COLUMNS = {
   channels:     'INTEGER',
 } as const
 
-/** The bookkeeping column; scanner-only, never part of a DTO. */
+/** When the file had last been changed, as of when it was read. */
 export const MTIME_COLUMN = 'mtime_ms'
+
+/** One of {@link ART_FROM}. */
+export const ART_FROM_COLUMN = 'art_from'
+
+/** Whose cover a track has. Only what nobody chose is replaced by what lies in the folder. */
+export const ART_FROM = { file: 0, folder: 1, user: 2 } as const
+
+const BOOKKEEPING = {
+  [MTIME_COLUMN]:    'INTEGER NOT NULL DEFAULT 0',
+  [ART_FROM_COLUMN]: 'INTEGER NOT NULL DEFAULT 0',
+} as const
 
 export const TRACK_COLUMN_NAMES = Object.keys(TRACK_COLUMNS)
 
@@ -83,7 +97,7 @@ export const LIST_COLUMN_NAMES = TRACK_COLUMN_NAMES.filter(name =>
 export const LEGACY_ARTWORK_COLUMN = 'album_art'
 
 /** Bumped whenever {@link migrate} has something new to do. */
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 const CAMEL_BY_COLUMN = new Map(TRACK_COLUMN_NAMES.map(column =>
   [ column, toCamel(column) ]))
@@ -142,12 +156,13 @@ export function rootScopeClause (roots: readonly string[]): RootScope {
   }
 }
 
-/** `CREATE TABLE` for a fresh database, including `mtime_ms`. */
+/** `CREATE TABLE` for a fresh database, bookkeeping included. */
 export function createTableSql (): string {
   const columns = [
     ...TRACK_COLUMN_NAMES.map(name =>
       `  ${name} ${TRACK_COLUMNS[name as keyof typeof TRACK_COLUMNS]}`),
-    `  ${MTIME_COLUMN} INTEGER NOT NULL DEFAULT 0`,
+    ...Object.entries(BOOKKEEPING).map(([ name, type ]) =>
+      `  ${name} ${type}`),
   ].join(',\n')
 
   return `CREATE TABLE IF NOT EXISTS tracks (\n${columns}\n);
@@ -156,6 +171,15 @@ CREATE TABLE IF NOT EXISTS artwork (
   id TEXT PRIMARY KEY,
   mime TEXT NOT NULL,
   data BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS folder_art (
+  file TEXT PRIMARY KEY,
+  mtime_ms INTEGER NOT NULL,
+  art_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mounts (
+  folder TEXT PRIMARY KEY,
+  is_mount INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS track_waveform (
   track_id TEXT PRIMARY KEY,
@@ -199,13 +223,9 @@ export function migrate (db: SqliteLike): void {
     db.exec(createAnalysisTableSql())
 
     const existing = existingColumns(db)
-    for (const name of [ ...TRACK_COLUMN_NAMES, MTIME_COLUMN ]) {
+    for (const [ name, type ] of Object.entries({ ...TRACK_COLUMNS, ...BOOKKEEPING })) {
       if (existing.has(name))
         continue
-
-      const type = name === MTIME_COLUMN
-        ? 'INTEGER NOT NULL DEFAULT 0'
-        : TRACK_COLUMNS[name as keyof typeof TRACK_COLUMNS]
 
       // SQLite cannot add a PRIMARY KEY, or a NOT NULL column with no default,
       // to a table that already has rows.
@@ -240,17 +260,21 @@ export function dtoColumns (dto: Readonly<Record<string, unknown>>): string[] {
  * `INSERT … ON CONFLICT DO UPDATE` over the scanner's columns.
  *
  * What only the library knows keeps the value it already has: re-parsing a file whose
- * tags changed does not make it new, or one that was never played.
+ * tags changed does not make it new, or one that was never played. And a rating is only
+ * replaced by another one. Few programs write them, and most are given here.
  */
 export function upsertSql (): string {
-  const names       = [ ...TRACK_COLUMN_NAMES, MTIME_COLUMN ]
+  const names       = [ ...TRACK_COLUMN_NAMES, ...Object.keys(BOOKKEEPING) ]
   const assignments = names
     .filter(name =>
       name !== 'id')
-    .map(name =>
-      LIBRARY_COLUMNS.includes(name)
-        ? `    ${name} = coalesce(tracks.${name}, excluded.${name})`
-        : `    ${name} = excluded.${name}`)
+    .map(name => {
+      if (LIBRARY_COLUMNS.includes(name))
+        return `    ${name} = coalesce(tracks.${name}, excluded.${name})`
+      return name === 'rating'
+        ? '    rating = coalesce(excluded.rating, tracks.rating)'
+        : `    ${name} = excluded.${name}`
+    })
     .join(',\n')
 
   return `INSERT INTO tracks (${names.join(', ')})

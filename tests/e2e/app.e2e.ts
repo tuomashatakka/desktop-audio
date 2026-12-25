@@ -3,7 +3,7 @@
  * layouts that have a way out, and an app that still answers while it works.
  */
 import { once } from 'node:events'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import type { ElectronApplication, Page } from '@playwright/test'
@@ -718,4 +718,31 @@ test('is gone at once when it is quit as soon as it has started', async ({ sandb
   finally {
     app.kill('SIGKILL')
   }
+})
+
+test('shows a cover that is put beside the music, and lets go of it', async ({ running: { page }, sandbox }) => {
+  const bare = path.join(sandbox.music, 'Bare')
+  await mkdir(bare)
+  await copyFile(path.join(FORMATS, 'flac.flac'), path.join(bare, 'Nothing on it.flac'))
+  await expect(row(page, 'Nothing on it')).toBeVisible()
+
+  const cover = row(page, 'Nothing on it').locator('img')
+  await expect(cover).toHaveCount(0)
+
+  // Drawn by the page, for want of a picture among the fixtures.
+  const picture = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+    canvas.getContext('2d')!.fillRect(8, 8, 32, 32)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  const file = path.join(bare, 'cover.png')
+  await writeFile(file, Buffer.from(picture, 'base64'))
+
+  await expect(cover).toHaveCount(1)
+  await expect.poll(async () =>
+    await cover.evaluate(image =>
+      (image as HTMLImageElement).naturalWidth)).toBe(64)
+
+  await rm(file)
+  await expect(cover).toHaveCount(0)
 })

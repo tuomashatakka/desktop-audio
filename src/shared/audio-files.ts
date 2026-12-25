@@ -40,7 +40,13 @@ export const audioTypeOf = (fileName: string): string | undefined =>
 export const needsFfmpeg = (fileName: string): boolean =>
   FOREIGN.has(extensionOf(fileName))
 
-/** Dotfiles are out: macOS leaves a `._song.mp3` shadow beside every real one. */
+/**
+ * What a file manager would not show either: `.Trashes`, `.git`, and the `._song.mp3` macOS
+ * leaves beside every real one. But there is a record called `...And Justice for All`.
+ */
+export const isHidden = (fileName: string): boolean =>
+  (/^\.(?!\.)/).test(fileName)
+
 export function isAudioFile (fileName: string): boolean {
-  return !fileName.startsWith('.') && audioTypeOf(fileName) !== undefined
+  return !isHidden(fileName) && audioTypeOf(fileName) !== undefined
 }

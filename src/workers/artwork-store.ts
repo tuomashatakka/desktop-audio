@@ -44,7 +44,12 @@ export function createArtworkStore (db: LibraryDatabase): ArtworkStore {
   const insert = db.prepare('INSERT OR IGNORE INTO artwork (id, mime, data) VALUES (?, ?, ?)')
   const select = db.prepare('SELECT mime, data FROM artwork WHERE id = ?')
   const prune  = db.prepare(
-    'DELETE FROM artwork WHERE id NOT IN (SELECT art_id FROM tracks WHERE art_id IS NOT NULL)'
+    `DELETE FROM artwork WHERE id NOT IN (SELECT art_id FROM tracks WHERE art_id IS NOT NULL)
+     AND id NOT IN (SELECT art_id FROM folder_art)`
+  )
+  // A folder's is put here before any track has it.
+  const pruneFolders = db.prepare(
+    'DELETE FROM folder_art WHERE art_id NOT IN (SELECT art_id FROM tracks WHERE art_id IS NOT NULL)'
   )
 
   return {
@@ -57,6 +62,7 @@ export function createArtworkStore (db: LibraryDatabase): ArtworkStore {
     get: artId =>
       select.get(artId) as Picture | undefined ?? null,
     prune: () => {
+      pruneFolders.run()
       prune.run()
     },
   }

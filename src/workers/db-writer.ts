@@ -15,7 +15,9 @@ import { lazyLibrary, transaction } from './database'
 import { serve } from './rpc'
 import type { Emit } from './rpc'
 import { writePicture, writeTags } from './tag-writer'
-import { dtoColumns, dtoToParams, MTIME_COLUMN, rootScopeClause, updateSql } from './track-schema'
+import {
+  ART_FROM, ART_FROM_COLUMN, dtoColumns, dtoToParams, MTIME_COLUMN, rootScopeClause, updateSql,
+} from './track-schema'
 import type { WaveformRecord } from './track-schema'
 
 
@@ -23,6 +25,9 @@ const library = lazyLibrary((workerData as { dbPath: string }).dbPath)
 
 /** Longer than the page takes to hear that a cover has been replaced. */
 const PRUNE_AFTER_MS = 5000
+
+/** In place of when a file had last been changed, while that is about to be now. */
+const BEING_WRITTEN = -1
 
 let pruning: NodeJS.Timeout | undefined
 
@@ -99,16 +104,21 @@ async function writeFiles (
   emit: Emit
 ): Promise<string | null> {
   const recordTime         = library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ?`)
+  const recorded           = library().prepare(`SELECT ${MTIME_COLUMN} AS mtimeMs FROM tracks WHERE id = ?`)
   const failures: string[] = []
 
   await inLine(async () => {
     for (const trackId of trackIds) {
+      const before = (recorded.get(trackId) as { mtimeMs: number } | undefined)?.mtimeMs ?? 0
       try {
+        // A scan may be about to find this file changed. That it was by us has to show first.
+        recordTime.run(BEING_WRITTEN, trackId)
         await write(trackId)
         recordTime.run(Math.round((await stat(trackId)).mtimeMs), trackId)
       }
       catch (error) {
         failures.push(messageOf(error))
+        recordTime.run(before, trackId)
       }
       // A sign of life: quitting waits for as long as there are any.
       emit('written')
@@ -149,7 +159,7 @@ async function updateTracks ({ trackIds, patch, toFile }: TagEdit, emit: Emit): 
 async function setArtwork ({ trackIds, picture, toFile }: ArtworkEdit, emit: Emit): Promise<ArtworkOutcome> {
   const artId = transaction(library(), () => {
     const store  = createArtworkStore(library())
-    const update = library().prepare('UPDATE tracks SET art_id = ? WHERE id = ?')
+    const update = library().prepare(`UPDATE tracks SET art_id = ?, ${ART_FROM_COLUMN} = ${ART_FROM.user} WHERE id = ?`)
     const id     = picture ? store.put(picture) : null
 
     for (const trackId of trackIds)

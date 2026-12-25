@@ -8,7 +8,7 @@
 import type { ElectronAPI } from '../../global'
 import type { ArtworkOutcome, TrackAnalysis, TrackPatch } from '../services/types'
 import { disposable } from '../utils/events'
-import { portionsOf } from '../utils/list'
+import { portionsOf } from '../../shared/portions'
 import { noop } from '../utils/noop'
 import type { DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform } from './DataSource'
 

@@ -545,14 +545,21 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
 `SCHEMA_VERSION` whenever `migrate` has something new to do.
 
 - **Covers are stored once**, keyed by a hash of the image; a track holds an
-  `artId`. Lyrics are left out of list rows (`LAZY_COLUMNS`) and read per track.
+  `artId`, and `art_from` says whose it is: its file's, its folder's (`cover.jpg` and the like,
+  see `folder-art.ts`), or somebody's choice, which nothing replaces. Lyrics are left out of list rows (`LAZY_COLUMNS`) and read per track.
 - **What no file knows survives a rescan.** When a track was added, how often it was
   played and when are `LIBRARY_FIELDS` (`shared/library-fields`): reading its file again
   leaves them alone, and tag writing never sees them.
 - **A scan reports differences.** The page has the library from the hydrate, so an
   unchanged folder says nothing at all.
 - **Missing is not the same as unreadable.** A file is only forgotten when the folder
-  it was in was actually read: an unplugged drive looks just like an empty one.
+  it was in was actually read. An unplugged drive looks just like an empty folder, so `mounts`
+  remembers where drives begin, and a link that leads nowhere counts as unreadable. A file
+  the system would not open keeps the tags it had.
+- **An edit is never taken for somebody else's.** The writer marks a row before it writes the
+  file, and a scan leaves alone what has been touched since it began.
+- **A database that cannot be read is set aside**, by whichever thread gets to it first, and
+  made anew. It says where the old one is.
 - **An absent key in a patch means "leave alone"; `undefined` means "clear".**
 - **Files are written one request after another** (`inLine`). An edit reads the file's tags
   and writes them back, so of two at once the first would undo the second.

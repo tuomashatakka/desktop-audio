@@ -10,57 +10,100 @@
 import path from 'node:path'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
-import { isAudioFile } from '../shared/audio-files'
+import { isAudioFile, isHidden } from '../shared/audio-files'
+import { coverAmong } from '../shared/cover-files'
 
 
 export interface Walk {
   readonly files: AsyncIterable<string>
 
-  /** Folders that could not be read. Complete once `files` is exhausted. */
+  /** What could not be read. Complete once `files` is exhausted. */
   readonly unreadable: readonly string[]
+
+  /** The cover in each folder that could, known by the time its files are. */
+  readonly covers: ReadonlyMap<string, string | null>
+
+  /** Which folders another drive begins at. Of the roots, also those where none does. */
+  readonly mounts: ReadonlyMap<string, boolean>
+}
+
+interface WalkOptions {
+  readonly signal: AbortSignal
+
+  /** The folders of the library, which may be more than what is walked, or above it. */
+  readonly libraryRoots?: readonly string[]
+
+  /** What {@link Walk.mounts} had been before. */
+  readonly knownMounts?: ReadonlyMap<string, boolean>
 }
 
 /** What an entry turns out to be, following a symlink one step if it is one. */
-type Kind = 'directory' | 'file' | 'other'
-
-/** `.Trashes`, `.git`, and everything else a file manager would not show either. */
-function isHidden (name: string): boolean {
-  return name.startsWith('.')
-}
+type Kind = 'directory' | 'file' | 'other' | 'unreachable'
 
 async function kindOf (entry: Dirent, fullPath: string): Promise<Kind> {
+  // A link to a drive that is not there leads nowhere, which says nothing about the drive.
   const target = entry.isSymbolicLink()
     ? await stat(fullPath).catch(() =>
       null)
     : entry
 
-  if (target?.isDirectory())
+  if (!target)
+    return 'unreachable'
+  if (target.isDirectory())
     return 'directory'
-  return target?.isFile() ? 'file' : 'other'
+  return target.isFile() ? 'file' : 'other'
 }
 
-export function walkAudioFiles (roots: readonly string[], signal: AbortSignal): Walk {
+/** Which drive a folder is on, or none if it is not there. */
+const deviceOf = async (folder: string): Promise<number | undefined> =>
+  (await stat(folder).catch(() =>
+    undefined))?.dev
+
+export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots = roots, knownMounts = new Map() }: WalkOptions): Walk {
   const unreadable: string[] = []
+  const covers               = new Map<string, string | null>()
+  const mounts               = new Map<string, boolean>()
 
   /** Real paths already entered, so a symlink loop ends instead of recursing. */
   const entered = new Set<string>()
 
-  async function* walk (dir: string): AsyncGenerator<string> {
+  /**
+   * Whether a folder is only where a drive would be. One that is not mounted is an empty
+   * folder like any other, and tells itself apart by nothing but what had been there.
+   */
+  const isVacant = (dir: string, { length }: readonly Dirent[], isMount: boolean): boolean =>
+    length === 0 && !isMount && (knownMounts.get(dir) ?? libraryRoots.includes(dir))
+
+  async function* walk (dir: string, parentDevice: number | undefined): AsyncGenerator<string> {
     if (signal.aborted)
       return
 
     let entries: Dirent[]
+    let device: number | undefined
     try {
       const real = await realpath(dir)
       if (entered.has(real))
         return
       entered.add(real)
       entries = await readdir(dir, { withFileTypes: true })
+      device  = await deviceOf(dir)
     }
     catch {
       unreadable.push(dir)
       return
     }
+
+    const isMount = device !== parentDevice
+    if (isVacant(dir, entries, isMount)) {
+      unreadable.push(dir)
+      return
+    }
+    if (isMount || libraryRoots.includes(dir))
+      mounts.set(dir, isMount)
+
+    covers.set(dir, coverAmong(entries.filter(entry =>
+      !entry.isDirectory()).map(({ name }) =>
+      name)))
 
     for (const entry of entries) {
       if (isHidden(entry.name))
@@ -70,16 +113,18 @@ export function walkAudioFiles (roots: readonly string[], signal: AbortSignal): 
       const kind     = await kindOf(entry, fullPath)
 
       if (kind === 'directory')
-        yield* walk(fullPath)
+        yield* walk(fullPath, device)
       else if (kind === 'file' && isAudioFile(entry.name))
         yield fullPath
+      else if (kind === 'unreachable')
+        unreadable.push(fullPath)
     }
   }
 
   async function* walkAll (): AsyncGenerator<string> {
     for (const root of roots)
-      yield* walk(root)
+      yield* walk(root, await deviceOf(path.dirname(root)))
   }
 
-  return { files: walkAll(), unreadable }
+  return { files: walkAll(), unreadable, covers, mounts }
 }

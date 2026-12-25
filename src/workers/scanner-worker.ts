@@ -22,14 +22,18 @@ import { createArtworkStore, parseDataUrl } from './artwork-store'
 import { forEachConcurrent } from '../shared/concurrency'
 import { messageOf } from '../shared/errors'
 import { lazyLibrary, transaction } from './database'
-import { readFileTags } from './file-tags'
+import { describeUnread, readFileTags } from './file-tags'
 import type { FileTags } from './file-tags'
+import { createFolderArt, readFolderCover } from './folder-art'
+import type { FolderArt } from './folder-art'
 import { walkAudioFiles } from './library-walk'
 import { push, serve } from './rpc'
 import { isAudioFile } from '../shared/audio-files'
+import { isCoverFile } from '../shared/cover-files'
 import { LOOSE_ART } from '../shared/loose-art'
+import { portionsOf } from '../shared/portions'
 import {
-  dtoToParams, hasLegacyArtwork, LEGACY_ARTWORK_COLUMN, LIST_COLUMN_NAMES, MTIME_COLUMN,
+  ART_FROM, ART_FROM_COLUMN, dtoToParams, hasLegacyArtwork, LEGACY_ARTWORK_COLUMN, LIST_COLUMN_NAMES, MTIME_COLUMN,
   rootScopeClause, rowToListDto, TRACK_COLUMN_NAMES, upsertSql,
 } from './track-schema'
 
@@ -63,12 +67,24 @@ const watchers = new Map<string, FSWatcher>()
 /** Folders something changed in since the last rescan. */
 const dirtyFolders = new Set<string>()
 
+/** What changed as well, and is probably of no interest. */
+const suspectChanges = new Set<string>()
+
+/** The folders the library is made of, as of the last time somebody said. */
+let libraryRoots: readonly string[] = []
+
 let rescanTimer: ReturnType<typeof setTimeout> | null = null
 
 interface ParsedFile extends FileTags {
   readonly path:    string
   readonly size:    number
   readonly mtimeMs: number
+
+  /** What lies beside it, if it has no picture itself. */
+  readonly folderArt: string | null
+
+  /** When it had been changed, as far as the library knew. */
+  readonly known: number | undefined
 }
 
 const log = (message: string) =>
@@ -99,20 +115,28 @@ function store (batch: readonly ParsedFile[]): Record<string, unknown>[] {
   const db      = library()
   const artwork = createArtworkStore(db)
   const upsert  = db.prepare(`${upsertSql()} RETURNING *`)
+  const current = db.prepare(`SELECT ${MTIME_COLUMN} AS mtimeMs FROM tracks WHERE id = ?`)
   const addedAt = Date.now()
 
+  // One that somebody has got to in the meantime was changed by an edit that went into the
+  // file as well, and everything there is to know about it is in the library already.
+  const isOvertaken = ({ path: file, known }: ParsedFile) =>
+    (current.get(file) as { mtimeMs: number } | undefined)?.mtimeMs !== known
+
   return transaction(db, () =>
-    batch.map(({ path: file, size, mtimeMs, tags, picture }) => {
+    batch.filter(file =>
+      !isOvertaken(file)).map(({ path: file, size, mtimeMs, tags, picture, folderArt }) => {
       const params = dtoToParams({
         ...tags,
         id:    file,
         path:  file,
         size,
-        artId: picture ? artwork.put(picture) : null,
+        artId: picture ? artwork.put(picture) : folderArt,
         addedAt,
       }, TRACK_COLUMN_NAMES)
+      const artFrom = picture || !folderArt ? ART_FROM.file : ART_FROM.folder
 
-      return rowToListDto(upsert.get({ ...params, [MTIME_COLUMN]: mtimeMs }) ?? params)
+      return rowToListDto(upsert.get({ ...params, [MTIME_COLUMN]: mtimeMs, [ART_FROM_COLUMN]: artFrom }) ?? params)
     }))
 }
 
@@ -163,10 +187,52 @@ async function moveLegacyArtwork (signal: AbortSignal): Promise<void> {
   db.exec('VACUUM')
 }
 
+/** A picture that cannot be read is as good as none. */
+const artBeside = async (file: string, folderArt: FolderArt): Promise<string | null> =>
+  await folderArt.of(path.dirname(file)).catch(() =>
+    null)
+
+/**
+ * Tracks that were there before, and whose folder has another cover than it had, or a first
+ * one, or none any more. Their files have not changed, so nothing else would notice.
+ */
+async function updateFolderArt (roots: readonly string[], folderArt: FolderArt, isUnreadable: (file: string) => boolean): Promise<void> {
+  const db    = library()
+  const scope = rootScopeClause(roots)
+  const rows  = db.prepare(`
+    SELECT path, art_id AS artId FROM tracks
+    WHERE (${scope.sql}) AND (${ART_FROM_COLUMN} = ${ART_FROM.folder} OR ${ART_FROM_COLUMN} = ${ART_FROM.file} AND art_id IS NULL)
+  `).all(...scope.params) as unknown as { path: string; artId: string | null }[]
+
+  const changed: { file: string; artId: string | null }[] = []
+  await forEachConcurrent(rows, PARSE_CONCURRENCY, async ({ path: file, artId: before }) => {
+    if (isUnreadable(file))
+      return
+
+    const artId = await artBeside(file, folderArt)
+    if (artId !== before)
+      changed.push({ file, artId })
+  })
+
+  const update = db.prepare(`UPDATE tracks SET art_id = ?, ${ART_FROM_COLUMN} = ? WHERE id = ? RETURNING *`)
+  for (const portion of portionsOf(changed, BATCH_SIZE)) {
+    push({ type:    'patch',
+      removed: [],
+      tracks:  transaction(db, () =>
+        portion.map(({ file, artId }) =>
+          rowToListDto(update.get(artId, artId ? ART_FROM.folder : ART_FROM.file, file)!))) })
+    await breathe()
+  }
+
+  if (changed.length > 0)
+    createArtworkStore(db).prune()
+}
+
 /** Everything found on this pass that the database did not already say. */
 async function parseChanges (
   files: AsyncIterable<string>,
   known: ReadonlyMap<string, number>,
+  folderArt: FolderArt,
   signal: AbortSignal
 ): Promise<ReadonlySet<string>> {
   const seen                 = new Set<string>()
@@ -193,8 +259,17 @@ async function parseChanges (
       // affinity keeps it — an exact comparison would re-parse, and so
       // overwrite, every tag the user had edited.
       const previous = known.get(file)
-      if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs))
-        parsed.push({ path: file, size, mtimeMs: Math.round(mtimeMs), ...await readFileTags(file) })
+      if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs)) {
+        const read = await readFileTags(file)
+        parsed.push({
+          ...read,
+          path:      file,
+          size,
+          mtimeMs:   Math.round(mtimeMs),
+          folderArt: read.picture ? null : await artBeside(file, folderArt),
+          known:     previous,
+        })
+      }
     }
     catch (error) {
       log(`skipped ${file} — ${messageOf(error)}`)
@@ -209,30 +284,52 @@ async function parseChanges (
   return seen
 }
 
+function knownMounts (): ReadonlyMap<string, boolean> {
+  const rows = library().prepare('SELECT folder, is_mount AS isMount FROM mounts')
+    .all() as { folder: string; isMount: number }[]
+  return new Map(rows.map(({ folder, isMount }) =>
+    [ folder, isMount === 1 ]))
+}
+
+function rememberMounts (mounts: ReadonlyMap<string, boolean>): void {
+  const db       = library()
+  const remember = db.prepare('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, ?)')
+  transaction(db, () => {
+    for (const [ folder, isMount ] of mounts)
+      remember.run(folder, isMount ? 1 : 0)
+  })
+}
+
 async function scanFolders (roots: readonly string[], signal: AbortSignal): Promise<void> {
   const startedAt = Date.now()
   push({ type: 'scan-start' })
 
   await moveLegacyArtwork(signal)
 
-  const known = knownFiles(roots)
-  const walk  = walkAudioFiles(roots, signal)
-  const seen  = await parseChanges(walk.files, known, signal)
+  const known     = knownFiles(roots)
+  const walk      = walkAudioFiles(roots, { signal, libraryRoots, knownMounts: knownMounts() })
+  const folderArt = createFolderArt(library(), walk.covers)
+  const seen      = await parseChanges(walk.files, known, folderArt, signal)
 
   if (signal.aborted)
     return
 
+  const isUnreadable = (file: string) =>
+    walk.unreadable.some(folder =>
+      isWithin(file, folder))
+
   // Only a file whose folder was actually read can be missing from it.
   const removed = [ ...known.keys() ].filter(file =>
-    !seen.has(file) && !walk.unreadable.some(folder =>
-      isWithin(file, folder)))
+    !seen.has(file) && !isUnreadable(file))
 
   if (removed.length > 0) {
     forget(removed)
     push({ type: 'patch', tracks: [], removed })
   }
+  await updateFolderArt(roots, folderArt, isUnreadable)
+  rememberMounts(walk.mounts)
 
-  log(`scanned ${seen.size} files · ${removed.length} removed · ${walk.unreadable.length} unreadable folders · ${Date.now() - startedAt}ms`)
+  log(`scanned ${seen.size} files · ${removed.length} removed · ${walk.unreadable.length} unreadable · ${Date.now() - startedAt}ms`)
   push({ type: 'scan-done', totalCount: seen.size })
 }
 
@@ -275,9 +372,37 @@ async function existingFolder (folder: string): Promise<string | null> {
   return null
 }
 
+/**
+ * The folder a change belongs to, if it was to one after all: what is called `Vol. 2` may
+ * be one, and only the disk can tell — or, once it has gone, what was known to be in it.
+ */
+async function folderOfSuspect (location: string): Promise<string | null> {
+  const stats = await stat(location).catch(() =>
+    null)
+  const scope = rootScopeClause([ location ])
+  const isOne = stats
+    ? stats.isDirectory()
+    : library().prepare(`SELECT 1 FROM tracks WHERE ${scope.sql} LIMIT 1`)
+      .get(...scope.params) !== undefined
+  return isOne ? path.dirname(location) : null
+}
+
 async function rescanDirty (): Promise<void> {
-  const changed = await Promise.all([ ...dirtyFolders ].map(existingFolder))
+  rescanTimer = null
+
+  // Taken before anything is waited for, or what comes in meanwhile would go with them.
+  const dirty    = [ ...dirtyFolders ]
+  const suspects = [ ...suspectChanges ]
   dirtyFolders.clear()
+  suspectChanges.clear()
+
+  await forEachConcurrent(suspects, PARSE_CONCURRENCY, async location => {
+    const suspect = await folderOfSuspect(location)
+    if (suspect !== null)
+      dirty.push(suspect)
+  })
+
+  const changed = await Promise.all([ ...new Set(dirty) ].map(existingFolder))
 
   const folders = [ ...new Set(changed.filter(folder =>
     folder !== null)) ]
@@ -289,21 +414,28 @@ async function rescanDirty (): Promise<void> {
     await enqueueScan(topmost)
 }
 
-/** Whether a changed name could matter: audio, or something that may be a folder. */
+/** Whether a changed name is one that matters: audio, its cover, or what looks like a folder. */
 function isRelevant (name: string): boolean {
-  return isAudioFile(path.basename(name)) || !path.extname(name)
+  const base = path.basename(name)
+  return isAudioFile(base) || isCoverFile(base) || !path.extname(name)
 }
 
 function noticeChange (root: string, name: string | null): void {
-  if (name !== null && !isRelevant(name))
+  const location = name === null ? root : path.join(root, name)
+  const matters  = name === null || isRelevant(name)
+
+  if (matters)
+    dirtyFolders.add(name === null ? root : path.dirname(location))
+  else
+    suspectChanges.add(location)
+
+  // What does not matter for certain does not get to put it off: a log is never quiet.
+  if (rescanTimer && !matters)
     return
-
-  dirtyFolders.add(name === null ? root : path.dirname(path.join(root, name)))
-
-  if (rescanTimer)
-    clearTimeout(rescanTimer)
+  clearTimeout(rescanTimer ?? undefined)
   rescanTimer = setTimeout(() => {
-    void rescanDirty()
+    rescanDirty().catch((error: unknown) =>
+      log(`could not look at what changed — ${messageOf(error)}`))
   }, WATCH_DEBOUNCE_MS)
 }
 
@@ -346,15 +478,22 @@ async function audioFilesAt (location: string): Promise<readonly string[]> {
     return stats && isAudioFile(path.basename(location)) ? [ location ] : []
 
   const files: string[] = []
-  for await (const file of walkAudioFiles([ location ], new AbortController().signal).files)
+  for await (const file of walkAudioFiles([ location ], { signal: new AbortController().signal }).files)
     files.push(file)
   return files.sort(NATURAL_ORDER.compare)
 }
 
 /** A file from outside the library, as if it were in it. Nothing of it is stored. */
 async function describeLoose (file: string): Promise<Record<string, unknown>> {
-  const [{ size }, { tags, picture }] = await Promise.all([ stat(file), readFileTags(file) ])
-  return { ...tags, id: file, path: file, size, artId: picture ? LOOSE_ART + file : undefined }
+  const [ size, { tags, picture }] = await Promise.all([
+    stat(file).then(stats =>
+      stats.size, () =>
+      0),
+    readFileTags(file).catch(() =>
+      describeUnread(file)),
+  ])
+  const hasCover                      = picture ?? await readFolderCover(path.dirname(file))
+  return { ...tags, id: file, path: file, size, artId: hasCover ? LOOSE_ART + file : undefined }
 }
 
 /** Some files as tracks, the way the library has them or the way they say themselves. */
@@ -378,8 +517,12 @@ serve({
     for (const controller of active)
       controller.abort()
 
-    await enqueueScan(roots)
+    // Watching first: what arrives while the first scan is still going has been walked past.
+    libraryRoots = roots
+
+    const scan   = enqueueScan(roots)
     watchFolders(roots)
+    await scan
   },
 
   // In two steps, because the first is quick and the second takes a while for a big folder.
@@ -388,5 +531,6 @@ serve({
   describe: describeFiles,
 
   cover: async (file: string) =>
-    (await readFileTags(file)).picture,
+    (await readFileTags(file).catch(() =>
+      describeUnread(file))).picture ?? await readFolderCover(path.dirname(file)),
 })

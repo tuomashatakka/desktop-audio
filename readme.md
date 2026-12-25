@@ -192,7 +192,8 @@ buttons of a mouse — go **back and forward** between the folders, albums and p
 have been to, each scrolled as you left it, and the sections of the sidebar go where you
 drag them. The whole library is there the moment the window is, however many thousand
 tracks it holds, and folders are watched, so new music simply appears. Drop a folder
-on the window to add it.
+on the window to add it. A `cover.jpg`, `folder.jpg` or the like beside the music is its cover
+where the files have none in them.
 
 Select as you would in a file manager — <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or
 <kbd>⌘</kbd>, <kbd>Ctrl</kbd>+<kbd>A</kbd> — and act on all of it at once: queue it,
