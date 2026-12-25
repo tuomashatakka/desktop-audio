@@ -10,6 +10,8 @@ import path from 'node:path'
 import { app, ipcMain } from 'electron'
 import type { WebContents } from 'electron'
 import type { ArtworkOutcome, TrackAnalysis } from '../app/services/types'
+import type { LibraryWorkerData } from '../workers/database'
+import { createLock } from '../workers/lock'
 import type { WaveformRecord } from '../workers/track-schema'
 import { messageOf } from '../shared/errors'
 import type { Artwork, MediaSources } from './media-protocol'
@@ -85,10 +87,12 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
   const announce = (event: unknown) =>
     send(EVENT_CHANNEL, event)
 
-  const client = (name: WorkerName, extra: Record<string, unknown> = {}) =>
+  // The same for all of them, one that is started again included.
+  const started: LibraryWorkerData = { dbPath, session: Date.now(), opening: createLock() }
+  const client                     = (name: WorkerName, extra: Record<string, unknown> = {}) =>
     createWorkerClient(name, {
       workerData: () =>
-        ({ dbPath, ...extra }),
+        ({ ...started, ...extra }),
       onPush: announce,
     })
 

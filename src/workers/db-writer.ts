@@ -11,7 +11,8 @@ import type { ArtworkOutcome } from '../app/services/types'
 import { messageOf } from '../shared/errors'
 import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
-import { lazyLibrary, transaction } from './database'
+import { beingWritten, lazyLibrary, noticeDamage, transaction } from './database'
+import type { LibraryWorkerData } from './database'
 import { serve } from './rpc'
 import type { Emit } from './rpc'
 import { writePicture, writeTags } from './tag-writer'
@@ -21,13 +22,13 @@ import {
 import type { WaveformRecord } from './track-schema'
 
 
-const library = lazyLibrary((workerData as { dbPath: string }).dbPath)
+const started = workerData as LibraryWorkerData
+const library = lazyLibrary(started)
 
 /** Longer than the page takes to hear that a cover has been replaced. */
 const PRUNE_AFTER_MS = 5000
 
-/** In place of when a file had last been changed, while that is about to be now. */
-const BEING_WRITTEN = -1
+const BEING_WRITTEN = beingWritten(started)
 
 let pruning: NodeJS.Timeout | undefined
 
@@ -220,4 +221,4 @@ serve({
   'forget-roots':  forgetRoots,
   'forget-tracks': forgetTracks,
   'save-waveform': saveWaveform,
-})
+}, noticeDamage(started))

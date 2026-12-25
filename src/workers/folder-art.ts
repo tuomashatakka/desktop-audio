@@ -10,6 +10,7 @@ import { coverAmong, pictureTypeOf } from '../shared/cover-files'
 import { discOfName } from '../shared/disc-folders'
 import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
+import { transaction } from './database'
 import type { LibraryDatabase } from './database'
 
 
@@ -74,10 +75,11 @@ export function createFolderArt (db: LibraryDatabase, seen: FolderCovers): Folde
       return known.artId
 
     const picture = await readCover(file)
-    const artId   = picture && artwork.put(picture)
-    if (artId)
+    return picture && transaction(db, () => {
+      const artId = artwork.put(picture)
       record.run(file, mtimeMs, artId)
-    return artId
+      return artId
+    })
   }
 
   return {

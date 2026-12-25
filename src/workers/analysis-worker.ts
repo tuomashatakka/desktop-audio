@@ -23,7 +23,8 @@ import fs from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { workerData } from 'node:worker_threads'
 import { ANALYSIS_VERSION } from './analysis-schema'
-import { lazyLibrary } from './database'
+import { lazyLibrary, noticeDamage } from './database'
+import type { LibraryWorkerData } from './database'
 import { PermanentError, serve } from './rpc'
 import type { TrackAnalysis } from '../app/services/types'
 
@@ -48,11 +49,11 @@ let stopping = false
 /** The resolver currently running, so a newer request can cut it short. */
 let running: ResolverProcess | null = null
 
-const library = lazyLibrary((workerData as AnalysisWorkerData).dbPath)
+const started = workerData as AnalysisWorkerData
+const library = lazyLibrary(started)
 
-interface AnalysisWorkerData {
+interface AnalysisWorkerData extends LibraryWorkerData {
   readonly analyzerRoot: string
-  readonly dbPath:       string
   readonly pythonPath:   string
   readonly resolverPath: string
 }
@@ -209,7 +210,7 @@ function compactResult (value: unknown): TrackAnalysis {
  * is a real answer rather than a crash.
  */
 function spawnResolver (trackPath: string): ResolverProcess {
-  const { analyzerRoot, pythonPath, resolverPath } = workerData as AnalysisWorkerData
+  const { analyzerRoot, pythonPath, resolverPath } = started
 
   let child: ChildProcess | undefined
   let preempted = false
@@ -255,7 +256,7 @@ function spawnResolver (trackPath: string): ResolverProcess {
  * the app carries with it.
  */
 function hasResolver (): boolean {
-  const { analyzerRoot, pythonPath, resolverPath } = workerData as AnalysisWorkerData
+  const { analyzerRoot, pythonPath, resolverPath } = started
 
   return [ `${analyzerRoot}/backend/analyze.py`, resolverPath, pythonPath ].every(file =>
     fs.existsSync(file))
@@ -357,4 +358,4 @@ serve({
   /** Keep a result the renderer's own analyzer produced. */
   save: async ({ trackId, analysis }: AnalysisWrite) =>
     persistOutcome(trackId, Math.round((await stat(trackId)).mtimeMs), analysis),
-})
+}, noticeDamage(started))

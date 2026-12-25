@@ -21,17 +21,17 @@ import path from 'node:path'
 import { createArtworkStore, parseDataUrl } from './artwork-store'
 import { forEachConcurrent } from '../shared/concurrency'
 import { messageOf } from '../shared/errors'
-import { lazyLibrary, transaction } from './database'
+import { beingWritten, lazyLibrary, noticeDamage, transaction } from './database'
+import type { LibraryWorkerData } from './database'
 import { describeUnread, readFileTags } from './file-tags'
 import type { FileTags } from './file-tags'
 import { createFolderArt, readFolderCover } from './folder-art'
 import type { FolderArt } from './folder-art'
-import { walkAudioFiles } from './library-walk'
+import { isWithin, walkAudioFiles } from './library-walk'
 import { push, serve } from './rpc'
 import { isAudioFile } from '../shared/audio-files'
 import { isCoverFile } from '../shared/cover-files'
 import { LOOSE_ART } from '../shared/loose-art'
-import { portionsOf } from '../shared/portions'
 import {
   ART_FROM, ART_FROM_COLUMN, dtoToParams, hasLegacyArtwork, LEGACY_ARTWORK_COLUMN, LIST_COLUMN_NAMES, MTIME_COLUMN,
   rootScopeClause, rowToListDto, TRACK_COLUMN_NAMES, upsertSql,
@@ -54,7 +54,11 @@ const WATCH_DEBOUNCE_MS = 1500
 /** `2` before `10`. */
 const NATURAL_ORDER = new Intl.Collator(undefined, { numeric: true })
 
-const library = lazyLibrary((workerData as { dbPath: string }).dbPath)
+const started   = workerData as LibraryWorkerData
+const library   = lazyLibrary(started)
+const onFailure = noticeDamage(started)
+
+const BEING_WRITTEN = beingWritten(started)
 
 /** Every scan running or waiting to, so a newer request can cut them short. */
 const active = new Set<AbortController>()
@@ -94,10 +98,6 @@ const log = (message: string) =>
 const breathe = async (): Promise<void> =>
   await new Promise(resolve =>
     setImmediate(resolve))
-
-function isWithin (child: string, folder: string): boolean {
-  return child === folder || child.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)
-}
 
 /** Every stored file under `roots`, and when it had been changed: that decides whether it is stale. */
 function knownFiles (roots: readonly string[]): Map<string, number> {
@@ -143,7 +143,15 @@ function store (batch: readonly ParsedFile[]): Record<string, unknown>[] {
 function forget (files: readonly string[]): void {
   library().prepare('DELETE FROM tracks WHERE path IN (SELECT value FROM json_each(?))')
     .run(JSON.stringify(files))
-  createArtworkStore(library()).prune()
+}
+
+/**
+ * The app went away while it was writing an edit into this file. The edit is in the library,
+ * whether or not it got into the file, so it is that which holds.
+ */
+function settleEdit (file: string, mtimeMs: number, left: number): void {
+  library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ? AND ${MTIME_COLUMN} = ?`)
+    .run(Math.round(mtimeMs), file, left)
 }
 
 /**
@@ -196,36 +204,42 @@ const artBeside = async (file: string, folderArt: FolderArt): Promise<string | n
  * Tracks that were there before, and whose folder has another cover than it had, or a first
  * one, or none any more. Their files have not changed, so nothing else would notice.
  */
-async function updateFolderArt (roots: readonly string[], folderArt: FolderArt, isUnreadable: (file: string) => boolean): Promise<void> {
+async function updateFolderArt (roots: readonly string[], folderArt: FolderArt, isUnreadable: (file: string) => boolean, signal: AbortSignal): Promise<void> {
   const db    = library()
   const scope = rootScopeClause(roots)
-  const rows  = db.prepare(`
-    SELECT path, art_id AS artId FROM tracks
-    WHERE (${scope.sql}) AND (${ART_FROM_COLUMN} = ${ART_FROM.folder} OR ${ART_FROM_COLUMN} = ${ART_FROM.file} AND art_id IS NULL)
-  `).all(...scope.params) as unknown as { path: string; artId: string | null }[]
+
+  // Asked again when it is written: somebody may have chosen one since.
+  const isOpen = `(${ART_FROM_COLUMN} = ${ART_FROM.folder} OR ${ART_FROM_COLUMN} = ${ART_FROM.file} AND art_id IS NULL)`
+  const rows   = db.prepare(`SELECT path, art_id AS artId FROM tracks WHERE (${scope.sql}) AND ${isOpen}`)
+    .all(...scope.params) as unknown as { path: string; artId: string | null }[]
+  const update = db.prepare(`UPDATE tracks SET art_id = ?, ${ART_FROM_COLUMN} = ? WHERE id = ? AND ${isOpen} RETURNING *`)
 
   const changed: { file: string; artId: string | null }[] = []
+  const flush                                             = () => {
+    const tracks = transaction(db, () =>
+      changed.splice(0).flatMap(({ file, artId }) => {
+        const row = update.get(artId, artId ? ART_FROM.folder : ART_FROM.file, file)
+        return row ? [ rowToListDto(row) ] : []
+      }))
+    if (tracks.length > 0)
+      push({ type: 'patch', tracks, removed: []})
+  }
+
   await forEachConcurrent(rows, PARSE_CONCURRENCY, async ({ path: file, artId: before }) => {
-    if (isUnreadable(file))
+    if (signal.aborted || isUnreadable(file))
       return
 
     const artId = await artBeside(file, folderArt)
-    if (artId !== before)
-      changed.push({ file, artId })
+    if (artId === before)
+      return
+
+    changed.push({ file, artId })
+    if (changed.length >= BATCH_SIZE) {
+      flush()
+      await breathe()
+    }
   })
-
-  const update = db.prepare(`UPDATE tracks SET art_id = ?, ${ART_FROM_COLUMN} = ? WHERE id = ? RETURNING *`)
-  for (const portion of portionsOf(changed, BATCH_SIZE)) {
-    push({ type:    'patch',
-      removed: [],
-      tracks:  transaction(db, () =>
-        portion.map(({ file, artId }) =>
-          rowToListDto(update.get(artId, artId ? ART_FROM.folder : ART_FROM.file, file)!))) })
-    await breathe()
-  }
-
-  if (changed.length > 0)
-    createArtworkStore(db).prune()
+  flush()
 }
 
 /** Everything found on this pass that the database did not already say. */
@@ -259,7 +273,12 @@ async function parseChanges (
       // affinity keeps it — an exact comparison would re-parse, and so
       // overwrite, every tag the user had edited.
       const previous = known.get(file)
-      if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs)) {
+      if (previous !== undefined && previous < 0) {
+        // Ours, and what there is to know about it is in the library.
+        if (previous !== BEING_WRITTEN)
+          settleEdit(file, mtimeMs, previous)
+      }
+      else if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs)) {
         const read = await readFileTags(file)
         parsed.push({
           ...read,
@@ -326,8 +345,15 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
     forget(removed)
     push({ type: 'patch', tracks: [], removed })
   }
-  await updateFolderArt(roots, folderArt, isUnreadable)
+  await updateFolderArt(roots, folderArt, isUnreadable, signal)
+  if (signal.aborted)
+    return
+
   rememberMounts(walk.mounts)
+
+  const artwork = createArtworkStore(library())
+  artwork.pruneFolders()
+  artwork.prune()
 
   log(`scanned ${seen.size} files · ${removed.length} removed · ${walk.unreadable.length} unreadable · ${Date.now() - startedAt}ms`)
   push({ type: 'scan-done', totalCount: seen.size })
@@ -344,6 +370,7 @@ function enqueueScan (roots: readonly string[]): Promise<void> {
         await scanFolders(roots, controller.signal)
     }
     catch (error) {
+      onFailure(error)
       push({ type: 'error', message: messageOf(error) })
     }
     finally {
@@ -533,4 +560,4 @@ serve({
   cover: async (file: string) =>
     (await readFileTags(file).catch(() =>
       describeUnread(file))).picture ?? await readFolderCover(path.dirname(file)),
-})
+}, onFailure)

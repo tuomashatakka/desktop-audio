@@ -565,12 +565,17 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
   unchanged folder says nothing at all.
 - **Missing is not the same as unreadable.** A file is only forgotten when the folder
   it was in was actually read. An unplugged drive looks just like an empty folder, so `mounts`
-  remembers where drives begin, and a link that leads nowhere counts as unreadable. A file
-  the system would not open keeps the tags it had.
+  remembers where drives begin, those included that took the folder they were at along, and a
+  link that leads nowhere counts as unreadable. A file the system would not open keeps the
+  tags it had.
 - **An edit is never taken for somebody else's.** The writer marks a row before it writes the
-  file, and a scan leaves alone what has been touched since it began.
-- **A database that cannot be read is set aside**, by whichever thread gets to it first, and
-  made anew. It says where the old one is.
+  file (`beingWritten`), and a scan leaves alone what is marked, and what has been touched
+  since it began. The mark of an earlier session is an edit that was cut short: the library has it.
+- **A database that cannot be read is set aside** and made anew, and it says where the old one
+  is. Threads open it one at a time (`lock.ts`) for that. Damage that only shows once it is in
+  use leaves a note for the next start (`noticeDamage`): every worker that uses it passes that to `serve`.
+- **What a folder's cover is, only the scanner forgets** (`pruneFolders`), at the end of a scan:
+  while one is under way there are covers that no track has yet.
 - **An absent key in a patch means "leave alone"; `undefined` means "clear".**
 - **Files are written one request after another** (`inLine`). An edit reads the file's tags
   and writes them back, so of two at once the first would undo the second.

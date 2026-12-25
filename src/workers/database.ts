@@ -8,8 +8,9 @@
  * Several threads hold a connection at once. WAL lets readers run beside the
  * one writer, and the busy timeout makes two writers queue instead of throwing.
  */
-import { constants, copyFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { createLock, withLock } from './lock'
 import { push } from './rpc'
 import { migrate } from './track-schema'
 
@@ -18,44 +19,71 @@ import { migrate } from './track-schema'
 const BUSY_TIMEOUT_MS = 10_000
 
 /** `SQLITE_CORRUPT` and `SQLITE_NOTADB`. */
-const DAMAGED: ReadonlySet<unknown> = new Set([ 11, 26 ])
+const DAMAGED: ReadonlySet<number> = new Set([ 11, 26 ])
 
-/** How often, and with what in between, to look whether another thread is done with that. */
+/** What more there is to an error than its kind is in the bits above these. */
+const KIND_OF_ERROR = 0xff
+
+/** How often, and with what in between, to try to move a file that something else has open. */
 const PATIENCE    = 100
 const PATIENCE_MS = 50
 
-/** What SQLite keeps beside its file. */
-const COMPANIONS = [ '-wal', '-shm' ]
-
 export type LibraryDatabase = DatabaseSync
 
-/** What a damaged library is kept as, for whoever wants to try and save it. The same for every thread. */
-const keptAs = (dbPath: string): string =>
-  `${dbPath}.damaged-${Math.round(statSync(dbPath).mtimeMs)}`
+/** What every worker that has to do with the library is started with. */
+export interface LibraryWorkerData {
+  readonly dbPath: string
+
+  /** Tells this run of the app from those before it. */
+  readonly session?: number
+
+  /** Held by whichever thread is opening the library. */
+  readonly opening?: SharedArrayBuffer
+}
+
+/**
+ * What stands in place of when a file had last been changed, while we are changing it. If
+ * it is another session's, the app went away in the middle of that.
+ */
+export const beingWritten = ({ session = 1 }: LibraryWorkerData): number =>
+  -session
+
+/** There if the library turned out to be damaged only once it was in use. */
+const damageMarker = (dbPath: string): string =>
+  `${dbPath}-is-damaged`
 
 const isDamage = (error: unknown): boolean =>
-  error instanceof Error && 'errcode' in error && DAMAGED.has(error.errcode)
+  error instanceof Error && 'errcode' in error && DAMAGED.has(Number(error.errcode) & KIND_OF_ERROR)
 
 const pause = (milliseconds: number) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
 
 /**
- * Makes way for a new library where the old one cannot be read any more.
+ * Makes way for a new library where the old one cannot be read any more. Moved and not
+ * copied: that is done at once or not at all, whatever becomes of the app meanwhile.
  *
- * All the workers open it at about the same time, and only one of them may do this, or the
- * second would clear away what the first has just begun. That is whoever gets to make the copy.
+ * @returns Whether it could be moved. Something may have it open.
  */
-function setAside (dbPath: string): string | null {
+function setAside (dbPath: string): boolean {
+  const kept = `${dbPath}.damaged-${Date.now()}`
   try {
-    const kept = keptAs(dbPath)
-    copyFileSync(dbPath, kept, constants.COPYFILE_EXCL)
-    for (const suffix of [ '', ...COMPANIONS ])
-      rmSync(dbPath + suffix, { force: true })
-    return kept
+    renameSync(dbPath, kept)
   }
   catch {
-    return null
+    return false
   }
+
+  // The latest of what was in it may still be beside it. SQLite does not take that for a
+  // new library's, should it have to stay.
+  try {
+    renameSync(`${dbPath}-wal`, `${kept}-wal`)
+    rmSync(`${dbPath}-shm`, { force: true })
+  }
+  catch {
+    // There was none.
+  }
+  push({ type: 'error', message: `the library was damaged and is being made anew. What there was is in ${kept}` })
+  return true
 }
 
 function connect (dbPath: string): LibraryDatabase {
@@ -72,22 +100,41 @@ function connect (dbPath: string): LibraryDatabase {
   }
 }
 
-function openLibrary (dbPath: string): LibraryDatabase {
-  for (let attempt = 0; ; attempt++)
-    try {
-      return connect(dbPath)
+/** One thread at a time: they all start together, and only one of them may make way. */
+function openLibrary ({ dbPath, opening = createLock() }: LibraryWorkerData): LibraryDatabase {
+  return withLock(opening, () => {
+    // Taken away first, or it could be the new library that is set aside for it.
+    if (existsSync(damageMarker(dbPath))) {
+      rmSync(damageMarker(dbPath), { force: true })
+      setAside(dbPath)
     }
-    catch (error) {
-      if (!isDamage(error) || attempt >= PATIENCE)
-        throw error
 
-      const kept = setAside(dbPath)
-      if (kept)
-        push({ type: 'error', message: `the library was damaged and is being made anew. What there was is in ${kept}` })
-      else
-        pause(PATIENCE_MS)
-    }
+    for (let attempt = 0; ; attempt++)
+      try {
+        return connect(dbPath)
+      }
+      catch (error) {
+        if (!isDamage(error) || attempt >= PATIENCE)
+          throw error
+        if (!setAside(dbPath))
+          pause(PATIENCE_MS)
+      }
+  })
 }
+
+/**
+ * For whatever goes wrong with the library once it is open. Most of a damaged one looks fine
+ * until that very part of it is read, and by then every thread has it open. The next start is
+ * when it can be made anew.
+ */
+export const noticeDamage = ({ dbPath }: LibraryWorkerData) =>
+  (error: unknown): void => {
+    if (!isDamage(error) || existsSync(damageMarker(dbPath)))
+      return
+
+    writeFileSync(damageMarker(dbPath), '')
+    push({ type: 'error', message: 'the library is damaged. Close the app and open it again to have it made anew; the old one is kept' })
+  }
 
 /**
  * Run `work` atomically. `IMMEDIATE` takes the write lock up front, so two
@@ -107,9 +154,9 @@ export function transaction<T> (db: Pick<LibraryDatabase, 'exec'>, work: () => T
 }
 
 /** Opens on first use: a worker is spawned before anything needs the disk. */
-export function lazyLibrary (dbPath: string): () => LibraryDatabase {
+export function lazyLibrary (data: LibraryWorkerData): () => LibraryDatabase {
   let db: LibraryDatabase | null = null
 
   return () =>
-    db ??= openLibrary(dbPath)
+    db ??= openLibrary(data)
 }

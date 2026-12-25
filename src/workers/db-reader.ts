@@ -10,7 +10,8 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { createArtworkStore } from './artwork-store'
 import type { ArtworkStore, Picture } from './artwork-store'
-import { lazyLibrary } from './database'
+import { lazyLibrary, noticeDamage } from './database'
+import type { LibraryWorkerData } from './database'
 import { serve, Transfer } from './rpc'
 import type { Emit } from './rpc'
 import { LIST_COLUMN_NAMES, rowToDto, rowToListDto } from './track-schema'
@@ -28,7 +29,8 @@ const READ_BATCH_SIZE = 200
 const SELECT_ALL_TRACKS =
   `SELECT ${LIST_COLUMN_NAMES.join(', ')} FROM tracks ORDER BY title COLLATE NOCASE`
 
-const library = lazyLibrary((workerData as { dbPath: string } | null)?.dbPath ?? ':memory:')
+const started = workerData as LibraryWorkerData | null ?? { dbPath: ':memory:' }
+const library = lazyLibrary(started)
 
 let artwork: ArtworkStore | null = null
 
@@ -124,4 +126,4 @@ serve({
   artwork:  readArtwork,
   track:    readTrack,
   waveform: readWaveform,
-})
+}, noticeDamage(started))

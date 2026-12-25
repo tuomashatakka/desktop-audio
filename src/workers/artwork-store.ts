@@ -22,8 +22,14 @@ export interface ArtworkStore {
   readonly put: (picture: Picture) => string
   readonly get: (artId: string) => Picture | null
 
-  /** Drop every image no track refers to any more. */
+  /** Drop every image nothing refers to any more. */
   readonly prune: () => void
+
+  /**
+   * Forget which image a folder's was, where no track has it, so that it may be dropped. A
+   * scan has them here before any track does: only for when none is under way.
+   */
+  readonly pruneFolders: () => void
 }
 
 /** Taggers write everything from `jpg` to `image/jpeg`; URLs want the latter. */
@@ -47,7 +53,6 @@ export function createArtworkStore (db: LibraryDatabase): ArtworkStore {
     `DELETE FROM artwork WHERE id NOT IN (SELECT art_id FROM tracks WHERE art_id IS NOT NULL)
      AND id NOT IN (SELECT art_id FROM folder_art)`
   )
-  // A folder's is put here before any track has it.
   const pruneFolders = db.prepare(
     'DELETE FROM folder_art WHERE art_id NOT IN (SELECT art_id FROM tracks WHERE art_id IS NOT NULL)'
   )
@@ -62,8 +67,10 @@ export function createArtworkStore (db: LibraryDatabase): ArtworkStore {
     get: artId =>
       select.get(artId) as Picture | undefined ?? null,
     prune: () => {
-      pruneFolders.run()
       prune.run()
+    },
+    pruneFolders: () => {
+      pruneFolders.run()
     },
   }
 }

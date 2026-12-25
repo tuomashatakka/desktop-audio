@@ -35,6 +35,8 @@ export type Emit = (event: unknown) => void
 // keyed by request type, and the wire cannot prove the pairing either way.
 type Handler = (payload: never, emit: Emit) => unknown
 
+type OnFailure = (error: unknown) => void
+
 /**
  * A failure that retrying cannot fix — a file no decoder can read, say. Carried
  * across the thread boundary as a flag, because an `Error` subclass does not
@@ -59,7 +61,7 @@ export function push (event: unknown): void {
   post({ type: 'push', event })
 }
 
-async function answer (handlers: Readonly<Record<string, Handler>>, request: WorkerRequest): Promise<void> {
+async function answer (handlers: Readonly<Record<string, Handler>>, request: WorkerRequest, onFailure: OnFailure): Promise<void> {
   const { id, type, payload } = request
 
   try {
@@ -76,13 +78,18 @@ async function answer (handlers: Readonly<Record<string, Handler>>, request: Wor
       post({ type: 'result', id, value })
   }
   catch (error) {
+    onFailure(error)
     post({ type: 'error', id, message: messageOf(error), permanent: error instanceof PermanentError })
   }
 }
 
-/** Answer every request this thread is sent, exactly once each. */
-export function serve (handlers: Readonly<Record<string, Handler>>): void {
+/**
+ * Answer every request this thread is sent, exactly once each.
+ *
+ * @param onFailure Told of whatever a handler throws, beside whoever asked.
+ */
+export function serve (handlers: Readonly<Record<string, Handler>>, onFailure: OnFailure = () => {}): void {
   parentPort?.on('message', (request: WorkerRequest) => {
-    void answer(handlers, request)
+    void answer(handlers, request, onFailure)
   })
 }

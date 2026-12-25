@@ -260,8 +260,9 @@ export function dtoColumns (dto: Readonly<Record<string, unknown>>): string[] {
  * `INSERT … ON CONFLICT DO UPDATE` over the scanner's columns.
  *
  * What only the library knows keeps the value it already has: re-parsing a file whose
- * tags changed does not make it new, or one that was never played. And a rating is only
- * replaced by another one. Few programs write them, and most are given here.
+ * tags changed does not make it new, or one that was never played. A cover that somebody
+ * chose stays, and a rating is only replaced by another one: few programs write them, and
+ * most are given here.
  */
 export function upsertSql (): string {
   const names       = [ ...TRACK_COLUMN_NAMES, ...Object.keys(BOOKKEEPING) ]
@@ -271,6 +272,8 @@ export function upsertSql (): string {
     .map(name => {
       if (LIBRARY_COLUMNS.includes(name))
         return `    ${name} = coalesce(tracks.${name}, excluded.${name})`
+      if (name === 'art_id' || name === ART_FROM_COLUMN)
+        return `    ${name} = iif(tracks.${ART_FROM_COLUMN} = ${ART_FROM.user}, tracks.${name}, excluded.${name})`
       return name === 'rating'
         ? '    rating = coalesce(excluded.rating, tracks.rating)'
         : `    ${name} = excluded.${name}`

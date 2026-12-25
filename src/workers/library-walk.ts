@@ -23,7 +23,7 @@ export interface Walk {
   /** The cover in each folder that could, known by the time its files are. */
   readonly covers: ReadonlyMap<string, string | null>
 
-  /** Which folders another drive begins at. Of the roots, also those where none does. */
+  /** Which folders another drive begins at, and of the roots and where one did, also those where none does. */
   readonly mounts: ReadonlyMap<string, boolean>
 }
 
@@ -39,6 +39,10 @@ interface WalkOptions {
 
 /** What an entry turns out to be, following a symlink one step if it is one. */
 type Kind = 'directory' | 'file' | 'other' | 'unreachable'
+
+export function isWithin (child: string, folder: string): boolean {
+  return child === folder || child.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)
+}
 
 async function kindOf (entry: Dirent, fullPath: string): Promise<Kind> {
   // A link to a drive that is not there leads nowhere, which says nothing about the drive.
@@ -98,7 +102,7 @@ export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots
       unreadable.push(dir)
       return
     }
-    if (isMount || libraryRoots.includes(dir))
+    if (isMount || libraryRoots.includes(dir) || knownMounts.has(dir))
       mounts.set(dir, isMount)
 
     covers.set(dir, coverAmong(entries.filter(entry =>
@@ -124,6 +128,13 @@ export function walkAudioFiles (roots: readonly string[], { signal, libraryRoots
   async function* walkAll (): AsyncGenerator<string> {
     for (const root of roots)
       yield* walk(root, await deviceOf(path.dirname(root)))
+
+    // A drive that goes may take the folder it was at along, and then nothing is left there
+    // that could not be read.
+    for (const [ folder, isMount ] of knownMounts)
+      if (isMount && !covers.has(folder) && roots.some(root =>
+        isWithin(folder, root)))
+        unreadable.push(folder)
   }
 
   return { files: walkAll(), unreadable, covers, mounts }
