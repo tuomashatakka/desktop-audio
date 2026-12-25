@@ -8,7 +8,7 @@ import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { parseBuffer } from 'music-metadata'
-import { configure, expect, menuItem, openSidebar, openWith, play, position, row, startAlone, test } from './app'
+import { atRest, configure, expect, menuItem, openSidebar, openWith, play, position, row, startAlone, test } from './app'
 import { fillWithExtremes, fillWithTracks, putBook } from './music'
 
 
@@ -343,7 +343,7 @@ test('the settings menu stays under the pointer from one section to the next', a
       element.closest('dialog')!.getBoundingClientRect().top)
 
   await expect(menu).toBeVisible()
-  await page.waitForTimeout(400)
+  await atRest(page.getByRole('dialog', { name: 'Settings' }))
 
   const before = await place()
 

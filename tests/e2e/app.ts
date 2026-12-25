@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { _electron, expect, test as base } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import electronPath from 'electron'
 import type { Settings } from '../../src/app/services/settings'
 import { createSandbox } from './music'
@@ -105,6 +105,16 @@ export async function configure (page: Page, folder: string, settings: Partial<S
   await page.reload()
 }
 
+/** Waits until nothing in it is sliding, growing or fading any more, as where it is can be told only then. */
+export const atRest = async (locator: Locator): Promise<void> =>
+  await locator.evaluate(async element => {
+    await Promise.allSettled(element.getAnimations({ subtree: true })
+      .filter(animation =>
+        animation instanceof CSSTransition)
+      .map(({ finished }) =>
+        finished))
+  })
+
 /** Whether it was open already or not. Until it has slid in, everything beside it is on the move. */
 export async function openSidebar (page: Page): Promise<void> {
   const shell = page.locator('.app-shell')
@@ -112,12 +122,7 @@ export async function openSidebar (page: Page): Promise<void> {
   if (await shell.getAttribute('data-sidebar-open') === null)
     await page.locator('.menu-toggle').click()
   await expect(shell).toHaveAttribute('data-sidebar-open')
-  await shell.evaluate(async element =>
-    await Promise.allSettled(element.getAnimations({ subtree: true })
-      .filter(animation =>
-        animation instanceof CSSTransition)
-      .map(({ finished }) =>
-        finished)))
+  await atRest(shell)
 }
 
 export { expect }
