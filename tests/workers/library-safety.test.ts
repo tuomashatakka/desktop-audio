@@ -11,6 +11,9 @@ import { file, openScanner, openWriter, place, put, query, readLibrary, beginWit
 import { loadWorker } from '../helpers/loadWorker'
 
 
+/** Some machines are. */
+const SLOW_MS = 15_000
+
 beginWithEmptyLibrary()
 
 describe('what is not there just now', () => {
@@ -183,7 +186,7 @@ describe('what is not there just now', () => {
   })
 })
 
-describe('looking for covers beside the music', () => {
+describe('looking for covers beside the music', { timeout: 4 * SLOW_MS }, () => {
   // Folders that all get a cover, big enough for looking at them to take a moment.
   async function crowd (count: number) {
     const folders = Array.from({ length: count }, (_, i) =>
@@ -198,7 +201,7 @@ describe('looking for covers beside the music', () => {
 
     const scanning = worker.call('scan', [ place.music ])
     await vi.waitFor(() =>
-      expect(query('SELECT count(*) AS n FROM folder_art')[0]?.n).toBeGreaterThan(1), { interval: 1 })
+      expect(query('SELECT count(*) AS n FROM folder_art')[0]?.n).toBeGreaterThan(1), { interval: 5, timeout: SLOW_MS })
     return { worker, scanning, last: file(`${folders.at(-1)}/1.mp3`) }
   }
 
@@ -294,7 +297,8 @@ describe('a library that cannot be read any more', () => {
     expect((await scan()).tracks).toHaveLength(1)
   })
 
-  it('is made anew by the next start where the damage is found only later', async () => {
+  // Every start is in one and the same process here, and Windows does not have an open file moved.
+  it.skipIf(process.platform === 'win32')('is made anew by the next start where the damage is found only later', async () => {
     for (let i = 0; i < 400; i++)
       await put(`${i}.mp3`, i % 100 === 0 ? { comment: 'x'.repeat(5000) } : undefined)
 

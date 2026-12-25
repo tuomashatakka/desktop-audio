@@ -80,9 +80,11 @@ jobs:
         run: bun run test --project node
 
       - name: Package
+        if: ${{ !cancelled() }} # to know all there is to know
         run: bun run package
 
       - name: Playwright
+        if: ${{ !cancelled() }}
         shell: bash
         run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} bun run test:e2e
 

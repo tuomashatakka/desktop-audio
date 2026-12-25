@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleOpenedFiles, pathsIn } from '../../src/main/opened-files'
 
@@ -10,7 +12,7 @@ const electron = vi.hoisted(() => {
   return { listeners,
     app: { on:         listen,
       getAppPath: () =>
-        '/app' },
+        process.getBuiltinModule('node:path').resolve('/app') },
     ipcMain: { handle: listen }}
 })
 
@@ -19,13 +21,21 @@ type Listener = (...args: readonly unknown[]) => unknown
 vi.mock('electron', () =>
   electron)
 
+/** On Windows that is on some drive. */
+const at = (location: string): string =>
+  path.resolve(location)
+
 const take = () =>
   electron.listeners['files:take']!()
 
 describe('pathsIn', () => {
   it('finds the files among the arguments, wherever they are named from', () => {
-    expect(pathsIn([ '--flag', '/a/b.mp3', 'c.mp3', 'file:///d/e%20f.mp3', 'file://elsewhere/g.mp3' ], '/home'))
-      .toEqual([ '/a/b.mp3', '/home/c.mp3', '/d/e f.mp3' ])
+    const url = pathToFileURL(at('/d/e f.mp3')).href
+    expect(pathsIn([ '--flag', '/a/b.mp3', 'c.mp3', url, 'file://elsewhere/g.mp3' ], '/home')).toEqual([
+      at('/a/b.mp3'), at('/home/c.mp3'), at('/d/e f.mp3'),
+      // Another computer is somewhere that Windows can open files from.
+      ...process.platform === 'win32' ? [ '\\\\elsewhere\\g.mp3' ] : [],
+    ])
   })
 })
 
@@ -47,7 +57,7 @@ describe('handleOpenedFiles', () => {
     process.argv = [ 'electron', '/app', '/a.mp3' ]
     handleOpenedFiles(announce)
 
-    expect(take()).toEqual([ '/a.mp3' ])
+    expect(take()).toEqual([ at('/a.mp3') ])
     expect(take()).toEqual([])
   })
 
@@ -56,7 +66,7 @@ describe('handleOpenedFiles', () => {
     handleOpenedFiles(announce)
 
     const event = { preventDefault: vi.fn() }
-    electron.listeners['open-file']!(event, '/a.mp3')
+    electron.listeners['open-file']!(event, at('/a.mp3'))
     vi.advanceTimersByTime(100)
     electron.listeners['second-instance']!({}, [ 'electron', '--flag', 'b.mp3' ], '/music')
     expect(announce).not.toHaveBeenCalled()
@@ -64,6 +74,6 @@ describe('handleOpenedFiles', () => {
     vi.runAllTimers()
     expect(event.preventDefault).toHaveBeenCalled()
     expect(announce).toHaveBeenCalledOnce()
-    expect(take()).toEqual([ '/a.mp3', '/music/b.mp3' ])
+    expect(take()).toEqual([ at('/a.mp3'), at('/music/b.mp3') ])
   })
 })

@@ -89,6 +89,10 @@ export function beginWithEmptyLibrary (): void {
   })
 
   afterEach(async () => {
-    await rm(place.folder, { recursive: true, force: true })
+    await rm(place.folder, { recursive: true, force: true }).catch((error: unknown) => {
+      // Workers do not close the library before their thread ends, and here they have none.
+      if (process.platform !== 'win32')
+        throw error
+    })
   })
 }

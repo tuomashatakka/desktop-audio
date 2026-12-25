@@ -58,20 +58,27 @@ const isDamage = (error: unknown): boolean =>
 const pause = (milliseconds: number) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
 
+/** Whether a file could be moved, given time: on Windows not while anything at all has it open. */
+function hasMoved (from: string, to: string): boolean {
+  for (let attempt = 0; attempt < PATIENCE; attempt++)
+    try {
+      renameSync(from, to)
+      return true
+    }
+    catch {
+      pause(PATIENCE_MS)
+    }
+  return false
+}
+
 /**
  * Makes way for a new library where the old one cannot be read any more. Moved and not
  * copied: that is done at once or not at all, whatever becomes of the app meanwhile.
- *
- * @returns Whether it could be moved. Something may have it open.
  */
 function setAside (dbPath: string): boolean {
   const kept = `${dbPath}.damaged-${Date.now()}`
-  try {
-    renameSync(dbPath, kept)
-  }
-  catch {
+  if (!hasMoved(dbPath, kept))
     return false
-  }
 
   // The latest of what was in it may still be beside it. SQLite does not take that for a
   // new library's, should it have to stay.
@@ -103,22 +110,19 @@ function connect (dbPath: string): LibraryDatabase {
 /** One thread at a time: they all start together, and only one of them may make way. */
 function openLibrary ({ dbPath, opening = createLock() }: LibraryWorkerData): LibraryDatabase {
   return withLock(opening, () => {
-    // Taken away first, or it could be the new library that is set aside for it.
-    if (existsSync(damageMarker(dbPath))) {
-      rmSync(damageMarker(dbPath), { force: true })
-      setAside(dbPath)
-    }
+    const marker = damageMarker(dbPath)
+    // Without a library there is none to replace, and that is what it takes to have done so.
+    if (existsSync(marker) && (!existsSync(dbPath) || setAside(dbPath)))
+      rmSync(marker, { force: true })
 
-    for (let attempt = 0; ; attempt++)
-      try {
-        return connect(dbPath)
-      }
-      catch (error) {
-        if (!isDamage(error) || attempt >= PATIENCE)
-          throw error
-        if (!setAside(dbPath))
-          pause(PATIENCE_MS)
-      }
+    try {
+      return connect(dbPath)
+    }
+    catch (error) {
+      if (!isDamage(error) || !setAside(dbPath))
+        throw error
+      return connect(dbPath)
+    }
   })
 }
 

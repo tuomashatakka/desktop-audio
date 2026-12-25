@@ -71,7 +71,9 @@ describe('media://', () => {
     request(`media://track/${encodeURIComponent(filePath)}`, range)
 
   it('serves a whole file, whatever is in its name', async () => {
-    const response = await track(await file('100% #1? é.mp3', 'abcdefghij'))
+    // Windows has no question marks in names.
+    const name     = process.platform === 'win32' ? '100% #1; é.mp3' : '100% #1? é.mp3'
+    const response = await track(await file(name, 'abcdefghij'))
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('audio/mpeg')
