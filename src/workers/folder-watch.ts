@@ -27,6 +27,9 @@ export interface FolderWatch {
   readonly drop: (isGone: (folder: string) => boolean) => void
 }
 
+/** Asks something about a place. */
+export type Ask = <T>(location: string, question: () => Promise<T>) => Promise<T>
+
 interface Listener {
 
   /** Something happened to what is, or was, at `location`. */
@@ -35,8 +38,8 @@ interface Listener {
   /** A folder that cannot be watched is still scanned at the start and on request. */
   readonly onTrouble: (folder: string, error: unknown) => void
 
-  /** Asks something about a place, unless what it is on is known not to answer. */
-  readonly ask: <T>(location: string, question: () => Promise<T>) => Promise<T>
+  /** Gives up on what is on a drive that does not answer. */
+  readonly ask: Ask
 }
 
 export function createFolderWatch ({ onChange, onTrouble, ask }: Listener, isPerFolder = process.platform === 'linux'): FolderWatch {

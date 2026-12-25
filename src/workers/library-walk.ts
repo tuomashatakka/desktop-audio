@@ -51,8 +51,8 @@ export interface MissingDrive {
   /** The folder that it had begun at: that one, one that it is in, or one where a link leads. */
   readonly start: string
 
-  /** Whether all of that was looked at, and not only something in it. */
-  readonly isWhole: boolean
+  /** Whether it went during the walk. Some of what was read may have been on it, then. */
+  readonly isSudden: boolean
 }
 
 interface WalkOptions {
@@ -109,8 +109,8 @@ export function walkAudioFiles (
   /** Real paths already entered, so a symlink loop ends instead of recursing. */
   const entered = new Set<string>()
 
-  /** Where the drives begin that links have led to, or roots are on, by those. */
-  const reached = new Map<string, string>()
+  /** Where links have led to, and roots really are: anywhere on a drive. */
+  const entrances = new Map<string, string>()
 
   /** Which of the known drives are there, once somebody wanted to know. */
   const present = new Map<string, Promise<boolean>>()
@@ -145,11 +145,36 @@ export function walkAudioFiles (
     return answer
   }
 
-  /** The folder at which there had been the drive that something would be on, if it is not there now. */
+  /** The topmost folder around one that is on the same drive, for a system that does not say where that begins. */
+  const topmost = async (folder: string, device: number, drive: string): Promise<string> => {
+    const outer = path.dirname(folder)
+    return outer === folder || await deviceOf(outer, drive) !== device
+      ? folder
+      : await topmost(outer, device, drive)
+  }
+
+  /** The folder that the drive which something is on begins at. */
+  const startOf = async (real: string): Promise<string> => {
+    if (mounted.size > 0)
+      return driveAt(real, mounted)
+
+    const drive = await findDrive(real)
+    return await topmost(real, await deviceOf(real, drive), drive)
+  }
+
+  /**
+   * The folder at which there had been the drive that something would be on, if it is not there
+   * now. One that has been there around another that is does not matter.
+   */
   const goneFrom = async (folder: string, real: string): Promise<string | undefined> => {
-    for (const [ start, isMount ] of knownMounts)
-      if (isMount && start !== folder && (isWithin(folder, start) || isWithin(real, start)) && !await isPresent(start))
+    const now = await startOf(real).catch(() =>
+      real)
+    for (const [ start, isMount ] of new Map([ ...knownMounts, ...mounts ])) {
+      const isAround = start !== folder && (isWithin(folder, start) || isWithin(real, start))
+      const isBeyond = start !== now && isWithin(now, start)
+      if (isMount && isAround && !isBeyond && !await isPresent(start))
         return start
+    }
     return undefined
   }
 
@@ -202,37 +227,30 @@ export function walkAudioFiles (
   }
 
   /** Whether a folder is on another drive than the one that it is really in. */
-  const isStart = async ({ real, device }: Folder, { drive }: Place, way: Way): Promise<boolean> => {
-    const around = typeof way === 'number'
-      ? way
-      : await deviceOf(path.dirname(real), drive).catch(() =>
-        undefined)
-    if (device !== around)
+  const isStart = async (dir: string, { real, device }: Folder, { drive }: Place, way: Way): Promise<boolean> => {
+    // What is around it may have been read when there was a drive there, which is gone by now.
+    if (typeof way === 'number' && device !== way)
+      return await isMounted(dir).catch(() =>
+        false)
+
+    if (typeof way !== 'number' && device !== await deviceOf(path.dirname(real), drive).catch(() =>
+      undefined))
       return true
 
-    // One folder can be mounted at another of the same drive, too. It may be gone by now.
+    // One folder can be mounted at another of the same drive, too. The same goes for that.
     if (mounted.has(real))
       mounted = await mountPoints()
     return mounted.has(real)
   }
 
-  /** The topmost folder around one that is on the same drive, for a system that does not say where that begins. */
-  const startOf = async (folder: string, device: number, drive: string): Promise<string> => {
-    const outer = path.dirname(folder)
-    return outer === folder || await deviceOf(outer, drive) !== device
-      ? folder
-      : await startOf(outer, device, drive)
-  }
+  /** What is in a folder is there for as long as the drive is that it is on, wherever on that it is. */
+  const noteEntrance = async (dir: string, real: string): Promise<void> => {
+    entrances.set(dir, real)
 
-  /** Where a root is, or a link leads to, may be anywhere on a drive. That is there for as long as its start is. */
-  const noteStart = async (dir: string, { real, device }: Folder, { drive }: Place): Promise<void> => {
-    const start = mounted.size > 0
-      ? driveAt(real, mounted)
-      : await startOf(real, device, drive)
-    if (start !== path.parse(start).root && await isPresent(start)) {
-      reached.set(dir, start)
+    const start = await startOf(real).catch(() =>
+      real)
+    if (start !== path.parse(start).root && await isPresent(start))
       mounts.set(start, true)
-    }
   }
 
   /**
@@ -241,12 +259,12 @@ export function walkAudioFiles (
    */
   const placeDrive = async (dir: string, folder: Folder, place: Place, way: Way): Promise<boolean> => {
     const { real } = folder
-    const isMount  = await isStart(folder, place, way)
+    const isMount  = await isStart(dir, folder, place, way)
     const isNested = typeof way === 'number'
-    const gone     = isNested ? undefined : await goneFrom(dir, real)
+    const missing  = isNested ? undefined : await goneFrom(dir, real)
 
-    if (gone !== undefined || !isMount && knownMounts.get(dir))
-      away.set(dir, { start: gone ?? dir, isWhole: gone === undefined || gone === real })
+    if (missing !== undefined || !isMount && knownMounts.get(dir))
+      away.set(dir, { start: missing ?? dir, isSudden: false })
     else if (isVacant(dir, folder, isMount))
       unreadable.add(dir)
     else {
@@ -254,7 +272,7 @@ export function walkAudioFiles (
       if (isMount && way !== 'link' || libraryRoots.includes(dir) || knownMounts.has(dir))
         mounts.set(dir, isMount && way !== 'link')
       if (!isNested)
-        await noteStart(dir, folder, place)
+        await noteEntrance(dir, real)
     }
     return isMount
   }
@@ -301,13 +319,17 @@ export function walkAudioFiles (
   /** What has gone while all of this was going on may have been read as if it had been empty. */
   const lookAgain = async (): Promise<void> => {
     present.clear()
+    mounted = await mountPoints()
 
-    const starts = [ ...mounts ].flatMap(([ folder, isMount ]) =>
-      isMount ? [ [ folder, folder ] as const ] : [])
+    for (const [ folder, isMount ] of mounts)
+      if (isMount && !await isPresent(folder))
+        away.set(folder, { start: folder, isSudden: true })
 
-    for (const [ folder, start ] of [ ...starts, ...reached ])
-      if (!await isPresent(start))
-        away.set(folder, { start, isWhole: false })
+    for (const [ folder, real ] of entrances) {
+      const start = away.has(folder) ? undefined : await goneFrom(folder, real)
+      if (start !== undefined)
+        away.set(folder, { start, isSudden: true })
+    }
   }
 
   async function* walkAll (): AsyncGenerator<string> {

@@ -97,7 +97,7 @@ export const LIST_COLUMN_NAMES = TRACK_COLUMN_NAMES.filter(name =>
 export const LEGACY_ARTWORK_COLUMN = 'album_art'
 
 /** Bumped whenever {@link migrate} has something new to do. */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 
 const CAMEL_BY_COLUMN = new Map(TRACK_COLUMN_NAMES.map(column =>
   [ column, toCamel(column) ]))
@@ -179,7 +179,8 @@ CREATE TABLE IF NOT EXISTS folder_art (
 );
 CREATE TABLE IF NOT EXISTS mounts (
   folder TEXT PRIMARY KEY,
-  is_mount INTEGER NOT NULL
+  is_mount INTEGER NOT NULL,
+  seen_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS track_waveform (
   track_id TEXT PRIMARY KEY,
@@ -195,7 +196,7 @@ END;`
 }
 
 /** The names a table actually has on disk. */
-function existingColumns (db: SqliteLike, table: 'tracks' | 'track_waveform' = 'tracks'): ReadonlySet<string> {
+function existingColumns (db: SqliteLike, table: 'tracks' | 'track_waveform' | 'mounts' = 'tracks'): ReadonlySet<string> {
   return new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(row =>
     row.name))
 }
@@ -234,6 +235,9 @@ export function migrate (db: SqliteLike): void {
 
     if (!existingColumns(db, 'track_waveform').has('gain'))
       db.exec('ALTER TABLE track_waveform ADD COLUMN gain REAL')
+
+    if (!existingColumns(db, 'mounts').has('seen_at'))
+      db.exec('ALTER TABLE mounts ADD COLUMN seen_at INTEGER')
 
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     db.exec('COMMIT')

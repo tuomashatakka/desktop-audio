@@ -54,7 +54,7 @@ describe('what is not there just now', () => {
     await scan()
 
     const db = new DatabaseSync(place.dbPath)
-    db.prepare('INSERT OR REPLACE INTO mounts VALUES (?, 1)').run(file('NAS'))
+    db.prepare('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, 1)').run(file('NAS'))
     db.close()
 
     await rm(file('NAS/1.mp3'))
@@ -68,7 +68,7 @@ describe('what is not there just now', () => {
 
     const { scan } = await openScanner()
     await scan()
-    query('INSERT OR REPLACE INTO mounts VALUES (?, 1)', file('USB'))
+    query('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, 1)', file('USB'))
 
     await rename(file('USB'), path.join(place.folder, 'unplugged'))
     await rm(file('Local'), { recursive: true })
@@ -92,7 +92,7 @@ describe('what is not there just now', () => {
     db.exec('DELETE FROM mounts')
     expect((await scan()).removed).toEqual([])
 
-    db.prepare('INSERT INTO mounts VALUES (?, 0)').run(place.music)
+    db.prepare('INSERT INTO mounts (folder, is_mount) VALUES (?, 0)').run(place.music)
     db.close()
     expect((await scan()).removed).toEqual([ file('1.mp3') ])
   })

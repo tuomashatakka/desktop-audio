@@ -4,6 +4,7 @@
  */
 import { open, rename, rm, stat } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import type { RandomAccess } from '../shared/as-wav'
 import { accessTo } from './file-access'
 import { unfinishedFor } from './unfinished'
@@ -11,6 +12,10 @@ import { unfinishedFor } from './unfinished'
 
 /** Bytes to copy at a time. */
 const PORTION = 1024 ** 2
+
+/** What a mode says of what may be done, and what of that is for anybody but whose file it is. */
+const PERMISSIONS = 0o7777
+const FOR_OTHERS  = 0o2077
 
 const noop = () => {}
 
@@ -38,20 +43,40 @@ export async function beginsWith (filePath: string, start: RegExp, length: numbe
   }
 }
 
+/**
+ * Has a new file be somebody's, and for the same people, as the one that it is to replace. If that
+ * cannot be, somebody else could not use it any longer, so it is not replaced then.
+ */
+async function keepAccess (output: FileHandle, { uid, gid, mode }: Stats): Promise<void> {
+  const own = await output.stat()
+  try {
+    if (own.uid !== uid)
+      await output.chown(uid, gid)
+    else if (own.gid !== gid)
+      await output.chown(-1, gid)
+  }
+  catch (error) {
+    // The group alone does not matter where it may not do anything that nobody else may.
+    if (own.uid !== uid || (mode & FOR_OTHERS) !== 0)
+      throw new Error('it is somebody else\'s, who could not use it any more', { cause: error })
+  }
+  if ((own.mode & PERMISSIONS) !== (mode & PERMISSIONS))
+    await output.chmod(mode & PERMISSIONS).catch(noop)
+}
+
 /** @param write Writes what is to be there from now on, given what there is. */
 export async function rewrite (filePath: string, write: (from: RandomAccess, to: FileHandle) => Promise<void>): Promise<void> {
   const unfinished = unfinishedFor(filePath)
 
   try {
-    const handle = await open(filePath)
+    // For writing as well, although nothing is: whoever may not do that may not replace it.
+    const handle = await open(filePath, 'r+')
     try {
-      const { mode, uid, gid } = await handle.stat()
-      const output             = await open(unfinished, 'wx', mode)
+      const before = await handle.stat()
+      const output = await open(unfinished, 'wx', before.mode)
       try {
+        await keepAccess(output, before)
         await write(await accessTo(handle), output)
-        // Whose it is and who may have it, as far as the drive knows of that and we may say so.
-        await output.chown(uid, gid).catch(noop)
-        await output.chmod(mode).catch(noop)
         await output.sync()
       }
       finally {
@@ -79,6 +104,7 @@ export async function separate (filePath: string): Promise<void> {
   if (nlink > 1)
     await rewrite(filePath, async (from, to) => {
       await copyRange(from, [ 0, from.size ], to)
-      await to.utimes(atimeMs / 1000, mtimeMs / 1000)
+      // Some drives do not let one, which is no reason not to write it.
+      await to.utimes(atimeMs / 1000, mtimeMs / 1000).catch(noop)
     })
 }

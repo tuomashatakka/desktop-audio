@@ -9,6 +9,7 @@ import { workerData } from 'node:worker_threads'
 import { stat } from 'node:fs/promises'
 import type { ArtworkOutcome } from '../app/services/types'
 import { messageOf } from '../shared/errors'
+import { portionsOf } from '../shared/portions'
 import { answering } from './answering'
 import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
@@ -30,6 +31,9 @@ const onFailure = noticeDamage(started)
 
 /** Longer than the page takes to hear that a cover has been replaced. */
 const PRUNE_AFTER_MS = 5000
+
+/** Of how many files at a time to find out where they are. */
+const LOOKUPS = 64
 
 /** How often to say that something is going on. */
 const SIGN_MS = 1000
@@ -102,12 +106,12 @@ async function byDrive (trackIds: readonly string[]): Promise<ReadonlyMap<string
   const lookup = lastLookup.then(async () => {
     const driveOf = await drivesOf(library())
     const drives  = new Map<string, string[]>()
-    for (const trackId of trackIds) {
-      const drive = await driveOf(trackId)
-      const files = drives.get(drive) ?? []
-      files.push(trackId)
-      drives.set(drive, files)
-    }
+    for (const portion of portionsOf(trackIds, LOOKUPS))
+      for (const [ i, drive ] of (await Promise.all(portion.map(driveOf))).entries()) {
+        const files = drives.get(drive) ?? []
+        files.push(portion[i]!)
+        drives.set(drive, files)
+      }
     return drives
   })
   lastLookup = lookup.catch(() => {

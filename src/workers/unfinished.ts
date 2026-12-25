@@ -3,6 +3,8 @@
  * one there was. If the app goes away in between, that is what is left, beside the music.
  */
 import { randomUUID } from 'node:crypto'
+import { open, rename, rm } from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 
 
@@ -11,6 +13,9 @@ const OURS = '.desktop-audio-tmp'
 
 /** `music-metadata`'s: the process, the time, and something to tell two of them apart. */
 const THEIRS = /\.\d+\.[0-9a-z]+\.[0-9a-z]+\.tmp$/
+
+/** Bytes to compare at a time. */
+const PORTION = 256 * 1024
 
 /** Bytes of the name to keep, for there is a limit to how long one may be. */
 const NAME_LENGTH = 160
@@ -36,4 +41,54 @@ export function wasToBe (left: string, file: string): boolean {
   const name = path.basename(left)
   return path.dirname(left) === path.dirname(file) &&
     (name.startsWith(`.${beginningOf(file)}.`) || name.startsWith(`${path.basename(file)}.`))
+}
+
+/** Whether one file begins with all that is in another. */
+async function beginsWithAll (whole: FileHandle, part: FileHandle, size: number): Promise<boolean> {
+  for (let at = 0; at < size; at += PORTION) {
+    const length         = Math.min(PORTION, size - at)
+    const [ one, other ] = await Promise.all([ whole, part ].map(async file =>
+      await file.read(new Uint8Array(length), 0, length, at)))
+    if (one!.bytesRead !== length || Buffer.compare(one!.buffer, other!.buffer) !== 0)
+      return false
+  }
+  return true
+}
+
+/** What to do with what was to become a file, which is beside it. */
+async function fateOf (left: string, file: string, isKnown: boolean): Promise<'remove' | 'restore' | 'keep'> {
+  if (isOurs(left))
+    return isKnown ? 'remove' : 'keep'
+
+  const [ copy, original ] = await Promise.all([ left, file ].map(async name =>
+    await open(name)))
+  try {
+    const [{ size: copied }, { size }] = await Promise.all([ copy!.stat(), original!.stat() ])
+    if (!isKnown)
+      return size === 0 && copied > 0 ? 'restore' : 'keep'
+    if (copied < size)
+      return 'remove'
+    return await beginsWithAll(copy!, original!, size) ? 'restore' : 'keep'
+  }
+  finally {
+    await Promise.all([ copy!.close(), original!.close() ])
+  }
+}
+
+/**
+ * Sees to what is left of a file that was being written.
+ *
+ * Ours only ever takes the place of a file, which is as it was then. `music-metadata`'s may also
+ * have been copied into it, when it had several names: older versions of this app let it. Then
+ * the file is but the beginning of the copy, or nothing at all, and there is no other. But where
+ * the copy is the shorter one it was not complete itself, and nobody had begun to.
+ *
+ * @param isKnown Whether it was this app. Somebody else may be writing it at this very moment.
+ */
+export async function tidyUp (left: string, file: string, isKnown: boolean): Promise<void> {
+  const fate = await fateOf(left, file, isKnown)
+  if (fate === 'remove')
+    await rm(left, { force: true })
+  else if (fate === 'restore')
+    await rename(left, file)
 }

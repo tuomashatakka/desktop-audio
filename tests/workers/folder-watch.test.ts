@@ -49,8 +49,8 @@ describe('the scanner', () => {
   })
 })
 
-// Each folder by itself, which is what Linux needs, and every system can do.
-describe('watching folder by folder', () => {
+// Each folder by itself, which only Linux needs. Others may take their time to tell of one.
+describe.runIf(process.platform === 'linux')('watching folder by folder', () => {
   let root = ''
   let watching: FolderWatch
   const onChange  = vi.fn<(location: string) => void>()

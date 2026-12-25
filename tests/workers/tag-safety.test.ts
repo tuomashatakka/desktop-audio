@@ -1,5 +1,5 @@
 /** Nothing that is done to somebody's tags may cost them any of the music. */
-import { copyFile, link, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, link, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseFile } from 'music-metadata'
@@ -112,6 +112,25 @@ describe('the audio survives an edit of the tags', () => {
     expect((await parseFile(file)).common).toMatchObject({ title: 'New', picture: [{ format: 'image/png' }]})
     await Promise.all([ file, other ].map(async name =>
       await rm(name)))
+  })
+
+  // It could be read-only for a reason, and what is put in its place would not be.
+  it.skipIf(process.getuid?.() === 0)('of a file that may not be written, which stays the very same', async () => {
+    const other = path.join(folder, 'edited.bak')
+    for (const name of [ 'edited.mp3', 'edited.aiff' ]) {
+      const file = path.join(folder, name)
+      await writeFile(file, originals.get([ ...originals.keys() ].find(one =>
+        path.extname(one) === path.extname(name))!)!)
+      await link(file, other)
+      await chmod(file, 0o444)
+
+      const { ino } = await stat(file)
+      await expect(writeTags(file, { title: 'New' })).rejects.toThrow()
+      expect(await stat(file)).toMatchObject({ ino, nlink: 2 })
+      await chmod(file, 0o644)
+      await Promise.all([ file, other ].map(async one =>
+        await rm(one)))
+    }
   })
 
   it('and leaves nothing lying around', async () => {

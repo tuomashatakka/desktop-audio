@@ -12,11 +12,21 @@ export function knownMounts (db: LibraryDatabase): ReadonlyMap<string, boolean> 
     [ folder, isMount === 1 ]))
 }
 
-export function rememberMounts (db: LibraryDatabase, mounts: ReadonlyMap<string, boolean>): void {
-  const remember = db.prepare('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, ?)')
+/** When a drive was last there, or `null` if nobody has taken note. */
+export function lastSeen (db: LibraryDatabase, start: string): number | null {
+  const row = db.prepare('SELECT seen_at AS at FROM mounts WHERE folder = ?')
+    .get(start) as { at: number | null } | undefined
+  return row?.at ?? null
+}
+
+/** Takes note of where drives begin right now, and of where they do not any more. */
+export function rememberMounts (db: LibraryDatabase, mounts: Iterable<readonly [ folder: string, isMount: boolean ]>): void {
+  const remember = db.prepare(`INSERT INTO mounts (folder, is_mount, seen_at) VALUES (?, ?, ?)
+    ON CONFLICT(folder) DO UPDATE SET is_mount = excluded.is_mount, seen_at = coalesce(excluded.seen_at, seen_at)`)
+  const now = Date.now()
   transaction(db, () => {
     for (const [ folder, isMount ] of mounts)
-      remember.run(folder, isMount ? 1 : 0)
+      remember.run(folder, isMount ? 1 : 0, isMount ? now : null)
   })
 }
 

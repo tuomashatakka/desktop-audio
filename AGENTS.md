@@ -600,9 +600,11 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
   link that leads nowhere counts as unreadable. A file the system would not open keeps the
   tags it had. Whatever lies in the folder of a drive that is `away` says nothing about what is on
   it. They are remembered before the first track that is on one, for a scan may be cut short, and
-  looked for again at its end, for one may have gone meanwhile. Only the folder that a drive begins
-  at, read as a whole, can tell that it has been replaced: by itself if nearly all that was on the
-  drive is there, and otherwise somebody is asked (`drive-replaced`).
+  looked for again at its end, for one may have gone meanwhile. What had been on one is what came
+  into the library while it was there (`missing-drives`, `seen_at`); what lies in its folder and came
+  later is like any other. Only a look at the whole library can tell that a drive has been replaced:
+  if all of that is where it had been, that is where it is from now on, and if only some of it is
+  somebody is asked (`drive-replaced`). Nothing is forgotten without one or the other.
 - **An edit is never taken for somebody else's.** The writer marks all rows of a request before it
   writes the first file (`beingWritten`), and a scan leaves alone what is marked, and what has been
   touched since it began. The mark of an earlier session is an edit that was cut short: the library
@@ -610,8 +612,9 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
 - **No file of somebody's is ever incomplete, and nothing is deleted that may be the only copy.**
   What is written takes the place of a file by being renamed. `music-metadata` does not do that to
   a file with several names (hard links) but writes into it, so `separate` makes it one of its own
-  before: backups and downloads that share it keep what they had. Of what another program may have
-  left lying around only that is removed of which it can be shown that the file itself is whole.
+  before: backups and downloads that share it keep what they had. A file stays the same people's, or
+  it is not written (`keepAccess`). Of what is left lying around only that is removed which this app
+  has left, and only if it can be shown that the file itself is whole (`tidyUp`).
 - **A database that cannot be read is set aside** and made anew, and it says where the old one
   is. Threads open it one at a time (`lock.ts`) for that. Damage that only shows once it is in
   use leaves a note for the next start (`noticeDamage`): every worker that uses it passes that to `serve`.

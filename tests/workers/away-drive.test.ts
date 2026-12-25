@@ -1,9 +1,11 @@
 /** A drive that is not there, and what is in its place. */
 import { mkdirSync, renameSync } from 'node:fs'
-import { mkdir, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { beingWritten } from '../../src/workers/database'
+import { writeTags } from '../../src/workers/tag-writer'
+import { silentMp3 } from '../helpers/audioFiles'
 import { beginWithEmptyLibrary, file, openScanner, place, put, query, reported } from '../helpers/libraryOnDisk'
 import { plugIn, unplugAll, withMounts } from '../helpers/mounts'
 
@@ -66,12 +68,32 @@ describe('a drive that is away', () => {
     await scan()
 
     unplugAll()
-    await rm(file('NAS/3.mp3'))
-    // Seen for the first time now, and gone by from then on.
+    // Seen to be like that now, and gone by from then on.
     expect((await scan()).removed).toEqual([])
+    await rm(file('NAS/3.mp3'))
     expect((await scan()).removed).toEqual([ file('NAS/3.mp3') ])
-    await rm(file('NAS/4.mp3'))
-    expect((await scan()).removed).toEqual([ file('NAS/4.mp3') ])
+  })
+
+  // What is in the library may be but a folder on it, and what is around that says nothing then.
+  it.skipIf(process.platform === 'win32').each([ 'root', 'link' ])('is one no more where only a folder of it was in the library, by a %s', async way => {
+    const drive = path.join(place.folder, 'data')
+    await plugIn(drive)
+    await mkdir(path.join(drive, 'Music'))
+
+    const music = way === 'root' ? path.join(drive, 'Music') : file('linked')
+    if (way === 'link')
+      await symlink(path.join(drive, 'Music'), music)
+    for (let i = 0; i < 10; i++)
+      await writeFile(path.join(music, `${i}.mp3`), silentMp3())
+
+    const root     = way === 'root' ? music : place.music
+    const { scan } = await openScanner()
+    await scan(root)
+
+    unplugAll()
+    await scan(root)
+    await rm(path.join(music, '3.mp3'))
+    expect((await scan(root)).removed).toEqual([ path.join(music, '3.mp3') ])
   })
 
   it.skipIf(process.platform === 'win32')('is missed where a link leads to it', async () => {
@@ -117,20 +139,73 @@ describe('a drive of which only something is to be seen', () => {
       await put(`${folder}/${i}.mp3`)
   }
 
-  // A download that goes on without the drive, say: there is only that folder to look at then.
-  it('is not spoken for by a song in the folder that it was at', async () => {
+  // A download that goes on without the drive, say. There may be more of that than of what is on it.
+  it('is not spoken for by songs that came into its folder without it, which are like any others', async () => {
     await plugIn(file('NAS'))
-    await putMany('NAS', 20)
+    await putMany('NAS', 5)
+
+    const { worker, scan } = await openScanner()
+    await scan()
+
+    unplug(file('NAS'))
+    await putMany('NAS/Download', 50)
+    for (let i = 0; i < 3; i++) {
+      await worker.call('scan', [ place.music ])
+      expect(worker.pushes.map(({ type }) =>
+        type)).not.toContain('drive-replaced')
+      expect(reported(worker).removed).toEqual([])
+    }
+    expect(stored()).toHaveLength(55)
+
+    await rm(file('NAS/Download/0.mp3'))
+    await writeTags(file('NAS/Download/1.mp3'), { title: 'Another one' })
+    await utimes(file('NAS/Download/1.mp3'), new Date(), new Date(Date.now() + 5000))
+    expect(await scan()).toMatchObject({ removed: [ file('NAS/Download/0.mp3') ], tracks: [{ title: 'Another one' }]})
+  })
+
+  // Somebody may put back a folder that was taken out, with all that was known of what is in it.
+  it('is not given up for the sake of one folder that has nothing of it', async () => {
+    await plugIn(file('NAS'))
+    await putMany('NAS/A', 5)
 
     const { scan } = await openScanner()
     await scan()
 
     unplug(file('NAS'))
-    await put('NAS/Download/new.mp3')
-    await scan(file('NAS/Download'))
-    await scan(file('NAS/Download'))
+    await put('NAS/B/new.mp3')
+    await scan(file('NAS/B'))
+    await scan(file('NAS/B'))
     expect((await scan()).removed).toEqual([])
-    expect(stored()).toHaveLength(21)
+    expect(stored()).toHaveLength(6)
+  })
+
+  it.skipIf(process.platform === 'win32')('is not taken to be empty for a link to it that comes later, either', async () => {
+    const drive = path.join(place.folder, 'nas')
+    await plugIn(drive)
+    await mkdir(path.join(drive, 'Books'))
+    await symlink(path.join(drive, 'Books'), file('1 books'))
+    await symlink(drive, file('2 all'))
+    await putMany('2 all/Songs', 10)
+    await putMany('1 books', 300)
+
+    const { worker, scan } = await openScanner()
+    await scan()
+
+    const before = stored().length
+
+    // By now it is a drive that is known, and part of it is read again.
+    query('DELETE FROM tracks WHERE path LIKE ?', `${file('1 books')}%`)
+    worker.pushes.length = 0
+
+    const again          = worker.call('scan', [ place.music ])
+    await vi.waitFor(() =>
+      expect(worker.pushes.some(({ type }) =>
+        type === 'patch')).toBe(true), { interval: 1 })
+    unplug(drive)
+    await again
+    expect(before).toBeGreaterThan(300)
+    expect(stored().filter(name =>
+      name.startsWith('2 all'))).toHaveLength(10)
   })
 
   it('is not taken to be empty for having gone while the scan was elsewhere', async () => {
@@ -141,7 +216,7 @@ describe('a drive of which only something is to be seen', () => {
     const { worker, scan } = await openScanner()
     await scan(file('Local'), file('NAS'))
 
-    query('DELETE FROM tracks WHERE path LIKE ?', '%Local%')
+    query('DELETE FROM tracks WHERE path LIKE ?', `${file('Local')}%`)
     worker.pushes.length = 0
 
     const again          = worker.call('scan', [ file('Local'), file('NAS') ])
@@ -227,19 +302,34 @@ describe('an app that went away while it was writing', () => {
       type === 'error')).toEqual([])
   })
 
-  // It is written into a file that has several names, and until that is done there is no other copy.
-  it('leaves what may be the only complete copy of a song', async () => {
-    const id = await put('1.mp3')
+  // Older versions had it written into a file that has several names, and until that was done
+  // there was no other copy.
+  it.each([[ 'nothing', 0 ], [ 'the beginning', 5000 ]])('puts back the only complete copy of a song of which there is %s', async (_what, length) => {
+    const id    = await put('1.mp3', { title: 'Whole' })
+    const whole = await readFile(id)
     await (await openScanner(1)).scan()
 
     query('UPDATE tracks SET mtime_ms = ?', beingWritten({ dbPath: '', session: 1 }))
-
-    const copy = '.1.mp3.4711.mabc123.x7f3k2.tmp'
-    await rename(id, file(copy))
-    await writeFile(id, 'half of it')
+    await writeFile(file('.1.mp3.4711.mabc123.x7f3k2.tmp'), whole)
+    await writeFile(id, whole.subarray(0, length))
 
     await (await openScanner(2)).scan()
-    expect(await readdir(place.music)).toContain(copy)
+    expect(await readdir(place.music)).toEqual([ '1.mp3' ])
+    expect(await readFile(id)).toEqual(whole)
+  })
+
+  it('does not touch what another program may be writing, but for a song that is empty without', async () => {
+    const [ one, two ] = await Promise.all([ put('1.mp3'), put('2.mp3') ])
+    const whole        = await readFile(two)
+    const theirs       = [ '.1.mp3.4711.mabc123.x7f3k2.tmp', '.2.mp3.4711.mabc123.x7f3k2.tmp' ]
+    await (await openScanner()).scan()
+
+    await writeFile(file(theirs[0]!), 'half of it')
+    await writeFile(file(theirs[1]!), whole)
+    await writeFile(two, '')
+    await (await openScanner()).scan()
+    expect((await readdir(place.music)).sort()).toEqual([ theirs[0], '1.mp3', '2.mp3' ])
+    expect(await readFile(one)).toEqual(await readFile(two))
   })
 
   it('leaves alone what is being written just now', async () => {

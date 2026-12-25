@@ -153,7 +153,7 @@ describe('a drive that does not answer', () => {
 
     const { worker, scan } = await openScanner()
     await scan()
-    query('INSERT OR REPLACE INTO mounts VALUES (?, 1)', file('NAS'))
+    query('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, 1)', file('NAS'))
 
     goQuiet()
     await put('Zoë/1.mp3')
