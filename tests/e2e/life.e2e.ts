@@ -9,10 +9,15 @@ import type { ElectronApplication } from '@playwright/test'
 import { expect, play, position, startAlone, test } from './app'
 
 
-/** By way of the main process: Playwright does not follow a page through its death. */
+/**
+ * By way of the main process: Playwright does not follow a page through its death. `null` in
+ * the moment that there is none to be asked.
+ */
 const rowsIn = async (app: ElectronApplication): Promise<unknown> =>
   await app.evaluate(async ({ BrowserWindow }) =>
-    await BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript('document.querySelectorAll(".track-row").length'))
+    await BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript('document.querySelectorAll(".track-row").length')
+      .catch(() =>
+        null))
 
 const hang = async (app: ElectronApplication): Promise<void> =>
   await app.evaluate(({ BrowserWindow }) => {
