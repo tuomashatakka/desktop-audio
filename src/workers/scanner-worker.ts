@@ -17,17 +17,18 @@ import { workerData } from 'node:worker_threads'
 import { access, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { answering, NoAnswer } from './answering'
-import { createArtworkStore, parseDataUrl } from './artwork-store'
+import { createArtworkStore } from './artwork-store'
 import { forEachConcurrent } from '../shared/concurrency'
 import { messageOf } from '../shared/errors'
-import { beingWritten, lazyLibrary, noticeDamage, transaction } from './database'
+import { beingWritten, isMark, lazyLibrary, noticeDamage, transaction } from './database'
 import type { LibraryWorkerData } from './database'
-import { driveAt, innermost, isWithin, mountPoints } from './drives'
+import { innermost, isWithin } from './drives'
 import { describeUnread, readFileTags } from './file-tags'
 import type { FileTags } from './file-tags'
 import { createFolderArt, readFolderCover } from './folder-art'
 import type { FolderArt } from './folder-art'
 import { createFolderWatch } from './folder-watch'
+import { breathe, moveLegacyArtwork } from './legacy-artwork'
 import { walkAudioFiles } from './library-walk'
 import type { Walk } from './library-walk'
 import { drivesOf, knownMounts, rememberMounts } from './mounts'
@@ -36,7 +37,7 @@ import { isAudioFile } from '../shared/audio-files'
 import { isCoverFile } from '../shared/cover-files'
 import { LOOSE_ART } from '../shared/loose-art'
 import {
-  ART_FROM, ART_FROM_COLUMN, dtoToParams, hasLegacyArtwork, LEGACY_ARTWORK_COLUMN, LIST_COLUMN_NAMES, MTIME_COLUMN,
+  ART_FROM, ART_FROM_COLUMN, dtoToParams, LIST_COLUMN_NAMES, MTIME_COLUMN,
   rootScopeClause, rowToListDto, TRACK_COLUMN_NAMES, upsertSql,
 } from './track-schema'
 import { isOurs, wasToBe } from './unfinished'
@@ -51,9 +52,6 @@ const BATCH_INTERVAL_MS = 250
 
 /** The longest that anything found is kept, should nothing else be. */
 const FOUND_INTERVAL_MS = 1000
-
-/** Rows of legacy base64 artwork converted per transaction. */
-const ARTWORK_BATCH_SIZE = 100
 
 /** How long the disk has to be quiet before a change is acted on. */
 const WATCH_DEBOUNCE_MS = 1500
@@ -88,6 +86,9 @@ const watching = createFolderWatch({
 /** Folders something changed in since the last rescan. */
 const dirtyFolders = new Set<string>()
 
+/** Where somebody has been asked already if the drive that had been there is coming back. */
+const askedAbout = new Set<string>()
+
 /** What changed as well, and is probably of no interest. */
 const suspectChanges = new Set<string>()
 
@@ -118,11 +119,6 @@ interface Findings {
 
 const log = (message: string) =>
   console.log(`ⓘ [scanner] ${message}`)
-
-/** Let queued messages in between two long synchronous stretches. */
-const breathe = async (): Promise<void> =>
-  await new Promise(resolve =>
-    setImmediate(resolve))
 
 /** Every stored file under `roots`, and when it had been changed: that decides whether it is stale. */
 function knownFiles (roots: readonly string[]): Map<string, number> {
@@ -177,47 +173,6 @@ function forget (files: readonly string[]): void {
 function settleEdit (file: string, mtimeMs: number, left: number): void {
   library().prepare(`UPDATE tracks SET ${MTIME_COLUMN} = ? WHERE id = ? AND ${MTIME_COLUMN} = ?`)
     .run(Math.round(mtimeMs), file, left)
-}
-
-/**
- * Move covers out of the track rows an older build left them in.
- *
- * In slices, each announced as it lands, so covers appear progressively on the
- * one launch that has to do this. `VACUUM` afterwards is what actually gives
- * the disk space back — the duplicates were most of the file.
- */
-async function moveLegacyArtwork (signal: AbortSignal): Promise<void> {
-  const db = library()
-  if (!hasLegacyArtwork(db))
-    return
-
-  log('moving cover images into their own table')
-
-  const artwork = createArtworkStore(db)
-  const next    = db.prepare(
-    `SELECT ${LIST_COLUMN_NAMES.join(', ')}, ${LEGACY_ARTWORK_COLUMN} FROM tracks
-     WHERE ${LEGACY_ARTWORK_COLUMN} IS NOT NULL LIMIT ${ARTWORK_BATCH_SIZE}`
-  )
-  const move = db.prepare(`UPDATE tracks SET art_id = ?, ${LEGACY_ARTWORK_COLUMN} = NULL WHERE id = ?`)
-
-  for (let rows = next.all(); rows.length > 0; rows = next.all()) {
-    if (signal.aborted)
-      return
-
-    const tracks = transaction(db, () =>
-      rows.map(row => {
-        const picture = parseDataUrl(String(row[LEGACY_ARTWORK_COLUMN]))
-        const artId   = picture ? artwork.put(picture) : null
-        move.run(artId, row.id as string)
-        return rowToListDto({ ...row, art_id: artId })
-      }))
-
-    push({ type: 'patch', tracks, removed: []})
-    await breathe()
-  }
-
-  db.exec(`ALTER TABLE tracks DROP COLUMN ${LEGACY_ARTWORK_COLUMN}`)
-  db.exec('VACUUM')
 }
 
 /** Whether nothing can be said about a file, for want of looking where it is. */
@@ -281,6 +236,37 @@ async function updateFolderArt (roots: readonly string[], walk: Walk, folderArt:
   flush()
 }
 
+/** What there is to know about a file that has changed since the library last heard of it. */
+async function readChanged (file: string, previous: number | undefined, walk: Walk, folderArt: FolderArt): Promise<ParsedFile | 'settled' | null> {
+  const drive             = walk.driveOf(file)
+  const { mtimeMs, size } = await answering(drive, () =>
+    stat(file))
+
+  // Ours, and what there is to know about it is in the library.
+  if (previous !== undefined && isMark(previous)) {
+    if (previous === BEING_WRITTEN)
+      return null
+    settleEdit(file, mtimeMs, previous)
+    return 'settled'
+  }
+
+  // Rounded, because older builds stored the fraction and SQLite's INTEGER affinity keeps
+  // it — an exact comparison would re-parse, and so overwrite, every tag the user had edited.
+  if (previous !== undefined && Math.round(previous) === Math.round(mtimeMs))
+    return null
+
+  const read = await answering(drive, () =>
+    readFileTags(file))
+  return {
+    ...read,
+    path:      file,
+    size,
+    mtimeMs:   Math.round(mtimeMs),
+    folderArt: read.picture ? null : await artBeside(file, folderArt, walk),
+    known:     previous,
+  }
+}
+
 /** Everything found on this pass that the database did not already say. */
 async function parseChanges (
   walk: Walk,
@@ -308,12 +294,21 @@ async function parseChanges (
   }
 
   // The walk may be waiting for a drive, which is no reason to keep what there is already.
+  let failure: unknown
   const pulse = setInterval(() => {
-    if (parsed.length > 0)
-      flush()
+    try {
+      if (parsed.length > 0)
+        flush()
+    }
+    catch (error) {
+      // Nobody would catch it here, and it would end the thread.
+      failure ??= error
+    }
   }, FOUND_INTERVAL_MS)
 
   await forEachConcurrent(walk.files, PARSE_CONCURRENCY, async file => {
+    if (failure !== undefined)
+      throw failure
     // Two roots can overlap, and then both walks find the same file.
     if (signal.aborted || seen.has(file))
       return
@@ -322,33 +317,11 @@ async function parseChanges (
       return
 
     try {
-      const drive             = walk.driveOf(file)
-      const { mtimeMs, size } = await answering(drive, () =>
-        stat(file))
-
-      // Rounded, because older builds stored the fraction and SQLite's INTEGER
-      // affinity keeps it — an exact comparison would re-parse, and so
-      // overwrite, every tag the user had edited.
-      const previous = known.get(file)
-      if (previous !== undefined && previous < 0) {
-        // Ours, and what there is to know about it is in the library.
-        if (previous !== BEING_WRITTEN) {
-          settleEdit(file, mtimeMs, previous)
-          settled.push(file)
-        }
-      }
-      else if (previous === undefined || Math.round(previous) !== Math.round(mtimeMs)) {
-        const read = await answering(drive, () =>
-          readFileTags(file))
-        parsed.push({
-          ...read,
-          path:      file,
-          size,
-          mtimeMs:   Math.round(mtimeMs),
-          folderArt: read.picture ? null : await artBeside(file, folderArt, walk),
-          known:     previous,
-        })
-      }
+      const found = await readChanged(file, known.get(file), walk, folderArt)
+      if (found === 'settled')
+        settled.push(file)
+      else if (found)
+        parsed.push(found)
     }
     catch (error) {
       log(`skipped ${file} — ${messageOf(error)}`)
@@ -356,32 +329,45 @@ async function parseChanges (
 
     if (parsed.length >= BATCH_SIZE || Date.now() - lastFlush > BATCH_INTERVAL_MS)
       flush()
-  })
+  }).finally(() =>
+    clearInterval(pulse))
 
-  clearInterval(pulse)
   if (!signal.aborted)
     flush()
   return { seen, settled }
 }
 
 /**
- * Whether what had been on a drive is all in the folder that it had been at: then that is where
- * it is from now on. Only somebody who has seen all of the folder can tell.
+ * Lets go of a drive once what had been on it is in the folder that it had been at, which is
+ * where it is from now on, or asks whether to where it is not all there. Only somebody who has
+ * seen all of that folder can tell, and anything in it that was on the drive as well.
  */
-function hasMovedIn (folder: string, roots: readonly string[], known: Iterable<string>, seen: ReadonlySet<string>): boolean {
-  const before = [ ...known ].filter(file =>
-    isWithin(file, folder))
-  const there = before.filter(file =>
-    seen.has(file))
-  return innermost(roots, folder) !== undefined && there.length >= before.length * MOVED_IN
+function noteReplaced (walk: Walk, known: ReadonlyMap<string, number>, seen: ReadonlySet<string>): void {
+  for (const [ folder, { start, isWhole }] of walk.away) {
+    const before = [ ...known.keys() ].filter(file =>
+      isWithin(file, folder))
+    const there = before.filter(file =>
+      seen.has(file))
+    if (!isWhole || there.length === 0)
+      continue
+
+    if (there.length >= before.length * MOVED_IN)
+      releaseDrives([ folder, start ])
+    else if (!askedAbout.has(folder)) {
+      askedAbout.add(folder)
+      push({ type: 'drive-replaced', folder, starts: [ folder, start ], missing: before.length - there.length })
+    }
+  }
+}
+
+/** Has folders be looked at like any other from the next time on. */
+function releaseDrives (folders: readonly string[]): void {
+  rememberMounts(library(), new Map(folders.map(folder =>
+    [ folder, false ])))
 }
 
 /** Forgets what is gone, which only that can be whose folder was actually read. */
-function forgetMissing (roots: readonly string[], walk: Walk, known: ReadonlyMap<string, number>, seen: ReadonlySet<string>): number {
-  // Looked at like any other from the next time on.
-  rememberMounts(library(), new Map([ ...walk.away ].flatMap(([ folder, start ]) =>
-    hasMovedIn(folder, roots, known.keys(), seen) ? [[ folder, false ], [ start, false ]] : [])))
-
+function forgetMissing (walk: Walk, known: ReadonlyMap<string, number>, seen: ReadonlySet<string>): number {
   const removed = [ ...known.keys() ].filter(file =>
     !seen.has(file) && !isUnreadable(walk, file) && !isAway(walk, file))
   if (removed.length > 0) {
@@ -392,19 +378,28 @@ function forgetMissing (roots: readonly string[], walk: Walk, known: ReadonlyMap
 }
 
 /**
- * Tidies up behind an app that went away while it was writing, and says what became of that.
+ * Whether what is left of a file that was being written can go: the file itself has to be whole.
  *
- * Only what is ours is removed: it takes the place of a file at once or not at all, and the file
- * is as it was. `music-metadata` writes into a file that has several names, and until it is done
- * the only copy that is complete is the one that it leaves behind.
+ * Ours only ever takes its place. `music-metadata`'s may also have been copied into it, when it
+ * had several names, and then that is the only copy until all of it has been. But as long as it
+ * is shorter it was not even complete itself, and nobody had begun to.
  */
+async function isLeftover (left: string, file: string): Promise<boolean> {
+  return isOurs(left) || (await stat(left)).size < (await stat(file)).size
+}
+
+/** Tidies up behind an app that went away while it was writing, and says what became of that. */
 async function settleUnfinished ({ unfinished, driveOf }: Walk, settled: readonly string[]): Promise<void> {
-  for (const left of unfinished)
-    if (isOurs(left) && settled.some(file =>
-      wasToBe(left, file)))
-      await answering(driveOf(left), () =>
-        rm(left, { force: true })).catch((error: unknown) =>
+  for (const left of unfinished) {
+    const file = settled.find(one =>
+      wasToBe(left, one))
+    if (file)
+      await answering(driveOf(left), async () => {
+        if (await isLeftover(left, file))
+          await rm(left, { force: true })
+      }).catch((error: unknown) =>
         log(`could not remove ${left} — ${messageOf(error)}`))
+  }
 
   if (settled.length > 0) {
     const what = settled.length === 1 ? path.basename(settled[0]!) : `${settled.length} files`
@@ -416,7 +411,7 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
   const startedAt = Date.now()
   push({ type: 'scan-start' })
 
-  await moveLegacyArtwork(signal)
+  await moveLegacyArtwork(library(), signal)
 
   const known = knownFiles(roots)
   const walk  = walkAudioFiles(roots, {
@@ -428,7 +423,9 @@ async function scanFolders (roots: readonly string[], signal: AbortSignal): Prom
   if (signal.aborted)
     return
 
-  const removed = forgetMissing(roots, walk, known, seen)
+  noteReplaced(walk, known, seen)
+
+  const removed = forgetMissing(walk, known, seen)
   watching.drop(folder =>
     innermost(roots, folder) !== undefined && !walk.covers.has(folder) && !isUnreadable(walk, folder))
   await settleUnfinished(walk, settled)
@@ -518,7 +515,7 @@ async function rescanDirty (): Promise<void> {
 
   const driveOf = await drivesOf(library())
   await forEachConcurrent(suspects, PARSE_CONCURRENCY, async location => {
-    const suspect = await folderOfSuspect(location, driveOf(location))
+    const suspect = await folderOfSuspect(location, await driveOf(location))
     if (suspect !== null)
       dirty.push(suspect)
   })
@@ -526,7 +523,7 @@ async function rescanDirty (): Promise<void> {
   // Not all at once, however many there are: a drive that does not answer keeps each of them.
   const existing = new Set<string>()
   await forEachConcurrent(new Set(dirty), PARSE_CONCURRENCY, async location => {
-    const folder = await existingFolder(location, driveOf(location))
+    const folder = await existingFolder(location, await driveOf(location))
     if (folder !== null)
       existing.add(folder)
   })
@@ -566,9 +563,11 @@ function noticeChange (location: string): void {
   }, WATCH_DEBOUNCE_MS)
 }
 
-/** Asks about something that may be on any drive, inside of the library or not. */
-const askAt = async <T>(location: string, ask: () => Promise<T>): Promise<T> =>
-  await answering(driveAt(location, await mountPoints()), ask)
+/** Asks about something that somebody waits for, and may be on any drive. What else is asked of that is another matter. */
+const askAt = async <T>(location: string, ask: () => Promise<T>): Promise<T> => {
+  const driveOf = await drivesOf(library())
+  return await answering(`${await driveOf(location)} for somebody`, ask)
+}
 
 /** The audio files behind a path: itself, or all of a folder in order. Nothing, if there is nothing there. */
 async function audioFilesAt (location: string): Promise<readonly string[]> {
@@ -618,7 +617,7 @@ async function describeFiles (files: readonly string[]): Promise<readonly Record
 }
 
 serve({
-  scan: async (roots: readonly string[]) => {
+  'scan': async (roots: readonly string[]) => {
     for (const controller of active)
       controller.abort()
 
@@ -630,11 +629,17 @@ serve({
   },
 
   // In two steps, because the first is quick and the second takes a while for a big folder.
-  find: async (paths: readonly string[]) =>
+  'find': async (paths: readonly string[]) =>
     (await Promise.all(paths.map(audioFilesAt))).flat(),
-  describe: describeFiles,
+  'describe': describeFiles,
 
-  cover: async (file: string) =>
+  /** Somebody has said that a drive is not coming back. */
+  'release-drives': async (folders: readonly string[]) => {
+    releaseDrives(folders)
+    await enqueueScan(libraryRoots)
+  },
+
+  'cover': async (file: string) =>
     (await askAt(file, () =>
       readFileTags(file)).catch(() =>
       describeUnread(file))).picture ?? await askAt(file, () =>

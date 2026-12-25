@@ -2,7 +2,7 @@
  * Files that are written anew with something changed about them. The rest is copied as it is,
  * and only what is complete takes the place of the old one: being interrupted costs nothing.
  */
-import { open, rename, rm } from 'node:fs/promises'
+import { open, rename, rm, stat } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import type { RandomAccess } from '../shared/as-wav'
 import { accessTo } from './file-access'
@@ -11,6 +11,8 @@ import { unfinishedFor } from './unfinished'
 
 /** Bytes to copy at a time. */
 const PORTION = 1024 ** 2
+
+const noop = () => {}
 
 /** Copies what is from one offset up to another. */
 export async function copyRange (from: RandomAccess, [ start, end ]: readonly [ number, number ], to: FileHandle): Promise<void> {
@@ -43,10 +45,13 @@ export async function rewrite (filePath: string, write: (from: RandomAccess, to:
   try {
     const handle = await open(filePath)
     try {
-      const { mode } = await handle.stat()
-      const output   = await open(unfinished, 'wx', mode)
+      const { mode, uid, gid } = await handle.stat()
+      const output             = await open(unfinished, 'wx', mode)
       try {
         await write(await accessTo(handle), output)
+        // Whose it is and who may have it, as far as the drive knows of that and we may say so.
+        await output.chown(uid, gid).catch(noop)
+        await output.chmod(mode).catch(noop)
         await output.sync()
       }
       finally {
@@ -63,4 +68,17 @@ export async function rewrite (filePath: string, write: (from: RandomAccess, to:
     await rm(unfinished, { force: true })
     throw error
   }
+}
+
+/**
+ * Makes a file one of its own that has other names as well, which stay what they are. Hard links
+ * that is, by which others may share it, or keep it as it was some time ago.
+ */
+export async function separate (filePath: string): Promise<void> {
+  const { nlink, atimeMs, mtimeMs } = await stat(filePath)
+  if (nlink > 1)
+    await rewrite(filePath, async (from, to) => {
+      await copyRange(from, [ 0, from.size ], to)
+      await to.utimes(atimeMs / 1000, mtimeMs / 1000)
+    })
 }

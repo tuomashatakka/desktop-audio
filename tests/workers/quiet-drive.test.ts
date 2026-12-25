@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Track } from '../../src/app/services/types'
 import { readFileTags } from '../../src/workers/file-tags'
 import { beginWithEmptyLibrary, file, openScanner, openWriter, place, put, query } from '../helpers/libraryOnDisk'
+import { plugIn, withMounts } from '../helpers/mounts'
 
+
+vi.mock('../../src/workers/drives', async importOriginal =>
+  withMounts(await importOriginal()))
 
 const drive = vi.hoisted(() =>
   ({ isQuiet: false, wakeUp: new Set<() => void>(), asked: 0 }))
@@ -15,7 +19,8 @@ vi.mock('node:fs/promises', async importOriginal => {
   const real   = await importOriginal<Record<string, (...args: unknown[]) => Promise<unknown>>>()
   const silent = (name: string) =>
     async (...args: unknown[]) => {
-      if (drive.isQuiet && String(args[0]).includes('NAS')) {
+      // Those of the tests before may still be looking at what has become of theirs.
+      if (drive.isQuiet && String(args[0]).includes('NAS') && String(args[0]).includes(path.basename(place.folder))) {
         drive.asked++
         await new Promise<void>(resolve => {
           drive.wakeUp.add(resolve)
@@ -70,6 +75,7 @@ describe('a drive that does not answer', () => {
   }
 
   it('is left out of a scan with all that is on it, which goes on elsewhere', async () => {
+    await plugIn(file('NAS'))
     await put('NAS/1.mp3')
     await put('Local/1.mp3')
 
@@ -88,6 +94,7 @@ describe('a drive that does not answer', () => {
   })
 
   it('is not asked again before it has said something, and is back in once it has', async () => {
+    await plugIn(file('NAS'))
     for (let i = 0; i < 40; i++)
       await put(`NAS/${i}/1.mp3`)
 
@@ -115,6 +122,7 @@ describe('a drive that does not answer', () => {
   })
 
   it('is not asked for everything at once that has changed on it', async () => {
+    await plugIn(file('NAS'))
     for (let i = 0; i < 60; i++)
       await put(`NAS/${i}/1.mp3`)
 
@@ -140,6 +148,7 @@ describe('a drive that does not answer', () => {
   })
 
   it('does not take the folder that it is mounted in along', async () => {
+    await plugIn(file('NAS'))
     await put('NAS/1.mp3')
 
     const { worker, scan } = await openScanner()
@@ -156,6 +165,7 @@ describe('a drive that does not answer', () => {
   // Each is one more question to it, if nobody sees that they all lead to the same drive.
   it.skipIf(process.platform === 'win32')('is asked no more for having many links to it', async () => {
     const drivePath = path.join(place.folder, 'NAS')
+    await plugIn(drivePath)
     for (let i = 0; i < 40; i++) {
       await mkdir(path.join(drivePath, String(i)), { recursive: true })
       await symlink(path.join(drivePath, String(i)), file(`link-${i}`))
@@ -173,6 +183,8 @@ describe('a drive that does not answer', () => {
   })
 
   it('keeps only what is on it from being written', async () => {
+    await plugIn(file('NAS'))
+
     const [ far, near ] = await Promise.all([ put('NAS/1.mp3'), put('Local/1.mp3') ])
     const { scan }      = await openScanner()
     await scan(file('NAS'), file('Local'))
@@ -201,5 +213,49 @@ describe('a drive that does not answer', () => {
       expect((await readFileTags(far)).tags).toMatchObject({ title: 'One' }))
     await vi.waitFor(() =>
       expect(query('SELECT mtime_ms > ? AS isLater FROM tracks WHERE path = ?', Number(before!.mtime_ms), far)).toEqual([{ isLater: 1 }]))
+  })
+
+  it.skipIf(process.platform === 'win32')('is told from what is here by whatever way one gets to it', async () => {
+    const drivePath = path.join(place.folder, 'NAS')
+    await plugIn(drivePath)
+    await mkdir(path.join(drivePath, 'Music'))
+    // By a link to a link, and to a folder on it.
+    await symlink(drivePath, path.join(place.folder, 'far'))
+    await symlink(path.join(place.folder, 'far', 'Music'), file('far'))
+
+    const far  = await put('far/1.mp3')
+    const near = await put('Local/1.mp3')
+    await (await openScanner()).scan()
+
+    goQuiet()
+
+    const { worker } = await openScanner()
+    await put('Local/2.mp3')
+    await patiently(worker.call('scan', [ place.music ]))
+    expect(query('SELECT count(*) AS n FROM tracks')).toEqual([{ n: 3 }])
+    expect(await worker.call('find', [ near ])).toEqual([ near ])
+
+    const writer = await openWriter()
+    const stuck  = writer.call('update-tracks', { trackIds: [ far ], patch: { title: 'One' }, toFile: true })
+    stuck.catch(() => {})
+    await writer.call('update-tracks', { trackIds: [ near ], patch: { title: 'Two' }, toFile: true })
+    expect((await readFileTags(near)).tags).toMatchObject({ title: 'Two' })
+  })
+
+  it('is waited for once, however many folders of it are in the library', async () => {
+    await plugIn(file('NAS'))
+
+    const roots = await Promise.all(Array.from({ length: 30 }, async (_, i) => {
+      await mkdir(file(`NAS/${i}`), { recursive: true })
+      return file(`NAS/${i}`)
+    }))
+    await put('Local/1.mp3')
+
+    goQuiet()
+
+    const { worker } = await openScanner()
+    await patiently(worker.call('scan', [ ...roots, file('Local') ]))
+    expect(drive.asked).toBeLessThan(5)
+    expect(query('SELECT path FROM tracks')).toEqual([{ path: file('Local/1.mp3') }])
   })
 })

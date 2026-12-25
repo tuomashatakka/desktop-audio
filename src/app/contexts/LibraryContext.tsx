@@ -97,6 +97,12 @@ function useLibraryStore (): readonly [ LibraryStore, LibrarySnapshot ] {
     new LibraryStore(data, {
       onError: message =>
         notify({ tone: 'error', message: `Library: ${message}` }),
+      onDriveReplaced: ({ folder, missing }, release) =>
+        notify({
+          message: `${missing} of the songs that were on the drive at ${folder} are not in that folder. They are kept in case it comes back`,
+          action:  { label: 'Forget them', onSelect: release },
+          until:   new Promise(noop),
+        }),
     }))
   const [ snapshot, setSnapshot ] = useState(store.getSnapshot)
 

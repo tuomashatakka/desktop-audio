@@ -39,6 +39,8 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('library:forget-roots', roots, remaining),
   forgetTracks: trackIds =>
     ipcRenderer.invoke('library:forget-tracks', trackIds),
+  releaseDrives: starts =>
+    ipcRenderer.invoke('library:release-drives', starts),
   readWaveform: trackId =>
     ipcRenderer.invoke('library:waveform', trackId),
   saveWaveform: (trackId, waveform) =>

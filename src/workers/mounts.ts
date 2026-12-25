@@ -1,7 +1,8 @@
 /** Where drives begin in the library, as it was last seen. One that is away cannot say. */
 import { transaction } from './database'
 import type { LibraryDatabase } from './database'
-import { driveAt, innermost, mountPoints } from './drives'
+import { createDriveFinder, mountPoints } from './drives'
+import type { FindDrive } from './drives'
 
 
 export function knownMounts (db: LibraryDatabase): ReadonlyMap<string, boolean> {
@@ -19,10 +20,6 @@ export function rememberMounts (db: LibraryDatabase, mounts: ReadonlyMap<string,
   })
 }
 
-/** Tells the drives of the library apart. The folders that it is made of are among those that are known. */
-export async function drivesOf (db: LibraryDatabase): Promise<(location: string) => string> {
-  const known   = [ ...knownMounts(db).keys() ]
-  const mounted = await mountPoints()
-  return location =>
-    innermost(known, location) ?? driveAt(location, mounted)
-}
+/** Tells the drives of the library apart. */
+export const drivesOf = async (db: LibraryDatabase): Promise<FindDrive> =>
+  createDriveFinder(await mountPoints(), knownMounts(db))

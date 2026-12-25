@@ -96,7 +96,9 @@ Every worker that touches the library's files asks by way of `answering`, which 
 drive after half a minute without a sign and does not ask it again before it has said something:
 it is left out, and the rest is scanned. Slow is not silent: every portion that is read from an
 open file or written to one is a sign (`file-signs`), whoever does it. Which drive something is
-on has to be known without asking the drive (`drives`), or finding out is what hangs. Nothing
+on has to be known without asking the drive, or finding out is what hangs: `createDriveFinder`
+follows the links on the way there itself, and stops where a drive begins that is not in this
+computer. Everybody goes by what it says, or one drive is waited for under several names. Nothing
 may go through the library's folders synchronously, `fs.watch(…, { recursive: true })` on Linux
 included: `folder-watch` watches each folder as the scan goes into it.
 
@@ -597,11 +599,19 @@ adding a tag field is one line in `TRACK_COLUMNS` and one in `TrackFields`. Bump
   remembers where drives begin, those included that took the folder they were at along, and a
   link that leads nowhere counts as unreadable. A file the system would not open keeps the
   tags it had. Whatever lies in the folder of a drive that is `away` says nothing about what is on
-  it. They are remembered before the first track that is on one, for a scan may be cut short.
+  it. They are remembered before the first track that is on one, for a scan may be cut short, and
+  looked for again at its end, for one may have gone meanwhile. Only the folder that a drive begins
+  at, read as a whole, can tell that it has been replaced: by itself if nearly all that was on the
+  drive is there, and otherwise somebody is asked (`drive-replaced`).
 - **An edit is never taken for somebody else's.** The writer marks all rows of a request before it
   writes the first file (`beingWritten`), and a scan leaves alone what is marked, and what has been
   touched since it began. The mark of an earlier session is an edit that was cut short: the library
   has it, the scan says so, and clears away what was left half written (`unfinished`).
+- **No file of somebody's is ever incomplete, and nothing is deleted that may be the only copy.**
+  What is written takes the place of a file by being renamed. `music-metadata` does not do that to
+  a file with several names (hard links) but writes into it, so `separate` makes it one of its own
+  before: backups and downloads that share it keep what they had. Of what another program may have
+  left lying around only that is removed of which it can be shown that the file itself is whole.
 - **A database that cannot be read is set aside** and made anew, and it says where the old one
   is. Threads open it one at a time (`lock.ts`) for that. Damage that only shows once it is in
   use leaves a note for the next start (`noticeDamage`): every worker that uses it passes that to `serve`.

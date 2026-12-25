@@ -4,10 +4,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { ArtworkOutcome } from '../../src/app/services/types'
+import { beingWritten } from '../../src/workers/database'
 import { readFileTags } from '../../src/workers/file-tags'
 import { writeTags } from '../../src/workers/tag-writer'
 import { COVER, silentMp3 } from '../helpers/audioFiles'
-import { file, openScanner, openWriter, place, put, query, readLibrary, beginWithEmptyLibrary } from '../helpers/libraryOnDisk'
+import { file, openScanner, openWriter, place, put, query, readLibrary, reported, beginWithEmptyLibrary } from '../helpers/libraryOnDisk'
 import { loadWorker } from '../helpers/loadWorker'
 
 
@@ -96,6 +97,29 @@ describe('what is not there just now', () => {
     expect((await scan()).removed).toEqual([ file('1.mp3') ])
   })
 
+  it('goes by the time of a file from before there were any', async () => {
+    await utimes(await put('1.mp3'), new Date('1950-05-05'), new Date('1950-05-05'))
+
+    const { worker, scan } = await openScanner()
+    expect((await scan()).tracks).toHaveLength(1)
+
+    await worker.call('scan', [ place.music ])
+    expect(worker.pushes.map(({ type }) =>
+      type)).not.toContain('error')
+    expect(reported(worker).tracks).toEqual([])
+  })
+
+  it('hears of what another program changed about a file, right before we did', async () => {
+    const id       = await put('1.mp3', { title: 'Old' })
+    const { scan } = await openScanner()
+    await scan()
+
+    await writeTags(id, { album: 'Theirs' })
+    await utimes(id, new Date(), new Date(Date.now() + 5000))
+    await (await openWriter()).call('update-tracks', { trackIds: [ id ], patch: { title: 'Ours' }, toFile: true })
+    expect((await scan()).tracks).toEqual([ expect.objectContaining({ title: 'Ours', album: 'Theirs' }) ])
+  })
+
   it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('keeps the tags of a file that cannot be opened for a while', async () => {
     const id       = await put('1.mp3', { title: 'Real' })
     const { scan } = await openScanner()
@@ -141,11 +165,11 @@ describe('what is not there just now', () => {
     const { scan } = await openScanner(7)
     await scan()
     await edit(id, { title: 'New' })
-    query('UPDATE tracks SET mtime_ms = -7')
+    query('UPDATE tracks SET mtime_ms = ?', beingWritten({ dbPath: '', session: 7 }))
 
     expect((await scan()).tracks).toEqual([])
     expect(await stored('1.mp3')).toMatchObject({ title: 'New' })
-    expect(query('SELECT mtime_ms AS at FROM tracks')).toEqual([{ at: -7 }])
+    expect(query('SELECT mtime_ms AS at FROM tracks')).toEqual([{ at: beingWritten({ dbPath: '', session: 7 }) }])
   })
 
   it('keeps an edit that the app went away in the middle of writing, and goes on from there', async () => {
@@ -153,7 +177,7 @@ describe('what is not there just now', () => {
     const { scan } = await openScanner(8)
     await scan()
     await edit(id, { title: 'New' })
-    query('UPDATE tracks SET mtime_ms = -7')
+    query('UPDATE tracks SET mtime_ms = ?', beingWritten({ dbPath: '', session: 7 }))
 
     expect((await scan()).tracks).toEqual([])
     expect(await stored('1.mp3')).toMatchObject({ title: 'New' })

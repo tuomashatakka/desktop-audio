@@ -12,6 +12,7 @@ import { LIBRARY_FIELDS } from '../shared/library-fields'
 import { editAiffTags, isAiff } from './aiff-tags'
 import type { Picture } from './artwork-store'
 import { editMatroska, isMatroska } from './matroska-tags'
+import { separate } from './rewrite'
 
 
 /** Fields that are not simply called the same thing in the file. */
@@ -115,8 +116,11 @@ async function applyEdit (location: string, edit: Edit): Promise<void> {
   else if (await isAiff(filePath))
     await editAiffTags(filePath, async tags =>
       await applyChanges(tags, toChanges(edit)))
-  else
+  else {
+    // One with several names would be written into in place, and be nothing at all in the meantime.
+    await separate(filePath)
     await applyChanges(filePath, toChanges(edit))
+  }
 }
 
 export async function writeTags (filePath: string, patch: Fields): Promise<void> {

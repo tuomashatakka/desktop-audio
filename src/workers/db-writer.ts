@@ -12,7 +12,7 @@ import { messageOf } from '../shared/errors'
 import { answering } from './answering'
 import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
-import { beingWritten, lazyLibrary, noticeDamage, transaction } from './database'
+import { beingWritten, isMark, lazyLibrary, noticeDamage, transaction } from './database'
 import type { LibraryWorkerData } from './database'
 import { drivesOf } from './mounts'
 import { serve } from './rpc'
@@ -97,10 +97,19 @@ function pruneSoon (): void {
   pruning.unref()
 }
 
-/** What tells the drives apart, in the order that it was asked for. */
-async function findDrives (): Promise<(location: string) => string> {
-  const lookup = lastLookup.then(async () =>
-    await drivesOf(library()))
+/** Some tracks by the drives that they are on, found out for one request after another. */
+async function byDrive (trackIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> {
+  const lookup = lastLookup.then(async () => {
+    const driveOf = await drivesOf(library())
+    const drives  = new Map<string, string[]>()
+    for (const trackId of trackIds) {
+      const drive = await driveOf(trackId)
+      const files = drives.get(drive) ?? []
+      files.push(trackId)
+      drives.set(drive, files)
+    }
+    return drives
+  })
   lastLookup = lookup.catch(() => {
     // Whoever asked is told.
   })
@@ -136,6 +145,12 @@ function announce (trackIds: readonly string[]): void {
       mark.run(BEING_WRITTEN, trackId)
     }
   })
+}
+
+/** Whether a file that is about to be written is as the library knows it. */
+function isAsRecorded (trackId: string, mtimeMs: number): boolean {
+  const { changedAt = 0 } = underway.get(trackId) ?? {}
+  return isMark(changedAt) || Math.round(changedAt) === Math.round(mtimeMs)
 }
 
 /**
@@ -180,8 +195,10 @@ async function writeFiles (
   // Goes on after it has been given up on, should its drive wake up again.
   const writeOne = async (trackId: string) => {
     try {
+      const isOurs = isAsRecorded(trackId, (await stat(trackId)).mtimeMs)
       await write(trackId)
-      settle(trackId, Math.round((await stat(trackId)).mtimeMs))
+      // What somebody else has changed about it is still to be read.
+      settle(trackId, isOurs ? Math.round((await stat(trackId)).mtimeMs) : undefined)
     }
     catch (error) {
       settle(trackId)
@@ -191,9 +208,7 @@ async function writeFiles (
 
   announce(trackIds)
 
-  const driveOf = await findDrives()
-
-  await Promise.all([ ...Map.groupBy(trackIds, driveOf) ].map(async ([ drive, files ]) =>
+  await Promise.all([ ...await byDrive(trackIds) ].map(async ([ drive, files ]) =>
     await inLine(drive, async () => {
       for (const trackId of files) {
         let isAsked = false
@@ -295,8 +310,8 @@ function forgetTracks (trackIds: readonly string[]): number {
 
 /** Keep what was measured, stamped with the version of the file it describes. */
 async function saveWaveform ({ trackId, bars, gain }: WaveformWrite): Promise<void> {
-  const driveOf     = await findDrives()
-  const { mtimeMs } = await answering(driveOf(trackId), () =>
+  const driveOf     = await drivesOf(library())
+  const { mtimeMs } = await answering(await driveOf(trackId), () =>
     stat(trackId))
   const sourceMtimeMs = Math.round(mtimeMs)
 

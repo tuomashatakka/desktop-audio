@@ -52,6 +52,10 @@ export class IpcDataSource implements DataSource {
       await this.ipc.forgetTracks(ids))
   }
 
+  async releaseDrives (starts: readonly string[]): Promise<void> {
+    await this.ipc.releaseDrives(starts)
+  }
+
   subscribe (listener: DataListener): Subscription {
     return disposable(this.ipc.onLibraryEvent(listener))
   }

@@ -28,6 +28,12 @@ const KIND_OF_ERROR = 0xff
 const PATIENCE    = 100
 const PATIENCE_MS = 50
 
+/** Milliseconds before 1970 that no file is from, though one may well be from before then. */
+const NO_TIME = -1e15
+
+/** What the sessions of an app were that had only those: some years of a century ago, when there were no files. */
+const OLDER_MARKS = [ -2e12, -1.7e12 ] as const
+
 export type LibraryDatabase = DatabaseSync
 
 /** What every worker that has to do with the library is started with. */
@@ -46,7 +52,11 @@ export interface LibraryWorkerData {
  * it is another session's, the app went away in the middle of that.
  */
 export const beingWritten = ({ session = 1 }: LibraryWorkerData): number =>
-  -session
+  NO_TIME - session
+
+/** Whether it is that, of whatever session. Without the first part of it for those from before there was one. */
+export const isMark = (mtimeMs: number): boolean =>
+  mtimeMs < NO_TIME || mtimeMs > OLDER_MARKS[0] && mtimeMs < OLDER_MARKS[1]
 
 /** There if the library turned out to be damaged only once it was in use. Says in which session. */
 const damageMarker = (dbPath: string): string =>
