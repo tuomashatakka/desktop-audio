@@ -7,6 +7,7 @@
  * file by its path.
  */
 import { isAudioFile } from '../../shared/audio-files'
+import { isCoverFile } from '../../shared/cover-files'
 import { isNamed } from '../utils/errors'
 
 
@@ -16,7 +17,7 @@ export interface WebFolder {
   /** Present only when the folder can be reopened in a later session. */
   readonly handle?: FileSystemDirectoryHandle
 
-  /** Every audio file, by path relative to the folder. */
+  /** Every audio file and whatever may be a cover, by path relative to the folder. */
   readonly files: () => AsyncIterable<readonly [path: string, file: File]>
   readonly file:  (path: string) => Promise<File>
 }
@@ -28,6 +29,9 @@ type PermissionedHandle = FileSystemDirectoryHandle & {
   readonly requestPermission?: (descriptor: { mode: 'read' }) => Promise<PermissionState>
 }
 
+const isOfInterest = (name: string): boolean =>
+  isAudioFile(name) || isCoverFile(name)
+
 const directoryPicker = () =>
   (window as unknown as { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker
 
@@ -35,7 +39,7 @@ async function* walk (directory: FileSystemDirectoryHandle, prefix = ''): AsyncG
   for await (const [ name, entry ] of directory.entries())
     if (entry.kind === 'directory')
       yield* walk(entry as FileSystemDirectoryHandle, `${prefix}${name}/`)
-    else if (isAudioFile(name))
+    else if (isOfInterest(name))
       yield [ prefix + name, await (entry as FileSystemFileHandle).getFile() ]
 }
 
@@ -62,7 +66,7 @@ export function folderFromHandle (handle: FileSystemDirectoryHandle): WebFolder 
 function folderFromFiles (picked: readonly File[]): WebFolder {
   const byPath = new Map(picked
     .filter(file =>
-      isAudioFile(file.name))
+      isOfInterest(file.name))
     .map(file =>
       [ file.webkitRelativePath.split('/').slice(1)
         .join('/') || file.name, file ]))

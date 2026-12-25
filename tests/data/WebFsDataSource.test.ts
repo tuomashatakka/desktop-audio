@@ -50,7 +50,7 @@ function directory (name: string, tree: Tree, permission: { state: PermissionSta
     ({
       kind:    'file',
       getFile: async () =>
-        new File([ 'x' ], fileName, { lastModified }),
+        new File([ `${name}/${fileName} ${lastModified}` ], fileName, { lastModified }),
     })
 
   return {
@@ -124,6 +124,77 @@ beforeEach(() => {
 })
 
 describe('WebFsDataSource', () => {
+  describe('a cover beside the music', () => {
+    const artOf = async (source: WebFsDataSource, id: string) =>
+      (await source.readTrack(`Music/${id}`))?.artId
+
+    it('is that of its folder, and for the discs of a record that of all of them', async () => {
+      pick(directory('Music', {
+        Album:  { 'back.jpg': 1, '1.mp3': 1, 'cover.jpg': 1 },
+        Record: { 'CD1': { '1.mp3': 1 }, 'CD2': { '1.mp3': 1, 'front.png': 1 }, 'folder.jpg': 1 },
+        Bare:   { '1.mp3': 1 },
+      }))
+
+      const { source, scan } = setUp()
+      await source.addRoot()
+
+      const { added }        = await scan('Music')
+
+      expect(new Set(added)).toEqual(new Set([ 'Album', 'Record/CD1', 'Record/CD2', 'Bare' ].map(folder =>
+        `Music/${folder}/1.mp3`)))
+
+      const [ album, first, second, bare ] = await Promise.all([ 'Album', 'Record/CD1', 'Record/CD2', 'Bare' ].map(folder =>
+        artOf(source, `${folder}/1.mp3`)))
+      expect(new Set([ album, first, second ]).size).toBe(3)
+      expect([ album, first, second ]).not.toContain(undefined)
+      expect(bare).toBeUndefined()
+      expect((await source.readTrack('Music/Bare/1.mp3'))?.addedAt).toBeGreaterThan(0)
+    })
+
+    it('comes, changes and goes without the music having changed', async () => {
+      const tree: Tree = { 'a.mp3': 1 }
+      pick(directory('Music', tree))
+
+      const { source, scan } = setUp()
+      await source.addRoot()
+      await scan('Music')
+
+      tree['cover.jpg'] = 1
+      expect((await scan('Music')).added).toEqual([ 'Music/a.mp3' ])
+
+      const first = await artOf(source, 'a.mp3')
+      expect((await scan('Music')).added).toEqual([])
+
+      tree['cover.jpg'] = 2
+      expect((await scan('Music')).added).toEqual([ 'Music/a.mp3' ])
+      expect(await artOf(source, 'a.mp3')).not.toBe(first)
+
+      // Its file is another one by now, and still has no picture in it.
+      tree['a.mp3'] = 2
+      await scan('Music')
+      expect(await artOf(source, 'a.mp3')).toBeDefined()
+
+      delete tree['cover.jpg']
+      await scan('Music')
+      expect(await artOf(source, 'a.mp3')).toBeUndefined()
+    })
+
+    it('does not come back over what somebody chose', async () => {
+      const tree: Tree = { 'a.mp3': 1, 'cover.jpg': 1 }
+      pick(directory('Music', tree))
+
+      const { source, scan } = setUp()
+      await source.addRoot()
+      await scan('Music')
+
+      await source.setArtwork([ 'Music/a.mp3' ], null)
+      tree['cover.jpg'] = 2
+      tree['a.mp3']     = 2
+      await scan('Music')
+      expect(await artOf(source, 'a.mp3')).toBeUndefined()
+    })
+  })
+
   it('names tracks by root and path, and finds only audio', async () => {
     pick(directory('Music', { 'a.mp3': 1, 'notes.txt': 1, 'Album': { 'b.flac': 1 }}))
 
@@ -184,7 +255,7 @@ describe('WebFsDataSource', () => {
       source.updateTracks([ 'Music/a.mp3' ], { playCount: 6 }),
       source.updateTracks([ 'Music/a.mp3' ], { rating: 4 }),
     ])
-    expect(await source.readTrack('Music/a.mp3')).toMatchObject({ playCount: 6, playedAt: 1 })
+    expect(await source.readTrack('Music/a.mp3')).toMatchObject({ playCount: 6, playedAt: 1, rating: 4 })
   })
 
   /* Between visits a browser forgets the grant, not the folder. */

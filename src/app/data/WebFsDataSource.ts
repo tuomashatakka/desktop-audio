@@ -18,6 +18,8 @@ import type { TagRequest, TagResult } from '../workers/tags.worker'
 import type {
   DataEvent, DataListener, DataSource, MediaHandle, StoredWaveform, Subscription, TrackDTO, Waveform,
 } from './DataSource'
+import { FolderCovers } from './webCovers'
+import type { CoverFile } from './webCovers'
 import { idbDelete, idbGet, idbGetAll, idbSet, idbUpdate } from './idb'
 import { canRead, folderFromHandle, pickFolder } from './webFolders'
 import type { WebFolder } from './webFolders'
@@ -43,6 +45,12 @@ interface StoredRoot {
 interface StoredTrack {
   readonly track:    TrackDTO
   readonly modified: number
+
+  /** Which picture beside it is its cover, and as of when; absent if the cover is not from there. */
+  readonly beside?: string
+
+  /** Whether somebody chose its cover, or that there be none. That stays. */
+  readonly isArtChosen?: boolean
 }
 
 export class WebFsDataSource implements DataSource {
@@ -107,21 +115,28 @@ export class WebFsDataSource implements DataSource {
         continue
       readRoots.push(rootId)
 
+      const covers = new FolderCovers()
       await forEachConcurrent(folder.files(), PARSE_CONCURRENCY, async ([ relativePath, file ]) => {
-        if (signal.aborted)
-          return
-
         const id = `${rootId}/${relativePath}`
+        if (signal.aborted || covers.note({ path: id, file }))
+          return
         seen.add(id)
 
         const previous = known.get(id)
         if (previous?.modified === file.lastModified)
           return
 
-        patch.push(await this.readFile(id, file))
+        const stored = await this.readFile(id, file)
+        known.set(id, stored)
+        patch.push(toListRow(stored.track))
         if (patch.length >= PATCH_SIZE)
           flush()
       })
+
+      // Only now is it known what there is in every folder.
+      if (!signal.aborted)
+        patch.push(...await this.coverTracks(covers, [ ...known.values() ].filter(({ track }) =>
+          seen.has(track.id) && isWithinAny(track.id, [ rootId ]))))
     }
 
     if (signal.aborted)
@@ -139,24 +154,57 @@ export class WebFsDataSource implements DataSource {
     this.emit({ type: 'scan-done', totalCount: seen.size })
   }
 
-  private async readFile (id: string, file: File): Promise<TrackDTO> {
+  /** Give what has no cover in it the one beside it, or take that away again where it has gone. */
+  private async coverTracks (covers: FolderCovers, tracks: readonly StoredTrack[]): Promise<readonly TrackDTO[]> {
+    const stored: TrackDTO[] = []
+    const artIds             = new Map<CoverFile, Promise<string>>()
+    const artIdOf            = (cover: CoverFile) => {
+      const artId = artIds.get(cover) ?? this.storeArtwork(cover.file)
+      artIds.set(cover, artId)
+      return artId
+    }
+
+    await forEachConcurrent(tracks.filter(takesFolderArt), PARSE_CONCURRENCY, async ({ track: { id }, beside: before }) => {
+      const cover  = covers.of(id)
+      const beside = cover && `${cover.path}@${cover.file.lastModified}`
+      if (beside === before)
+        return
+
+      const artId = cover && await artIdOf(cover)
+      await idbUpdate<StoredTrack>('tracks', id, current => {
+        if (!current || !takesFolderArt(current))
+          return undefined
+
+        const next = { ...current, beside, track: { ...current.track, artId }}
+        stored.push(toListRow(next.track))
+        return next
+      })
+    })
+    return stored
+  }
+
+  private async readFile (id: string, file: File): Promise<StoredTrack> {
     const { tags, picture } = await readTags({ path: id, file })
 
-    let track: TrackDTO = {
-      ...tags,
-      id,
-      path: id,
-      size: file.size,
-      ...picture ? { artId: await this.storeArtwork(picture) } : {},
+    const artId             = picture ? await this.storeArtwork(picture) : undefined
+
+    let next: StoredTrack = {
+      track:    { ...tags, id, path: id, size: file.size, artId, addedAt: Date.now() },
+      modified: file.lastModified,
     }
 
     // As it is by now: it may have been listened to since the scan began.
     await idbUpdate<StoredTrack>('tracks', id, stored => {
-      const { addedAt = Date.now(), playCount, playedAt } = stored?.track ?? {}
-      track                                               = { ...track, addedAt, playCount, playedAt }
-      return { track, modified: file.lastModified }
+      next = { ...next, ...stored && kept(stored, next) }
+      return next
     })
-    return toListRow(track)
+    return next
+  }
+
+  private async change (trackIds: readonly string[], patch: TrackPatch, extra?: Partial<StoredTrack>): Promise<void> {
+    await Promise.all(trackIds.map(async trackId =>
+      await idbUpdate<StoredTrack>('tracks', trackId, stored =>
+        stored && { ...stored, ...extra, track: { ...stored.track, ...patch }})))
   }
 
   private async storeArtwork (image: Blob): Promise<string> {
@@ -269,14 +317,12 @@ export class WebFsDataSource implements DataSource {
   }
 
   async updateTracks (trackIds: readonly string[], patch: TrackPatch): Promise<void> {
-    await Promise.all(trackIds.map(async trackId =>
-      await idbUpdate<StoredTrack>('tracks', trackId, stored =>
-        stored && { ...stored, track: { ...stored.track, ...patch }})))
+    await this.change(trackIds, patch)
   }
 
   async setArtwork (trackIds: readonly string[], image: Blob | null): Promise<ArtworkOutcome> {
     const artId = image && await this.storeArtwork(image)
-    await this.updateTracks(trackIds, { artId: artId ?? undefined })
+    await this.change(trackIds, { artId: artId ?? undefined }, { isArtChosen: true, beside: undefined })
     return { artId, problem: null }
   }
 
@@ -303,6 +349,27 @@ async function contentHash (image: Blob): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-1', await image.arrayBuffer())
   return Array.from(new Uint8Array(digest), byte =>
     byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** Whether what lies beside a track is its cover: not if it has one, nor if somebody decided that. */
+const takesFolderArt = ({ track, beside, isArtChosen }: StoredTrack): boolean =>
+  !isArtChosen && (beside !== undefined || !track.artId)
+
+/** What stays of a track whose file has changed: everything no file knows, and its rating unless it says one. */
+function kept (stored: StoredTrack, { track }: StoredTrack): Partial<StoredTrack> {
+  const { addedAt = track.addedAt, playCount, playedAt, rating, artId } = stored.track
+  const { isArtChosen, beside }                                         = stored
+  const staysCovered                                                    = isArtChosen || beside !== undefined && !track.artId
+  return {
+    isArtChosen,
+    beside: staysCovered ? beside : undefined,
+    track:  { ...track,
+      addedAt,
+      playCount,
+      playedAt,
+      rating: track.rating ?? rating,
+      artId:  staysCovered ? artId : track.artId },
+  }
 }
 
 /** List rows leave the lyrics out, exactly as the SQLite reader's do. */
