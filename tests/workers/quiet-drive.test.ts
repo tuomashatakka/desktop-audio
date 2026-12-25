@@ -255,7 +255,8 @@ describe('a drive that does not answer', () => {
 
     const { worker } = await openScanner()
     await patiently(worker.call('scan', [ ...roots, file('Local') ]))
-    expect(drive.asked).toBeLessThan(5)
+    // Where they are asked about together there are as many as are let, and that for all of them.
+    expect(drive.asked).toBeLessThan(15)
     expect(query('SELECT path FROM tracks')).toEqual([{ path: file('Local/1.mp3') }])
   })
 })

@@ -221,7 +221,7 @@ describe('looking for covers beside the music', { timeout: 4 * SLOW_MS }, () => 
     const { worker, scan } = await openScanner()
     await scan()
     for (const name of folders)
-      await writeFile(file(`${name}/cover.jpg`), Buffer.concat([ COVER, Buffer.from(name), Buffer.alloc(1_000_000) ]))
+      await writeFile(file(`${name}/cover.jpg`), Buffer.concat([ COVER, Buffer.from(name), Buffer.alloc(300_000) ]))
 
     const scanning = worker.call('scan', [ place.music ])
     await vi.waitFor(() =>

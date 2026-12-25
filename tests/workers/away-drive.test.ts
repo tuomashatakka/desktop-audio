@@ -1,4 +1,5 @@
 /** A drive that is not there, and what is in its place. */
+import { mkdirSync, renameSync } from 'node:fs'
 import { mkdir, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -10,11 +11,11 @@ import { plugIn, unplugAll, withMounts } from '../helpers/mounts'
 vi.mock('../../src/workers/drives', async importOriginal =>
   withMounts(await importOriginal()))
 
-/** Has everything in a folder go away with the drive that it was on. */
-async function unplug (folder: string): Promise<void> {
+/** Has everything in a folder go away with the drive that it was on, which it does all at once. */
+function unplug (folder: string): void {
+  renameSync(folder, path.join(place.folder, 'unplugged'))
+  mkdirSync(folder)
   unplugAll()
-  await rename(folder, path.join(place.folder, 'unplugged'))
-  await mkdir(folder)
 }
 
 const stored = () =>
@@ -32,7 +33,7 @@ describe('a drive that is away', () => {
     const { scan } = await openScanner()
     await scan()
 
-    await unplug(file('NAS'))
+    unplug(file('NAS'))
     await writeFile(file('NAS/.directory'), '')
     await put('NAS/stray.mp3')
     expect(await scan()).toMatchObject({ removed: [], tracks: [ expect.objectContaining({ id: file('NAS/stray.mp3') }) ]})
@@ -50,7 +51,7 @@ describe('a drive that is away', () => {
     const { scan } = await openScanner()
     await scan()
 
-    await unplug(file('NAS'))
+    unplug(file('NAS'))
     // From before there was a drive, and never cleared away.
     await utimes(await put('NAS/1.mp3', { title: 'Old' }), 1, 1)
     expect(await scan()).toMatchObject({ removed: [], tracks: []})
@@ -83,7 +84,7 @@ describe('a drive that is away', () => {
     const { scan } = await openScanner()
     await scan()
 
-    await unplug(drive)
+    unplug(drive)
     await writeFile(path.join(drive, 'NOT_MOUNTED'), '')
     await rm(file('Local/1.mp3'))
     expect((await scan()).removed).toEqual([ file('Local/1.mp3') ])
@@ -104,7 +105,7 @@ describe('a drive that is away', () => {
     const { length } = stored()
     expect(length).toBeLessThan(200)
 
-    await unplug(file('NAS'))
+    unplug(file('NAS'))
     await (await openScanner(2)).scan()
     expect(stored()).toHaveLength(length)
   })
@@ -124,7 +125,7 @@ describe('a drive of which only something is to be seen', () => {
     const { scan } = await openScanner()
     await scan()
 
-    await unplug(file('NAS'))
+    unplug(file('NAS'))
     await put('NAS/Download/new.mp3')
     await scan(file('NAS/Download'))
     await scan(file('NAS/Download'))
@@ -148,8 +149,10 @@ describe('a drive of which only something is to be seen', () => {
       expect(worker.pushes.some(({ type }) =>
         type === 'patch')).toBe(true), { interval: 1 })
     expect(worker.pushes.at(-1)).not.toMatchObject({ type: 'scan-done' })
-    await unplug(file('NAS'))
+    unplug(file('NAS'))
     await again
+    expect(stored().filter(name =>
+      name.startsWith('NAS'))).toHaveLength(10)
     expect(stored()).toHaveLength(310)
   })
 

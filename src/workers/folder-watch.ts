@@ -12,7 +12,6 @@ import type { FSWatcher } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { messageOf } from '../shared/errors'
-import { answering } from './answering'
 import { isWithin } from './drives'
 
 
@@ -35,9 +34,12 @@ interface Listener {
 
   /** A folder that cannot be watched is still scanned at the start and on request. */
   readonly onTrouble: (folder: string, error: unknown) => void
+
+  /** Asks something about a place, unless what it is on is known not to answer. */
+  readonly ask: <T>(location: string, question: () => Promise<T>) => Promise<T>
 }
 
-export function createFolderWatch ({ onChange, onTrouble }: Listener, isPerFolder = process.platform === 'linux'): FolderWatch {
+export function createFolderWatch ({ onChange, onTrouble, ask }: Listener, isPerFolder = process.platform === 'linux'): FolderWatch {
   const watchers               = new Map<string, FSWatcher>()
   let followed: readonly string[] = []
 
@@ -90,7 +92,7 @@ export function createFolderWatch ({ onChange, onTrouble }: Listener, isPerFolde
           !watchers.has(root)).map(async root => {
           try {
             // The system goes and looks there on this thread, too, if not for long.
-            await answering(root, async () =>
+            await ask(root, async () =>
               await stat(root))
             if (!watchers.has(root) && isFollowed(root))
               start(root)

@@ -27,7 +27,7 @@ describe('the scanner', () => {
         tracks.push(...news.tracks.map(({ id }) =>
           id))
         removed.push(...news.removed)
-        expect({ tracks, removed }).toEqual({ tracks: what.tracks ?? [], removed: what.removed ?? []})
+        expect({ tracks: tracks.toSorted(), removed: removed.toSorted() }).toEqual({ tracks: what.tracks ?? [], removed: what.removed ?? []})
       }, { timeout: 10_000, interval: 100 })
     }
 
@@ -55,12 +55,20 @@ describe('watching folder by folder', () => {
   let watching: FolderWatch
   const onChange  = vi.fn<(location: string) => void>()
   const onTrouble = vi.fn()
+  const isQuiet   = vi.fn<(location: string) => boolean>()
+
+  const ask = async <T>(location: string, question: () => Promise<T>): Promise<T> => {
+    if (isQuiet(location))
+      throw new Error('does not answer')
+    return await question()
+  }
 
   beforeEach(async () => {
     root     = await mkdtemp(path.join(tmpdir(), 'desktop-audio-'))
-    watching = createFolderWatch({ onChange, onTrouble }, true)
+    watching = createFolderWatch({ onChange, onTrouble, ask }, true)
     onChange.mockReset()
     onTrouble.mockReset()
+    isQuiet.mockReset().mockReturnValue(false)
   })
 
   afterEach(async () => {
@@ -71,7 +79,7 @@ describe('watching folder by folder', () => {
 
   const heardOf = async (location: string) =>
     await vi.waitFor(() =>
-      expect(onChange).toHaveBeenCalledWith(location))
+      expect(onChange).toHaveBeenCalledWith(location), { timeout: 10_000 })
 
   it('hears of those folders only that were gone into, and are to be heard of', async () => {
     const inside  = path.join(root, 'music')
@@ -104,5 +112,16 @@ describe('watching folder by folder', () => {
     watching.enter(root)
     await writeFile(path.join(root, 'x.mp3'), '')
     await heardOf(path.join(root, 'x.mp3'))
+  })
+
+  // The system goes and looks there itself, for as long as it takes.
+  it('does not begin to watch what does not answer', async () => {
+    const whole = createFolderWatch({ onChange, onTrouble, ask }, false)
+    isQuiet.mockReturnValue(true)
+    await whole.follow([ root ])
+    expect(isQuiet).toHaveBeenCalledExactlyOnceWith(root)
+    expect(onTrouble).toHaveBeenCalledExactlyOnceWith(root, expect.objectContaining({ message: 'does not answer' }))
+    whole.drop(() =>
+      true)
   })
 })

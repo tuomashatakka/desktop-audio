@@ -14,10 +14,10 @@ export const withMounts = (real: Drives): Drives =>
       new Map([[ '/', true ], ...mounted.map(folder =>
         [ folder, false ] as const) ]) })
 
-/** Has a drive begin at a folder, which the system knows by its real name. */
+/** Has a drive begin at a folder, which the system knows by its real name. Windows may have a short one for it, too. */
 export async function plugIn (folder: string): Promise<void> {
   await mkdir(folder, { recursive: true })
-  mounted = [ ...mounted, await realpath(folder) ]
+  mounted = [ ...mounted, folder, await realpath(folder) ]
 }
 
 export function unplugAll (): void {

@@ -81,6 +81,10 @@ const watching = createFolderWatch({
   onChange:  noticeChange,
   onTrouble: (folder, error) =>
     log(`not watching ${folder} — ${messageOf(error)}`),
+  ask: async (location, question) => {
+    const driveOf = await drivesOf(library())
+    return await answering(await driveOf(location), question)
+  },
 })
 
 /** Folders something changed in since the last rescan. */
