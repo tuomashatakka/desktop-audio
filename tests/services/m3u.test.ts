@@ -93,6 +93,26 @@ describe('matching entries', () => {
     expect(find('/x/Intro.mp3', 'The xx - Intro')).toEqual([])
   })
 
+  it('goes by what an entry says where the folders say next to nothing', () => {
+    const free  = makeTrack({ id: '/m/The Beatles/Anthology/CD1/01.mp3', artist: 'The Beatles', title: 'Free as a Bird' })
+    const queen = makeTrack({ id: '/m/Queen/Greatest Hits/Disc 1/01.mp3', artist: 'Queen', title: 'Bohemian Rhapsody' })
+    const abba  = makeTrack({ id: '/m/ABBA/Greatest Hits/01.mp3', artist: 'ABBA', title: 'S.O.S.' })
+    const find  = (path: string, label: string | null, tracks = [ free, queen, abba ]) =>
+      idsOf(matchEntries([{ path, label }], tracks))
+
+    expect(find('Queen\\Greatest Hits\\CD1\\01.mp3', 'Queen - Bohemian Rhapsody')).toEqual([ queen.id ])
+    expect(find('Queen\\Greatest Hits\\01.mp3', 'Queen - Bohemian Rhapsody')).toEqual([ queen.id ])
+    // Missing is better than something else.
+    expect(find('Queen\\Greatest Hits\\CD1\\01.mp3', 'Queen - Bohemian Rhapsody', [ free, abba ])).toEqual([])
+    expect(find('Greatest Hits/01.mp3', 'Queen - Bohemian Rhapsody', [ abba ])).toEqual([])
+
+    // What it says may be of another time, or nothing at all.
+    expect(find('D:\\ABBA\\Greatest Hits\\01.mp3', 'Agnetha & co - Track 1')).toEqual([ abba.id ])
+    expect(find('Greatest Hits/01.mp3', 'ABBA - SOS')).toEqual([ abba.id ])
+    expect(find('Greatest Hits/01.mp3', 'Unknown Artist - Track 01')).toEqual([ abba.id ])
+    expect(find(free.id, 'Whatever it had been called')).toEqual([ free.id ])
+  })
+
   it('takes no time for a long list of numbers', () => {
     const tracks  = Array.from({ length: 5000 }, (_, i) =>
       makeTrack({ id: `/music/Record ${i}/01.mp3`, artist: `Artist ${i}`, title: `Song ${i}` }))

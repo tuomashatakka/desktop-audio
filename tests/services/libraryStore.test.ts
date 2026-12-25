@@ -125,6 +125,16 @@ describe('changes', () => {
     expect(data.forgetRoots).toHaveBeenCalledExactlyOnceWith([ '/music' ], [ '/music/sub' ])
   })
 
+  it('does not take back what a scan that was under way still says of a removed folder', () => {
+    const { store, data } = setUp([ '/music', '/wrong' ])
+    store.setRoots([ '/music' ])
+
+    data.emit({ type: 'patch', tracks: [ makeTrack({ id: '/wrong/1.mp3' }), makeTrack({ id: '/music/1.mp3' }) ], removed: []})
+    data.emit({ type: 'scan-done', totalCount: 1 })
+    expect(store.getSnapshot().tracks.map(({ id }) =>
+      id)).toEqual([ '/music/1.mp3' ])
+  })
+
   it('brings a folder back as it was when removing it was a mistake', () => {
     const { data, store } = loaded()
     store.setRoots([])

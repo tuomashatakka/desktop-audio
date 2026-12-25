@@ -16,8 +16,8 @@ const INFO_TAG  = '#EXTINF:'
 /** What is in brackets. */
 const ASIDE = /\s*[([][^)\]]*[)\]]/g
 
-/** What in the name of a file only says which of them it is. */
-const NUMBERING = /[^\p{L}]|audio|cd|dis[ck]|side|title|track|unknown|untitled/giu
+/** What in the name of a file or a folder only says which of them it is. */
+const NUMBERING = /[^\p{L}]|artist|audio|cd|dis[ck]|side|title|track|unknown|untitled/giu
 
 export interface PlaylistFile {
   readonly name:    string | null
@@ -151,16 +151,32 @@ function isCalled (label: string, { artist, title }: Track): boolean {
   return said === name || said.includes(name) && said.includes(plain(artist))
 }
 
-/** Whether a name is that of a song. `01`, `Track 03` and `CD1-05` could be any. */
-const isTelling = (fileName: string): boolean =>
-  fileName.replace(/\.[^.]*$/, '').replace(NUMBERING, '').length > 2
+/** Whether an entry says it is something else altogether. That one of the two is right is enough for it not to. */
+function isUnlike (label: string, { artist, title }: Track): boolean {
+  const said = plain(label)
+  return !said.includes(plain(title)) && !said.includes(plain(artist))
+}
 
-/** Of those in a folder of the same name, the one most of whose path agrees, and then the one that is meant. */
-function closest (tracks: readonly Track[], wanted: readonly string[], label: string | null): Track | undefined {
-  const scored = tracks.map(track =>
+/** Whether a name is that of a song, or a record. `01`, `Track 03` and `CD1` could be any. */
+const isTelling = (name: string): boolean =>
+  name.replace(/\.[^.]*$/, '').replace(NUMBERING, '').length > 2
+
+/**
+ * Of those in a folder of the same name, the one most of whose path agrees, and then the one
+ * that is meant. What agrees may not say much, and then it has to be what the entry describes.
+ */
+function closest (near: readonly Track[], { all }: Namesakes, wanted: readonly string[], label: string | null): Track | undefined {
+  const scored = near.map(track =>
     ({ track, score: agreement(wanted, reversedSegments(track.path)) + (label !== null && isCalled(label, track) ? 0.5 : 0) }))
-  return scored.reduce((leader, candidate) =>
-    candidate.score > leader.score ? candidate : leader, scored[0]!).track
+  const { track, score } = scored.reduce((leader, candidate) =>
+    candidate.score > leader.score ? candidate : leader)
+
+  const names  = wanted.slice(0, score).filter(isTelling)
+  const isSame = score === reversedSegments(track.path).length
+  if (label === null || isSame || names.length > 1 || isCalled(label, track))
+    return track
+  return all.find(other =>
+    isCalled(label, other)) ?? (names.length > 0 && !isUnlike(label, track) ? track : undefined)
 }
 
 /**
@@ -215,11 +231,14 @@ export function* matchSteps (entries: readonly PlaylistEntry[], tracks: readonly
     isStream(path) ? [] : [ ...new Set([ path, unescaped(path) ]) ]
 
   const byName = yield* namesakesSteps(entries.flatMap(spellings).map(fileNameOf), tracks)
-  const find   = (path: string, label: string | null): Track | undefined => {
+  const find   = (path: string, said: string | null): Track | undefined => {
     const wanted    = reversedSegments(path)
+    const label     = said !== null && isTelling(said) ? said : null
     const namesakes = byName.get(wanted[0] ?? '')
     const near      = namesakes?.byFolder.get(wanted[1] ?? '')
-    return near ? closest(near, wanted, label) : namesakes && byNameAlone(namesakes, wanted, label)
+    return near
+      ? closest(near, namesakes!, wanted, label)
+      : namesakes && byNameAlone(namesakes, wanted, label)
   }
 
   const matches: Track[] = []

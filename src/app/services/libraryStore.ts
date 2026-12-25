@@ -226,8 +226,15 @@ export class LibraryStore {
     }
   }
 
+  /** Whether a track is in a folder that was taken out a moment ago. A scan that was under way may still tell of it. */
+  private isDoomed (id: string): boolean {
+    return this.doomed.size > 0 && isWithinAny(id, [ ...this.doomed.keys() ]) && !isWithinAny(id, this.roots ?? [])
+  }
+
   private merge (tracks: readonly Track[]): void {
     for (const track of tracks) {
+      if (this.isDoomed(track.id))
+        continue
       this.placesChanged ||= !this.tracks.has(track.id)
       this.tracks.set(track.id, track)
     }
@@ -255,7 +262,7 @@ export class LibraryStore {
     this.drop(strays)
 
     const forgotten = strays.filter(id =>
-      !isWithinAny(id, [ ...this.doomed.keys() ]))
+      !this.isDoomed(id))
     if (forgotten.length > 0 && !isEverything)
       this.report(this.data.forgetTracks(forgotten))
   }
