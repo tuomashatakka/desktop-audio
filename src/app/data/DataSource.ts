@@ -26,6 +26,17 @@ export interface LibraryRoot {
  * and so does a file the watcher noticed on its own. An unchanged folder
  * produces no patch at all.
  */
+export interface DriveReplaced {
+  readonly type: 'drive-replaced'
+
+  /** Where there had been a drive, and only some of what was on it is there now. */
+  readonly folder:  string
+  readonly missing: number
+
+  /** What to pass to {@link DataSource.releaseDrives} if it is not coming back. */
+  readonly starts: readonly string[]
+}
+
 export type DataEvent =
   | { readonly type: 'hydrate-batch'; readonly tracks: readonly TrackDTO[] } |
   { readonly type: 'hydrate-done' } |
@@ -33,7 +44,8 @@ export type DataEvent =
   { readonly type: 'scan-start' } |
   { readonly type: 'scan-progress'; readonly seen: number } |
   { readonly type: 'scan-done'; readonly totalCount: number } |
-  { readonly type: 'error'; readonly message: string }
+  { readonly type: 'error'; readonly message: string } |
+  DriveReplaced
 
 /** Subscriber for {@link DataEvent}s. Subscribe via {@link DataSource.subscribe}. */
 export type DataListener = (event: DataEvent) => void
@@ -82,6 +94,9 @@ export interface DataSource {
    * the configured roots", so no hydration ordering can widen it.
    */
   readonly forgetTracks: (trackIds: readonly string[]) => Promise<void>
+
+  /** Take it that drives are not coming back, for a source that knows of any: see {@link DriveReplaced}. */
+  readonly releaseDrives?: (starts: readonly string[]) => Promise<void>
 
   /** Dispose the returned handle to unsubscribe — safe to call more than once. */
   readonly subscribe: (listener: DataListener) => Subscription

@@ -8,12 +8,14 @@
  * every tag edit the user ever made to it.
  */
 import path from 'node:path'
-import { readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { readdir, realpath, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { isAudioFile, isHidden } from '../shared/audio-files'
 import { coverAmong } from '../shared/cover-files'
 import { answering, NoAnswer } from './answering'
-import { driveAt, isWithin, mountPoints } from './drives'
+import { isWithin } from './drives'
+import { createPresence } from './presence'
+import type { MissingDrive, Way } from './presence'
 import { isUnfinished } from './unfinished'
 
 
@@ -24,10 +26,10 @@ export interface Walk {
   readonly unreadable: ReadonlySet<string>
 
   /**
-   * Folders with a drive missing, by where that had begun: there, or where a link leads. What
-   * lies there instead is found like anything else, but says nothing about what is on the drive.
+   * Folders that a drive is missing from. What lies there instead is found like anything else,
+   * but says nothing about what is on the drive.
    */
-  readonly away: ReadonlyMap<string, string>
+  readonly away: ReadonlyMap<string, MissingDrive>
 
   /** Where the drives are met with that would not say anything at all, by what they are asked by. */
   readonly silent: ReadonlyMap<string, string>
@@ -38,7 +40,10 @@ export interface Walk {
   /** The cover in each folder that could, known by the time its files are. */
   readonly covers: ReadonlyMap<string, string | null>
 
-  /** Which folders another drive begins at, and of the roots and where one did, also those where none does. */
+  /** Folders with a drive that is there, whatever is missing from around it. */
+  readonly inner: ReadonlySet<string>
+
+  /** Which folders drives begin at right now, and of the roots and where one had, also those where none does. */
   readonly mounts: ReadonlyMap<string, boolean>
 
   /** What was being written when the app went away, some time. */
@@ -81,25 +86,19 @@ const kindOf = (entry: Pick<Dirent, 'isDirectory' | 'isFile'>): Kind => {
   return entry.isFile() ? 'file' : 'other'
 }
 
-export function walkAudioFiles (
+export async function walkAudioFiles (
   roots: readonly string[],
   { signal, libraryRoots = roots, knownMounts = new Map(), onEnter = () => {} }: WalkOptions
-): Walk {
+): Promise<Walk> {
+  const presence             = await createPresence(knownMounts, libraryRoots)
   const unreadable           = new Set<string>()
-  const away                 = new Map<string, string>()
   const covers               = new Map<string, string | null>()
-  const mounts               = new Map<string, boolean>()
   const silent               = new Map<string, string>()
   const drives               = new Map<string, string>()
   const unfinished: string[] = []
 
   /** Real paths already entered, so a symlink loop ends instead of recursing. */
   const entered = new Set<string>()
-
-  /** Which of the known drives are there, once somebody wanted to know. */
-  const present = new Map<string, Promise<boolean>>()
-
-  let mounted: ReadonlySet<string> = new Set()
 
   const leaveOut = (location: string, { drive, top }: Place, error?: unknown) => {
     const isSilent = error instanceof NoAnswer
@@ -111,29 +110,6 @@ export function walkAudioFiles (
   const deviceOf = async (location: string, drive: string): Promise<number> =>
     (await answering(drive, () =>
       stat(location))).dev
-
-  /** Whether a drive begins at a folder, which is then on another one than what is around it. */
-  const isMounted = async (folder: string): Promise<boolean> => {
-    const real = await answering(folder, () =>
-      realpath(folder))
-    return mounted.has(real) ||
-      await deviceOf(real, folder) !== await deviceOf(path.dirname(real), folder)
-  }
-
-  /** The folder in which there had been the drive that something would be on, if it is not there now. */
-  const goneFrom = async (folder: string, real: string): Promise<string | undefined> => {
-    for (const [ start, isMount ] of knownMounts) {
-      if (!isMount || start === folder || !isWithin(folder, start) && !isWithin(real, start))
-        continue
-
-      const isPresent = present.get(start) ?? isMounted(start).catch(() =>
-        false)
-      present.set(start, isPresent)
-      if (!await isPresent)
-        return start
-    }
-    return undefined
-  }
 
   /** What is in a folder, unless it could not be read or has been looked into already. */
   const look = async (dir: string, place: Place): Promise<Folder | null> => {
@@ -156,16 +132,9 @@ export function walkAudioFiles (
     }
   }
 
-  /** Whether a folder of the library is empty that has never been seen to be anything else. */
-  const isVacant = (dir: string, { entries }: Folder, isMount: boolean): boolean =>
-    entries.length === 0 && !isMount && !knownMounts.has(dir) && libraryRoots.includes(dir)
-
-  /** Where a link leads is read from the drive that it is on, and not from the one it leads to. */
-  const follow = async (link: string, real: string, { drive }: Place): Promise<{ kind: Kind; place: Place }> => {
-    const target = await answering(drive, () =>
-      readlink(link)).catch(() =>
-      '')
-    const place = { drive: driveAt(path.resolve(real, target), mounted), top: link }
+  /** Finds out what a link leads to, and what that is on. */
+  const follow = async (link: string, real: string): Promise<{ kind: Kind; place: Place }> => {
+    const place = { drive: await presence.findDrive(real), top: link }
 
     try {
       return { place,
@@ -181,47 +150,19 @@ export function walkAudioFiles (
 
   /** What something in a folder is on, going by what is known without asking. */
   const placeOf = (location: string, real: string, around: Place): Place => {
-    if (mounted.has(real))
-      return { drive: real, top: location }
-    return knownMounts.get(location) ? { drive: location, top: location } : around
+    const drive = presence.startAt(location, real)
+    return drive === undefined ? around : { drive, top: location }
   }
 
-  /**
-   * Finds out whether a drive begins at a folder, or had. Without the drive it is one like any
-   * other, and tells itself apart by nothing but what had been there.
-   *
-   * @param around The device of the folder it is in, unless one got here by another way: for what
-   *   a link leads to it is what is around that which counts.
-   */
-  const placeDrive = async (dir: string, folder: Folder, { drive }: Place, around?: number): Promise<boolean> => {
-    const { real, device } = folder
-    const outer            = around ?? await deviceOf(path.dirname(real), drive).catch(() =>
-      undefined)
-    const isMount = device !== outer || mounted.has(real)
-    const gone    = around === undefined ? await goneFrom(dir, real) : undefined
-
-    if (gone !== undefined || !isMount && knownMounts.get(dir))
-      away.set(dir, gone ?? dir)
-    else if (isVacant(dir, folder, isMount))
-      unreadable.add(dir)
-    else {
-      if (isMount || libraryRoots.includes(dir) || knownMounts.has(dir))
-        mounts.set(dir, isMount)
-
-      const start = driveAt(real, mounted)
-      if (around === undefined && mounted.has(start))
-        mounts.set(start, true)
-    }
-    return isMount
-  }
-
-  async function* walk (dir: string, place: Place, around?: number): AsyncGenerator<string> {
+  async function* walk (dir: string, place: Place, way: Way): AsyncGenerator<string> {
     const folder = signal.aborted ? null : await look(dir, place)
     if (!folder)
       return
 
     const { entries, real, device } = folder
-    const isMount                   = await placeDrive(dir, folder, place, around)
+    const { isMount, isVacant }     = await presence.enter(dir, folder, way)
+    if (isVacant)
+      unreadable.add(dir)
 
     // Only once it had been asked could it be told, where the system does not say.
     const here = isMount && place.top !== dir ? { drive: dir, top: dir } : place
@@ -234,28 +175,30 @@ export function walkAudioFiles (
       const fullPath = path.join(dir, entry.name)
       if (isUnfinished(entry.name))
         unfinished.push(fullPath)
-      if (isHidden(entry.name))
-        continue
+      if (!isHidden(entry.name))
+        yield* visit(entry, fullPath, path.join(real, entry.name), here, device)
+    }
+  }
 
-      const { kind, place: there } = entry.isSymbolicLink()
-        ? await follow(fullPath, real, here)
-        : { kind: kindOf(entry), place: placeOf(fullPath, path.join(real, entry.name), here) }
+  async function* visit (entry: Dirent, fullPath: string, real: string, around: Place, device: number): AsyncGenerator<string> {
+    const isLink          = entry.isSymbolicLink()
+    const { kind, place } = isLink
+      ? await follow(fullPath, real)
+      : { kind: kindOf(entry), place: placeOf(fullPath, real, around) }
 
-      if (kind === 'directory')
-        yield* walk(fullPath, there, entry.isSymbolicLink() ? undefined : device)
-      else if (kind === 'file' && isAudioFile(entry.name)) {
-        if (there !== here)
-          drives.set(fullPath, there.drive)
-        yield fullPath
-      }
+    if (kind === 'directory')
+      yield* walk(fullPath, place, isLink ? 'link' : device)
+    else if (kind === 'file' && isAudioFile(entry.name)) {
+      if (isLink)
+        drives.set(fullPath, place.drive)
+      yield fullPath
     }
   }
 
   async function* walkAll (): AsyncGenerator<string> {
-    mounted = await mountPoints()
-
     for (const root of roots)
-      yield* walk(root, { drive: root, top: root })
+      yield* walk(root, { drive: await presence.findDrive(root), top: root }, 'root')
+    await presence.settle()
 
     // A drive that goes may take the folder it was at along, and then nothing is left there
     // that could not be read.
@@ -268,12 +211,13 @@ export function walkAudioFiles (
   return {
     files:   walkAll(),
     driveOf: location =>
-      drives.get(location) ?? drives.get(path.dirname(location)) ?? driveAt(location, mounted),
+      drives.get(location) ?? drives.get(path.dirname(location)) ?? path.parse(location).root,
+    away:   presence.away,
+    inner:  presence.inner,
+    mounts: presence.mounts,
     unreadable,
-    away,
     silent,
     covers,
-    mounts,
     unfinished,
   }
 }

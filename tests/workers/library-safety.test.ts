@@ -4,10 +4,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { ArtworkOutcome } from '../../src/app/services/types'
+import { beingWritten } from '../../src/workers/database'
 import { readFileTags } from '../../src/workers/file-tags'
 import { writeTags } from '../../src/workers/tag-writer'
 import { COVER, silentMp3 } from '../helpers/audioFiles'
-import { file, openScanner, openWriter, place, put, query, readLibrary, beginWithEmptyLibrary } from '../helpers/libraryOnDisk'
+import { file, openScanner, openWriter, place, put, query, readLibrary, reported, beginWithEmptyLibrary } from '../helpers/libraryOnDisk'
 import { loadWorker } from '../helpers/loadWorker'
 
 
@@ -53,7 +54,7 @@ describe('what is not there just now', () => {
     await scan()
 
     const db = new DatabaseSync(place.dbPath)
-    db.prepare('INSERT OR REPLACE INTO mounts VALUES (?, 1)').run(file('NAS'))
+    db.prepare('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, 1)').run(file('NAS'))
     db.close()
 
     await rm(file('NAS/1.mp3'))
@@ -67,7 +68,7 @@ describe('what is not there just now', () => {
 
     const { scan } = await openScanner()
     await scan()
-    query('INSERT OR REPLACE INTO mounts VALUES (?, 1)', file('USB'))
+    query('INSERT OR REPLACE INTO mounts (folder, is_mount) VALUES (?, 1)', file('USB'))
 
     await rename(file('USB'), path.join(place.folder, 'unplugged'))
     await rm(file('Local'), { recursive: true })
@@ -91,9 +92,32 @@ describe('what is not there just now', () => {
     db.exec('DELETE FROM mounts')
     expect((await scan()).removed).toEqual([])
 
-    db.prepare('INSERT INTO mounts VALUES (?, 0)').run(place.music)
+    db.prepare('INSERT INTO mounts (folder, is_mount) VALUES (?, 0)').run(place.music)
     db.close()
     expect((await scan()).removed).toEqual([ file('1.mp3') ])
+  })
+
+  it('goes by the time of a file from before there were any', async () => {
+    await utimes(await put('1.mp3'), new Date('1950-05-05'), new Date('1950-05-05'))
+
+    const { worker, scan } = await openScanner()
+    expect((await scan()).tracks).toHaveLength(1)
+
+    await worker.call('scan', [ place.music ])
+    expect(worker.pushes.map(({ type }) =>
+      type)).not.toContain('error')
+    expect(reported(worker).tracks).toEqual([])
+  })
+
+  it('hears of what another program changed about a file, right before we did', async () => {
+    const id       = await put('1.mp3', { title: 'Old' })
+    const { scan } = await openScanner()
+    await scan()
+
+    await writeTags(id, { album: 'Theirs' })
+    await utimes(id, new Date(), new Date(Date.now() + 5000))
+    await (await openWriter()).call('update-tracks', { trackIds: [ id ], patch: { title: 'Ours' }, toFile: true })
+    expect((await scan()).tracks).toEqual([ expect.objectContaining({ title: 'Ours', album: 'Theirs' }) ])
   })
 
   it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('keeps the tags of a file that cannot be opened for a while', async () => {
@@ -141,11 +165,11 @@ describe('what is not there just now', () => {
     const { scan } = await openScanner(7)
     await scan()
     await edit(id, { title: 'New' })
-    query('UPDATE tracks SET mtime_ms = -7')
+    query('UPDATE tracks SET mtime_ms = ?', beingWritten({ dbPath: '', session: 7 }))
 
     expect((await scan()).tracks).toEqual([])
     expect(await stored('1.mp3')).toMatchObject({ title: 'New' })
-    expect(query('SELECT mtime_ms AS at FROM tracks')).toEqual([{ at: -7 }])
+    expect(query('SELECT mtime_ms AS at FROM tracks')).toEqual([{ at: beingWritten({ dbPath: '', session: 7 }) }])
   })
 
   it('keeps an edit that the app went away in the middle of writing, and goes on from there', async () => {
@@ -153,7 +177,7 @@ describe('what is not there just now', () => {
     const { scan } = await openScanner(8)
     await scan()
     await edit(id, { title: 'New' })
-    query('UPDATE tracks SET mtime_ms = -7')
+    query('UPDATE tracks SET mtime_ms = ?', beingWritten({ dbPath: '', session: 7 }))
 
     expect((await scan()).tracks).toEqual([])
     expect(await stored('1.mp3')).toMatchObject({ title: 'New' })
@@ -197,7 +221,7 @@ describe('looking for covers beside the music', { timeout: 4 * SLOW_MS }, () => 
     const { worker, scan } = await openScanner()
     await scan()
     for (const name of folders)
-      await writeFile(file(`${name}/cover.jpg`), Buffer.concat([ COVER, Buffer.from(name), Buffer.alloc(1_000_000) ]))
+      await writeFile(file(`${name}/cover.jpg`), Buffer.concat([ COVER, Buffer.from(name), Buffer.alloc(300_000) ]))
 
     const scanning = worker.call('scan', [ place.music ])
     await vi.waitFor(() =>
@@ -209,11 +233,12 @@ describe('looking for covers beside the music', { timeout: 4 * SLOW_MS }, () => 
     query('SELECT count(*) AS n FROM tracks JOIN artwork ON artwork.id = tracks.art_id')[0]?.n
 
   it('does not go over what somebody chooses meanwhile, nor lose a cover to that', async () => {
+    const { worker, scanning, last } = await crowd(150)
+    // Not before: looking at the library over and over takes for ever with these, on Windows.
     vi.useFakeTimers({ toFake: [ 'setTimeout' ], shouldAdvanceTime: true, advanceTimeDelta: 5 })
     try {
-      const { worker, scanning, last } = await crowd(150)
-      const writer                     = await openWriter()
-      const { artId }                  = await writer.call<ArtworkOutcome>('set-artwork', { trackIds: [ last ], picture: { mime: 'image/png', data: COVER }, toFile: false })
+      const writer    = await openWriter()
+      const { artId } = await writer.call<ArtworkOutcome>('set-artwork', { trackIds: [ last ], picture: { mime: 'image/png', data: COVER }, toFile: false })
       // Which has the covers nothing uses dropped, a little later.
       vi.advanceTimersByTime(6000)
       await scanning

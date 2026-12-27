@@ -235,6 +235,21 @@ describe('changes', () => {
 })
 
 describe('scanning', () => {
+  it('leaves it to somebody whether a drive is coming back', () => {
+    const releaseDrives   = vi.fn(async () => {})
+    const onDriveReplaced = vi.fn()
+    const data            = fakeData({ releaseDrives })
+    new LibraryStore(data, { onDriveReplaced }).setRoots([ '/music' ])
+
+    data.emit({ type: 'drive-replaced', folder: '/music/nas', missing: 3, starts: [ '/music/nas', '/mnt/nas' ]})
+
+    const [ event, release ] = onDriveReplaced.mock.calls[0]!
+    expect(event).toMatchObject({ folder: '/music/nas', missing: 3 })
+    expect(releaseDrives).not.toHaveBeenCalled()
+    release()
+    expect(releaseDrives).toHaveBeenCalledExactlyOnceWith([ '/music/nas', '/mnt/nas' ])
+  })
+
   it('reports progress, and stops on an error', () => {
     const { data, store, onError } = setUp()
     data.emit({ type: 'scan-start' })

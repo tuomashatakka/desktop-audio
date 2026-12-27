@@ -125,6 +125,33 @@ describe('createWorkerClient', () => {
     vi.useRealTimers()
   })
 
+  // Somebody quits, thinks better of it, and quits again, all while something long is being written.
+  it('waits as long for whoever asks again, whatever becomes of the first', async () => {
+    vi.useFakeTimers()
+
+    const client = createWorkerClient('db-writer', { workerData: () =>
+      ({}) })
+    client.call('update-tracks').catch(() => {})
+
+    const [ first, second ] = [ vi.fn(), vi.fn() ]
+    void client.settled().then(first)
+    await vi.advanceTimersByTimeAsync(5000)
+    void client.settled().then(second)
+
+    for (let i = 0; i < 100; i++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      reply(0, { type: 'event', event: 'writing' })
+    }
+    expect(first).not.toHaveBeenCalled()
+    expect(second).not.toHaveBeenCalled()
+
+    reply(0, { type: 'result' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(first).toHaveBeenCalledOnce()
+    expect(second).toHaveBeenCalledOnce()
+    vi.useRealTimers()
+  })
+
   it('says so when a worker does not stop, and does not wait for it', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'warn').mockImplementation(() => {})

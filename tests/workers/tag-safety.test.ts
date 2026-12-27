@@ -1,7 +1,8 @@
 /** Nothing that is done to somebody's tags may cost them any of the music. */
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, link, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { parseFile } from 'music-metadata'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { writePicture, writeTags } from '../../src/workers/tag-writer'
 import { COVER, makeAiff, silentMp3, toneWav } from '../helpers/audioFiles'
@@ -83,6 +84,52 @@ describe('the audio survives an edit of the tags', () => {
     for (const [ name, contents ] of originals) {
       expect(await survival(Buffer.concat([ contents, Buffer.alloc(900, 'junk') ]), path.extname(name)), name).toBeGreaterThan(ENOUGH)
       expect(await survival(Buffer.concat([ Buffer.alloc(512), contents ]), path.extname(name)), name).toBeGreaterThan(ENOUGH)
+    }
+  })
+
+  // Backups and downloads share a file with the library that way, and it was written into in place.
+  it('of a file with several names, at any moment, by any of them', async () => {
+    const file     = path.join(folder, 'edited.mp3')
+    const other    = path.join(folder, 'edited.bak')
+    const contents = silentMp3(20_000)
+    await writeFile(file, contents)
+    await utimes(file, 1000, 1000)
+    await link(file, other)
+
+    let least  = Number.POSITIVE_INFINITY
+    let isOver = false
+    const looking = (async () => {
+      while (!isOver)
+        least = Math.min(least, (await stat(file)).size, (await stat(other)).size)
+    })()
+    await writeTags(file, { title: 'New' })
+    await writePicture(file, { mime: 'image/png', data: COVER })
+    isOver = true
+    await looking
+
+    expect(least).toBe(contents.length)
+    expect(await readFile(other)).toEqual(Buffer.from(contents))
+    expect((await parseFile(file)).common).toMatchObject({ title: 'New', picture: [{ format: 'image/png' }]})
+    await Promise.all([ file, other ].map(async name =>
+      await rm(name)))
+  })
+
+  // It could be read-only for a reason, and what is put in its place would not be.
+  it.skipIf(process.getuid?.() === 0)('of a file that may not be written, which stays the very same', async () => {
+    const other = path.join(folder, 'edited.bak')
+    for (const name of [ 'edited.mp3', 'edited.aiff' ]) {
+      const file = path.join(folder, name)
+      await writeFile(file, originals.get([ ...originals.keys() ].find(one =>
+        path.extname(one) === path.extname(name))!)!)
+      await link(file, other)
+      await chmod(file, 0o444)
+
+      const { ino } = await stat(file)
+      await expect(writeTags(file, { title: 'New' })).rejects.toThrow()
+      expect(await stat(file)).toMatchObject({ ino, nlink: 2 })
+      await chmod(file, 0o644)
+      await Promise.all([ file, other ].map(async one =>
+        await rm(one)))
     }
   })
 

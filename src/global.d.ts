@@ -31,8 +31,11 @@ interface ElectronAPI {
   readonly setArtwork:   (trackIds: readonly string[], picture: PictureBytes | null, toFile: boolean) => Promise<ArtworkOutcome>
   readonly forgetRoots:  (roots: readonly string[], remaining: readonly string[]) => Promise<void>
   readonly forgetTracks: (trackIds: readonly string[]) => Promise<void>
-  readonly readWaveform: (trackId: string) => Promise<WaveformRecord | null>
-  readonly saveWaveform: (trackId: string, waveform: WaveformRecord) => Promise<void>
+
+  /** Folders where drives had begun, and are not to be waited for any longer. */
+  readonly releaseDrives: (starts: readonly string[]) => Promise<void>
+  readonly readWaveform:  (trackId: string) => Promise<WaveformRecord | null>
+  readonly saveWaveform:  (trackId: string, waveform: WaveformRecord) => Promise<void>
 
   /** `null` when no external analyzer is installed on this machine. */
   readonly analyzeTrack: (trackId: string) => Promise<TrackAnalysis | null>

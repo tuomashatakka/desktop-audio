@@ -54,29 +54,40 @@ interface WorkerClientOptions {
   readonly onPush?: EventHandler
 }
 
+/** Somebody who waits for a worker to have done everything. */
+interface Waiting {
+  readonly settle: () => void
+
+  /** There was a sign of it. */
+  readonly hear: () => void
+}
+
 /** The failure is about the request itself, so asking again cannot help. */
 class PermanentWorkerError extends Error {}
 
 export function createWorkerClient (name: WorkerName, { workerData, onPush }: WorkerClientOptions): WorkerClient {
   const pending = new Map<number, PendingRequest>()
 
+  /** Whoever waits for this one to have settled, which may be several. */
+  const waiting = new Set<Waiting>()
+
   let worker: Worker | null = null
   let nextId                = 0
-  let onIdle: () => void    = () => {}
-  let onSign: () => void    = () => {}
 
   const settleAll = (error: Error) => {
-    worker        = null
+    worker = null
 
-    const waiting = [ ...pending.values() ]
+    const lost = [ ...pending.values() ]
     pending.clear()
-    for (const request of waiting)
+    for (const request of lost)
       request.reject(error)
-    onIdle()
+    for (const { settle } of waiting)
+      settle()
   }
 
   const receive = (reply: WorkerReply) => {
-    onSign()
+    for (const { hear } of waiting)
+      hear()
     if (reply.type === 'push') {
       onPush?.(reply.event)
       return
@@ -97,7 +108,8 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
         : new Error(reply.message))
 
     if (pending.size === 0)
-      onIdle()
+      for (const { settle } of waiting)
+        settle()
   }
 
   const spawn = () => {
@@ -143,20 +155,29 @@ export function createWorkerClient (name: WorkerName, { workerData, onPush }: Wo
       worker.postMessage(request)
     })
 
-  const settled = async () => {
-    let silence: ReturnType<typeof setTimeout> | undefined
-    if (pending.size > 0)
-      await new Promise<void>(resolve => {
-        onIdle = resolve
-        onSign = () => {
-          clearTimeout(silence)
-          silence = setTimeout(resolve, LONGEST_SILENCE_MS)
-        }
-        onSign()
-      })
-    onSign = () => {}
-    clearTimeout(silence)
-  }
+  const settled = async () =>
+    await new Promise<void>(resolve => {
+      let patience: ReturnType<typeof setTimeout> | undefined
+
+      const one: Waiting = {
+        settle: () => {
+          clearTimeout(patience)
+          waiting.delete(one)
+          resolve()
+        },
+        hear: () => {
+          clearTimeout(patience)
+          patience = setTimeout(one.settle, LONGEST_SILENCE_MS)
+        },
+      }
+
+      if (pending.size === 0) {
+        resolve()
+        return
+      }
+      waiting.add(one)
+      one.hear()
+    })
 
   return {
     call,

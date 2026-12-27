@@ -4,7 +4,7 @@
  * What a folder's was is kept in `folder_art`, along with when that file had last been
  * changed, so that a scan looks at names and dates and reads only what is new.
  */
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { coverAmong, pictureTypeOf } from '../shared/cover-files'
 import { discOfName } from '../shared/disc-folders'
@@ -12,6 +12,7 @@ import { createArtworkStore } from './artwork-store'
 import type { Picture } from './artwork-store'
 import { transaction } from './database'
 import type { LibraryDatabase } from './database'
+import { readWhole } from './file-access'
 
 
 /** More than any cover; a scan of a poster is not one, and would be sent about like one. */
@@ -43,7 +44,7 @@ async function coverFileOf (folder: string, seen: FolderCovers): Promise<string 
 async function readCover (file: string): Promise<Picture | null> {
   const { size } = await stat(file)
   return size > 0 && size <= LARGEST_BYTES
-    ? { mime: pictureTypeOf(file), data: await readFile(file) }
+    ? { mime: pictureTypeOf(file), data: await readWhole(file) }
     : null
 }
 

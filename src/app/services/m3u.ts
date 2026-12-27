@@ -159,7 +159,11 @@ function isUnlike (label: string, { artist, title }: Track): boolean {
 
 /** Whether a name is that of a song, or a record. `01`, `Track 03` and `CD1` could be any. */
 const isTelling = (name: string): boolean =>
-  name.replace(/\.[^.]*$/, '').replace(NUMBERING, '').length > 2
+  name.replace(NUMBERING, '').length > 2
+
+/** The file and its folders, last first, by what they are called: what a file ends in is not part of that. */
+const namesOf = ([ file = '', ...folders ]: readonly string[]): readonly string[] =>
+  [ file.replace(/\.[^.]*$/, ''), ...folders ]
 
 /**
  * Of those in a folder of the same name, the one most of whose path agrees, and then the one
@@ -171,7 +175,7 @@ function closest (near: readonly Track[], { all }: Namesakes, wanted: readonly s
   const { track, score } = scored.reduce((leader, candidate) =>
     candidate.score > leader.score ? candidate : leader)
 
-  const names  = wanted.slice(0, score).filter(isTelling)
+  const names  = namesOf(wanted.slice(0, score)).filter(isTelling)
   const isSame = score === reversedSegments(track.path).length
   if (label === null || isSame || names.length > 1 || isCalled(label, track))
     return track
@@ -192,7 +196,7 @@ function byNameAlone ({ all }: Namesakes, wanted: readonly string[], label: stri
   }
 
   const [ first, ...others ] = all
-  const [ name = '' ]        = wanted
+  const [ name = '' ]        = namesOf(wanted)
   if (!first || label === null && wanted.length === 1)
     return first
   return others.length === 0 && isTelling(name) && (label === null || name.includes(plain(first.artist)))

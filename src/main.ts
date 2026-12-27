@@ -15,7 +15,7 @@ import { provideFileThreads } from './main/file-threads'
 import { openLibrary } from './main/library'
 import { log } from './main/log'
 import { handleMediaRequests, registerMediaScheme } from './main/media-protocol'
-import { handleOpenedFiles } from './main/opened-files'
+import { handleOpenedFiles, pathsIn } from './main/opened-files'
 import { finishBeforeQuit } from './main/quit'
 import { createMainWindow, handleWindowControls, surfaceWindow } from './main/window'
 import { followInstaller } from './main/windows-install'
@@ -103,17 +103,19 @@ async function start (): Promise<void> {
 
   // Relaunching surfaces the instance that already owns the profile, and
   // reopens its window if that was closed while the process lingered.
-  const surface = () =>
+  const surface = (files?: readonly string[]) =>
     comeBack(() => {
       const [ win ] = BrowserWindow.getAllWindows()
       if (win)
         surfaceWindow(win)
       else
         openWindow()
-    })
+    }, files)
 
-  app.on('second-instance', surface)
-  app.on('activate', surface)
+  app.on('second-instance', (_event, args, folder) =>
+    surface(pathsIn(args.slice(1), folder)))
+  app.on('activate', () =>
+    surface())
   openWindow()
 }
 

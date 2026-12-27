@@ -7,7 +7,7 @@
  * a few times a second.
  */
 import { messageOf } from '../../shared/errors'
-import type { DataEvent, DataSource, Subscription } from '../data/DataSource'
+import type { DataEvent, DataSource, Subscription, DriveReplaced } from '../data/DataSource'
 import { isWithinAny, removedRoots } from '../utils/paths'
 import { createLatest, createThrottle, runInSlices, runNow, SMALL, STEP } from '../utils/schedule'
 import type { Latest, Steps } from '../utils/schedule'
@@ -55,6 +55,9 @@ interface GrownTree {
 
 interface LibraryStoreOptions {
   readonly onError?: (message: string) => void
+
+  /** Only some of what had been on a drive is where that was. `release` lets go of the rest. */
+  readonly onDriveReplaced?: (event: DriveReplaced, release: () => void) => void
 }
 
 export class LibraryStore {
@@ -222,6 +225,10 @@ export class LibraryStore {
       case 'error':
         this.publish({ scanning: false })
         this.options.onError?.(event.message)
+        break
+      case 'drive-replaced':
+        this.options.onDriveReplaced?.(event, () =>
+          this.report(this.data.releaseDrives?.(event.starts) ?? Promise.resolve()))
         break
     }
   }

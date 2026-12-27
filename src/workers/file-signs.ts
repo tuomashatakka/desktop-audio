@@ -13,6 +13,9 @@ import type { FileHandle } from 'node:fs/promises'
 /** Bytes that may be written without having got to the drive. All at the end they would take minutes, without a sign. */
 const AT_ONCE = 8 * 1024 ** 2
 
+/** Bytes to read at a time. A picture is asked for as a whole, which is minutes over some lines. */
+const READ_AT_ONCE = 256 * 1024
+
 const listening = new AsyncLocalStorage<() => void>()
 
 /** What each file has been given since it was last seen to have got there. */
@@ -23,6 +26,27 @@ let isHeard: Promise<void> | undefined
 type Method = 'read' | 'write' | 'writeFile' | 'sync'
 
 type Call = (this: FileHandle, ...args: unknown[]) => Promise<unknown>
+
+/** The one way of asking for a part of a file that anybody here has. */
+type ReadArgs = readonly [ buffer: Uint8Array, offset: number, length: number, position: number ]
+
+const isPart = (args: readonly unknown[]): args is ReadArgs =>
+  ArrayBuffer.isView(args[0]) && args.slice(1, 4).every(arg =>
+    typeof arg === 'number')
+
+async function readInPortions (file: FileHandle, read: Call, [ buffer, offset, length, position ]: ReadArgs, onSign: () => void): Promise<unknown> {
+  let bytesRead = 0
+  while (bytesRead < length) {
+    const portion = await read.call(
+      file, buffer, offset + bytesRead, Math.min(READ_AT_ONCE, length - bytesRead), position + bytesRead
+    ) as { bytesRead: number }
+    if (portion.bytesRead === 0)
+      break
+    bytesRead += portion.bytesRead
+    onSign()
+  }
+  return { bytesRead, buffer }
+}
 
 async function writeThrough (file: FileHandle, [ data ]: readonly unknown[]): Promise<void> {
   const written = (underway.get(file) ?? 0) + (ArrayBuffer.isView(data) ? data.byteLength : 0)
@@ -40,8 +64,11 @@ async function listenToFiles (): Promise<void> {
   const have = (method: Method, afterwards: (file: FileHandle, args: readonly unknown[]) => Promise<void> = async () => {}) => {
     const original = shared[method]
     shared[method] = async function (this: FileHandle, ...args) {
-      const result = await original.apply(this, args)
       const onSign = listening.getStore()
+      if (onSign && method === 'read' && isPart(args))
+        return await readInPortions(this, original, args, onSign)
+
+      const result = await original.apply(this, args)
       if (onSign) {
         await afterwards(this, args)
         onSign()

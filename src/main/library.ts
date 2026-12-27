@@ -151,6 +151,8 @@ export async function openLibrary (send: (channel: string, event: unknown) => vo
     writer.call('forget-roots', { roots, remaining }))
   ipcMain.handle('library:forget-tracks', (_event, trackIds: readonly string[]) =>
     writer.call('forget-tracks', trackIds))
+  ipcMain.handle('library:release-drives', (_event, starts: readonly string[]) =>
+    scanner.call('release-drives', starts))
   ipcMain.handle('library:analysis', (_event, trackId: string) =>
     analysis.call<TrackAnalysis | null>('analyze', { trackId, path: trackId }))
   ipcMain.handle('library:save-analysis', (_event, trackId: string, result: TrackAnalysis) =>
